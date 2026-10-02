@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "dgSpecHash": "K5ReiRbmehk=",
+  "success": true,
+  "projectFilePath": "C:\\Users\\Markud\\source\\repos\\seb-project\\MortgageJourney.Api\\MortgageJourney.Api.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Markud\\.nuget\\packages\\microsoft.aspnetcore.openapi\\9.0.20\\microsoft.aspnetcore.openapi.9.0.20.nupkg.sha512",
+    "C:\\Users\\Markud\\.nuget\\packages\\microsoft.openapi\\1.6.30\\microsoft.openapi.1.6.30.nupkg.sha512",
+    "C:\\Users\\Markud\\.nuget\\packages\\scalar.aspnetcore\\2.17.13\\scalar.aspnetcore.2.17.13.nupkg.sha512"
+  ],
+  "logs": []
+}
