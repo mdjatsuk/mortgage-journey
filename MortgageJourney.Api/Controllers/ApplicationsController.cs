@@ -55,4 +55,66 @@ public class ApplicationsController : ControllerBase
 
         return Ok(application);
     }
+
+    [HttpPut("{id}/employment")]
+    public ActionResult<MortgageApplication> UpdateEmploymentInfo(
+        Guid id,
+        EmploymentInfoRequest request)
+    {
+        var application = _store.Get(id);
+
+        if (application == null) return NotFound();
+
+        application.EmploymentInfo.EmploymentType = request.EmploymentType;
+        application.EmploymentInfo.MonthlyNetIncome = request.MonthlyNetIncome;
+        application.EmploymentInfo.OtherMonthlyIncome = request.OtherMonthlyIncome;
+
+        application.CurrentStep = "financial-info";
+
+        return Ok(application);
+    }
+
+    [HttpPut("{id}/financial-info")]
+    public ActionResult<MortgageApplication> UpdateFinancialInfo(
+        Guid id,
+        FinancialInfoRequest request)
+    {
+        var application = _store.Get(id);
+
+        if (application == null) return NotFound();
+
+        application.FinancialInfo.ExistingLoanPayments =
+            request.ExistingLoanPayments;
+
+        application.FinancialInfo.CreditCardLimits =
+            request.CreditCardLimits;
+
+        application.CurrentStep = "property";
+
+        return Ok(application);
+    }
+
+    [HttpPut("{id}/property")]
+    public ActionResult<MortgageApplication> UpdatePropertyInfo(
+        Guid id,
+        PropertyInfoRequest request)
+    {
+        var application = _store.Get(id);
+
+        if (application == null) return NotFound();
+
+        if (request.DownPayment > request.PropertyPrice)
+        {
+            return BadRequest("Down payment cannot be greater than property price.");
+        }
+
+        application.PropertyInfo.PropertyType = request.PropertyType;
+        application.PropertyInfo.Location = request.Location;
+        application.PropertyInfo.PropertyPrice = request.PropertyPrice;
+        application.PropertyInfo.DownPayment = request.DownPayment;
+
+        application.CurrentStep = "offers";
+
+        return Ok(application);
+    }
 }

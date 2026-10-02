@@ -31,3 +31,4 @@ C:\Users\Markud\source\repos\seb-project\MortgageJourney.Api\obj\Debug\net9.0\Mo
 C:\Users\Markud\source\repos\seb-project\MortgageJourney.Api\obj\Debug\net9.0\MortgageJourney.Api.genruntimeconfig.cache
 C:\Users\Markud\source\repos\seb-project\MortgageJourney.Api\obj\Debug\net9.0\ref\MortgageJourney.Api.dll
 C:\Users\Markud\source\repos\seb-project\MortgageJourney.Api\bin\Debug\net9.0\Scalar.AspNetCore.dll
+C:\Users\Markud\source\repos\seb-project\MortgageJourney.Api\obj\Debug\net9.0\MortgageJourney.Api.sourcelink.json
