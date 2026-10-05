@@ -5,6 +5,5 @@ public enum ApplicationStatus
     Draft,
     ReadyForOffers,
     OffersGenerated,
-    OfferSelected,
     Submitted
 }

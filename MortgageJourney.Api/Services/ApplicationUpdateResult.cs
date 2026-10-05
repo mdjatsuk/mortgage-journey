@@ -5,4 +5,6 @@ namespace MortgageJourney.Api.Services;
 
 public sealed record ApplicationUpdateResult(
     MortgageApplication? Application,
-    ValidationResult Validation);
+    ValidationResult Validation,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);

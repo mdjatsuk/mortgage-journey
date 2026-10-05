@@ -5,7 +5,22 @@ namespace MortgageJourney.Api.Services;
 public sealed class ApplicationProgressService(IValidationService validationService)
     : IApplicationProgressService
 {
-    private const int RequiredFieldCount = 13;
+    private static readonly HashSet<string> RequiredFields =
+    [
+        "personalInfo.firstName",
+        "personalInfo.lastName",
+        "personalInfo.birthDate",
+        "personalInfo.email",
+        "personalInfo.phone",
+        "personalInfo.maritalStatus",
+        "employmentInfo.employmentType",
+        "employmentInfo.monthlyNetIncome",
+        "financialInfo.existingLoanPayments",
+        "propertyInfo.propertyType",
+        "propertyInfo.location",
+        "propertyInfo.propertyPrice",
+        "propertyInfo.downPayment"
+    ];
 
     public IReadOnlyList<string> GetMissingFields(MortgageApplication application)
     {
@@ -14,21 +29,40 @@ public sealed class ApplicationProgressService(IValidationService validationServ
 
     public int GetCompletionPercentage(MortgageApplication application)
     {
-        var missingCount = GetMissingFields(application).Count;
-        var completedFieldCount = Math.Clamp(RequiredFieldCount - missingCount, 0, RequiredFieldCount);
-        return completedFieldCount * 100 / RequiredFieldCount;
+        var invalidRequiredFieldCount = validationService.Validate(application).Issues
+            .Where(issue => RequiredFields.Contains(issue.Field))
+            .Select(issue => issue.Field)
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+        var completedFieldCount = RequiredFields.Count - invalidRequiredFieldCount;
+        return completedFieldCount * 100 / RequiredFields.Count;
+    }
+
+    public string GetCurrentStep(MortgageApplication application)
+    {
+        return GetNextUiAction(application) switch
+        {
+            UiAction.ShowPersonalInfo => "personal-info",
+            UiAction.ShowEmployment => "employment",
+            UiAction.ShowFinancialInfo => "financial-info",
+            UiAction.ShowProperty => "property",
+            UiAction.ShowComparison => "comparison",
+            UiAction.ShowRecommendation => "recommendation",
+            UiAction.ShowReview => "review",
+            _ => "offers"
+        };
     }
 
     public UiAction GetNextUiAction(MortgageApplication application)
     {
-        var missingFields = GetMissingFields(application);
-        if (missingFields.Any(field => field.StartsWith("personalInfo.", StringComparison.Ordinal)))
+        var issues = validationService.Validate(application).Issues;
+        if (issues.Any(issue => issue.Field.StartsWith("personalInfo.", StringComparison.Ordinal)))
             return UiAction.ShowPersonalInfo;
-        if (missingFields.Any(field => field.StartsWith("employmentInfo.", StringComparison.Ordinal)))
+        if (issues.Any(issue => issue.Field.StartsWith("employmentInfo.", StringComparison.Ordinal)))
             return UiAction.ShowEmployment;
-        if (missingFields.Any(field => field.StartsWith("financialInfo.", StringComparison.Ordinal)))
+        if (issues.Any(issue => issue.Field.StartsWith("financialInfo.", StringComparison.Ordinal)))
             return UiAction.ShowFinancialInfo;
-        if (missingFields.Any(field => field.StartsWith("propertyInfo.", StringComparison.Ordinal)))
+        if (issues.Any(issue => issue.Field.StartsWith("propertyInfo.", StringComparison.Ordinal)))
             return UiAction.ShowProperty;
 
         if (application.Status == ApplicationStatus.Submitted)
@@ -45,7 +79,7 @@ public sealed class ApplicationProgressService(IValidationService validationServ
     {
         return new ApplicationProgress(
             GetCompletionPercentage(application),
-            application.CurrentStep,
+            GetCurrentStep(application),
             application.Status);
     }
 }

@@ -11,7 +11,7 @@ public sealed class OfferServiceTests
     [Fact]
     public void GenerateOffers_ReturnsThreeOffersWithCorrectLoanAmountAndDifferentRules()
     {
-        var (application, service) = CreateService(250000m, 40000m);
+        var (application, service, store) = CreateService(250000m, 40000m);
 
         var result = service.GenerateOffers(application.Id);
 
@@ -33,8 +33,11 @@ public sealed class OfferServiceTests
         Assert.True(bankA.IsEligible);
         Assert.False(bankB.IsEligible);
         Assert.True(bankC.IsEligible);
-        Assert.Equal(ApplicationStatus.OffersGenerated, application.Status);
-        Assert.Equal(result.Offers, application.Offers);
+        var stored = store.Get(application.Id)!;
+        Assert.Equal(ApplicationStatus.OffersGenerated, stored.Status);
+        Assert.Equal(
+            result.Offers.Select(offer => offer.Id),
+            stored.Offers.Select(offer => offer.Id));
     }
 
     [Fact]
@@ -52,8 +55,9 @@ public sealed class OfferServiceTests
         Assert.NotNull(result);
         Assert.False(result.Validation.IsValid);
         Assert.Empty(result.Offers);
-        Assert.Equal(ApplicationStatus.Draft, application.Status);
-        Assert.Empty(application.Offers);
+        var stored = store.Get(application.Id)!;
+        Assert.Equal(ApplicationStatus.Draft, stored.Status);
+        Assert.Empty(stored.Offers);
     }
 
     [Fact]
@@ -116,21 +120,25 @@ public sealed class OfferServiceTests
             releaseAdapter.Set();
         }
 
-        Assert.Equal(260000m, application.PropertyInfo.PropertyPrice);
-        Assert.Empty(application.Offers);
-        Assert.Equal(ApplicationStatus.ReadyForOffers, application.Status);
+        var stored = store.Get(application.Id)!;
+        Assert.Equal(260000m, stored.PropertyInfo.PropertyPrice);
+        Assert.Empty(stored.Offers);
+        Assert.Equal(ApplicationStatus.ReadyForOffers, stored.Status);
     }
 
-    private static (MortgageApplication Application, OfferService Service) CreateService(
+    private static (
+        MortgageApplication Application,
+        OfferService Service,
+        ApplicationStore Store) CreateService(
         decimal propertyPrice,
         decimal downPayment)
     {
         var store = new ApplicationStore();
         var application = CreateReadyApplication(store, propertyPrice, downPayment);
-        return (application, new OfferService(
-            store,
-            new ValidationService(),
-            CreateAdapters()));
+        return (
+            application,
+            new OfferService(store, new ValidationService(), CreateAdapters()),
+            store);
     }
 
     private static MortgageApplication CreateReadyApplication(
@@ -139,21 +147,25 @@ public sealed class OfferServiceTests
         decimal downPayment = 40000m)
     {
         var application = store.Create();
-        application.PersonalInfo.FirstName = "Alex";
-        application.PersonalInfo.LastName = "Morgan";
-        application.PersonalInfo.BirthDate = new DateOnly(1990, 1, 15);
-        application.PersonalInfo.Email = "alex@example.com";
-        application.PersonalInfo.Phone = "+358401234567";
-        application.PersonalInfo.MaritalStatus = "Single";
-        application.EmploymentInfo.EmploymentType = "Employed";
-        application.EmploymentInfo.MonthlyNetIncome = 3500m;
-        application.FinancialInfo.ExistingLoanPayments = 0m;
-        application.PropertyInfo.PropertyType = "Apartment";
-        application.PropertyInfo.Location = "Helsinki";
-        application.PropertyInfo.PropertyPrice = propertyPrice;
-        application.PropertyInfo.DownPayment = downPayment;
+        store.Execute(application.Id, stored =>
+        {
+            stored.PersonalInfo.FirstName = "Alex";
+            stored.PersonalInfo.LastName = "Morgan";
+            stored.PersonalInfo.BirthDate = new DateOnly(1990, 1, 15);
+            stored.PersonalInfo.Email = "alex@example.com";
+            stored.PersonalInfo.Phone = "+358401234567";
+            stored.PersonalInfo.MaritalStatus = "Single";
+            stored.EmploymentInfo.EmploymentType = "Employed";
+            stored.EmploymentInfo.MonthlyNetIncome = 3500m;
+            stored.FinancialInfo.ExistingLoanPayments = 0m;
+            stored.PropertyInfo.PropertyType = "Apartment";
+            stored.PropertyInfo.Location = "Helsinki";
+            stored.PropertyInfo.PropertyPrice = propertyPrice;
+            stored.PropertyInfo.DownPayment = downPayment;
+            return new object();
+        });
 
-        return application;
+        return store.Get(application.Id)!;
     }
 
     private static IEnumerable<IBankAdapter> CreateAdapters()
@@ -211,6 +223,9 @@ public sealed class OfferServiceTests
 
         public IReadOnlyList<string> GetMissingFields(MortgageApplication application) =>
             _inner.GetMissingFields(application);
+
+        public ValidationResult ValidatePersonalInfo(PersonalInfoRequest request) =>
+            _inner.ValidatePersonalInfo(request);
 
         public ValidationResult ValidateEmploymentInfo(EmploymentInfoRequest request) =>
             _inner.ValidateEmploymentInfo(request);

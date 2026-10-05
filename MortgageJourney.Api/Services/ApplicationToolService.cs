@@ -9,7 +9,6 @@ public sealed class ApplicationToolService(
     IRecommendationService recommendationService,
     IScenarioSimulationService scenarioSimulationService,
     IApplicationSummaryService summaryService,
-    IApplicationProgressService progressService,
     IApplicationSubmissionService submissionService) : IApplicationToolService
 {
     public MortgageApplication CreateApplication() =>
@@ -18,7 +17,7 @@ public sealed class ApplicationToolService(
     public MortgageApplication? GetApplicationState(Guid applicationId) =>
         applicationService.GetApplication(applicationId);
 
-    public MortgageApplication? UpdatePersonalInfo(
+    public ApplicationUpdateResult? UpdatePersonalInfo(
         Guid applicationId,
         PersonalInfoRequest request) =>
         applicationService.UpdatePersonalInfo(applicationId, request);
@@ -47,7 +46,7 @@ public sealed class ApplicationToolService(
     public OfferGenerationResult? GenerateOffers(Guid applicationId) =>
         offerService.GenerateOffers(applicationId);
 
-    public IReadOnlyList<MortgageOffer>? CompareOffers(Guid applicationId) =>
+    public IReadOnlyList<MortgageOffer>? GetOffers(Guid applicationId) =>
         offerService.GetOffers(applicationId);
 
     public RecommendationResult? GetRecommendation(Guid applicationId) =>
@@ -60,18 +59,6 @@ public sealed class ApplicationToolService(
 
     public ApplicationSummaryResponse? GetSummary(Guid applicationId) =>
         summaryService.GetSummary(applicationId);
-
-    public ApplicationProgress? GetProgress(Guid applicationId)
-    {
-        var application = applicationService.GetApplication(applicationId);
-        return application is null ? null : progressService.GetProgress(application);
-    }
-
-    public UiAction? GetNextUiAction(Guid applicationId)
-    {
-        var application = applicationService.GetApplication(applicationId);
-        return application is null ? null : progressService.GetNextUiAction(application);
-    }
 
     public SubmissionResult? SubmitApplication(Guid applicationId) =>
         submissionService.Submit(applicationId);

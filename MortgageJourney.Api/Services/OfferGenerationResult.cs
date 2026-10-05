@@ -5,4 +5,6 @@ namespace MortgageJourney.Api.Services;
 
 public sealed record OfferGenerationResult(
     IReadOnlyList<MortgageOffer> Offers,
-    ValidationResult Validation);
+    ValidationResult Validation,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);

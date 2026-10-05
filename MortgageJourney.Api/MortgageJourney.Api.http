@@ -4,6 +4,8 @@
 ### Create an application
 POST {{MortgageJourney.Api_HostAddress}}/api/applications
 Accept: application/json
+###
+# Expected: 201 Created with Location pointing to /api/applications/{id}.
 
 ###
 
@@ -113,6 +115,24 @@ Content-Type: application/json
 
 ### Submit an application after generating offers and a recommendation
 POST {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/submit
+Accept: application/json
+
+###
+
+### Example business-validation error (expected 422 with code VALIDATION_FAILED)
+PUT {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/employment
+Content-Type: application/json
+
+{
+  "employmentType": "Employed",
+  "monthlyNetIncome": -1,
+  "otherMonthlyIncome": 0
+}
+
+###
+
+### Example missing application (expected 404 with code APPLICATION_NOT_FOUND)
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/00000000-0000-0000-0000-000000000000
 Accept: application/json
 
 ###

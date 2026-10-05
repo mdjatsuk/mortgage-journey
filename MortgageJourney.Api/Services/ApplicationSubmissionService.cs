@@ -42,8 +42,6 @@ public sealed class ApplicationSubmissionService(
             }
 
             application.Status = ApplicationStatus.Submitted;
-            application.CurrentStep = "submitted";
-
             return new SubmissionResult(
                 new ApplicationSubmissionConfirmation(
                     application.Id,

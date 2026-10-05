@@ -31,7 +31,9 @@ public sealed class KnowledgeAndCopilotServiceTests
     public void PlaceholderCopilotService_ReturnsDeterministicGuidanceWithoutExternalConfiguration()
     {
         var (application, toolService) = CreateToolService();
-        var copilotService = new PlaceholderCopilotService(toolService);
+        var copilotService = new PlaceholderCopilotService(
+            toolService,
+            new ApplicationProgressService(new ValidationService()));
 
         var response = copilotService.GetResponse(application.Id);
 
@@ -64,8 +66,7 @@ public sealed class KnowledgeAndCopilotServiceTests
             offerService,
             new RecommendationService(store),
             new ScenarioSimulationService(store, validationService, adapters),
-            new ApplicationSummaryService(store),
-            new ApplicationProgressService(validationService),
+            new ApplicationSummaryService(store, new ApplicationProgressService(validationService)),
             new ApplicationSubmissionService(store, validationService));
 
         return (applicationService.CreateApplication(), toolService);

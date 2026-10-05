@@ -8,6 +8,8 @@ public interface IApplicationProgressService
 
     int GetCompletionPercentage(MortgageApplication application);
 
+    string GetCurrentStep(MortgageApplication application);
+
     UiAction GetNextUiAction(MortgageApplication application);
 
     ApplicationProgress GetProgress(MortgageApplication application);

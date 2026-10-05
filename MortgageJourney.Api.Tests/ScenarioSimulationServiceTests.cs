@@ -11,7 +11,7 @@ public sealed class ScenarioSimulationServiceTests
     [Fact]
     public void Simulate_IncreasedDownPaymentChangesLoanAndMonthlyPayments()
     {
-        var (application, service) = CreateService();
+        var (application, service, _) = CreateService();
 
         var result = service.Simulate(
             application.Id,
@@ -32,10 +32,8 @@ public sealed class ScenarioSimulationServiceTests
     [Fact]
     public void Simulate_DoesNotModifyOriginalApplication()
     {
-        var (application, service) = CreateService();
-        application.Offers =
-        [
-            new MortgageOffer
+        var (application, service, store) = CreateService();
+        var existingOffer = new MortgageOffer
             {
                 BankName = "Existing offer",
                 PropertyPrice = 250000m,
@@ -49,23 +47,23 @@ public sealed class ScenarioSimulationServiceTests
                 TotalRepayment = 396000m,
                 TotalInterestCost = 176000m,
                 IsEligible = true
-            }
-        ];
-        application.Status = ApplicationStatus.OffersGenerated;
-        application.Recommendation = new MortgageRecommendation
+            };
+        var recommendation = new MortgageRecommendation
         {
-            OfferId = application.Offers[0].Id,
-            BankName = application.Offers[0].BankName,
+            OfferId = existingOffer.Id,
+            BankName = existingOffer.BankName,
             Score = 100m,
             ReasonCodes = ["LOWEST_MONTHLY_PAYMENT"]
         };
+        store.Execute(application.Id, stored =>
+        {
+            stored.Offers = [existingOffer];
+            stored.Status = ApplicationStatus.OffersGenerated;
+            stored.Recommendation = recommendation;
+            return new object();
+        });
 
-        var originalPrice = application.PropertyInfo.PropertyPrice;
-        var originalDownPayment = application.PropertyInfo.DownPayment;
-        var originalOffers = application.Offers.ToArray();
-        var originalRecommendation = application.Recommendation;
-        var originalStatus = application.Status;
-        var originalStep = application.CurrentStep;
+        var original = store.Get(application.Id)!;
 
         var result = service.Simulate(
             application.Id,
@@ -78,18 +76,18 @@ public sealed class ScenarioSimulationServiceTests
 
         Assert.NotNull(result);
         Assert.True(result.Validation.IsValid);
-        Assert.Equal(originalPrice, application.PropertyInfo.PropertyPrice);
-        Assert.Equal(originalDownPayment, application.PropertyInfo.DownPayment);
-        Assert.Equal(originalStatus, application.Status);
-        Assert.Equal(originalStep, application.CurrentStep);
-        Assert.Equal(originalOffers, application.Offers);
-        Assert.Equal(originalRecommendation, application.Recommendation);
+        var after = store.Get(application.Id)!;
+        Assert.Equal(original.PropertyInfo.PropertyPrice, after.PropertyInfo.PropertyPrice);
+        Assert.Equal(original.PropertyInfo.DownPayment, after.PropertyInfo.DownPayment);
+        Assert.Equal(original.Status, after.Status);
+        Assert.Equal(original.Offers.Select(offer => offer.Id), after.Offers.Select(offer => offer.Id));
+        Assert.Equal(original.Recommendation!.OfferId, after.Recommendation!.OfferId);
     }
 
     [Fact]
     public void Simulate_InvalidScenarioReturnsStructuredValidationWithoutMutation()
     {
-        var (application, service) = CreateService();
+        var (application, service, store) = CreateService();
         var originalPrice = application.PropertyInfo.PropertyPrice;
         var originalDownPayment = application.PropertyInfo.DownPayment;
 
@@ -103,14 +101,14 @@ public sealed class ScenarioSimulationServiceTests
         Assert.Contains(
             result.Validation.Issues,
             issue => issue.Code == "INVALID_DOWN_PAYMENT");
-        Assert.Equal(originalPrice, application.PropertyInfo.PropertyPrice);
-        Assert.Equal(originalDownPayment, application.PropertyInfo.DownPayment);
+        Assert.Equal(originalPrice, store.Get(application.Id)!.PropertyInfo.PropertyPrice);
+        Assert.Equal(originalDownPayment, store.Get(application.Id)!.PropertyInfo.DownPayment);
     }
 
     [Fact]
     public void Simulate_LoanPeriodOverrideChangesOfferTerms()
     {
-        var (application, service) = CreateService();
+        var (application, service, _) = CreateService();
 
         var result = service.Simulate(
             application.Id,
@@ -126,7 +124,7 @@ public sealed class ScenarioSimulationServiceTests
     [Fact]
     public void Simulate_InvalidLoanPeriodReturnsValidationIssue()
     {
-        var (application, service) = CreateService();
+        var (application, service, _) = CreateService();
 
         var result = service.Simulate(
             application.Id,
@@ -142,29 +140,37 @@ public sealed class ScenarioSimulationServiceTests
     [Fact]
     public void Simulate_UnknownApplicationReturnsNull()
     {
-        var (_, service) = CreateService();
+        var (_, service, _) = CreateService();
 
         Assert.Null(service.Simulate(Guid.NewGuid(), new ScenarioSimulationRequest()));
     }
 
-    private static (MortgageApplication Application, ScenarioSimulationService Service)
+    private static (
+        MortgageApplication Application,
+        ScenarioSimulationService Service,
+        ApplicationStore Store)
         CreateService()
     {
         var store = new ApplicationStore();
         var application = store.Create();
-        application.PersonalInfo.FirstName = "Alex";
-        application.PersonalInfo.LastName = "Morgan";
-        application.PersonalInfo.BirthDate = new DateOnly(1990, 1, 15);
-        application.PersonalInfo.Email = "alex@example.com";
-        application.PersonalInfo.Phone = "+358401234567";
-        application.PersonalInfo.MaritalStatus = "Single";
-        application.EmploymentInfo.EmploymentType = "Employed";
-        application.EmploymentInfo.MonthlyNetIncome = 3500m;
-        application.FinancialInfo.ExistingLoanPayments = 0m;
-        application.PropertyInfo.PropertyType = "Apartment";
-        application.PropertyInfo.Location = "Helsinki";
-        application.PropertyInfo.PropertyPrice = 250000m;
-        application.PropertyInfo.DownPayment = 30000m;
+        store.Execute(application.Id, stored =>
+        {
+            stored.PersonalInfo.FirstName = "Alex";
+            stored.PersonalInfo.LastName = "Morgan";
+            stored.PersonalInfo.BirthDate = new DateOnly(1990, 1, 15);
+            stored.PersonalInfo.Email = "alex@example.com";
+            stored.PersonalInfo.Phone = "+358401234567";
+            stored.PersonalInfo.MaritalStatus = "Single";
+            stored.EmploymentInfo.EmploymentType = "Employed";
+            stored.EmploymentInfo.MonthlyNetIncome = 3500m;
+            stored.FinancialInfo.ExistingLoanPayments = 0m;
+            stored.PropertyInfo.PropertyType = "Apartment";
+            stored.PropertyInfo.Location = "Helsinki";
+            stored.PropertyInfo.PropertyPrice = 250000m;
+            stored.PropertyInfo.DownPayment = 30000m;
+            return new object();
+        });
+        application = store.Get(application.Id)!;
 
         var calculationService = new MortgageCalculationService();
         var settings = new MockOfferSettings { ReferenceRate = 3.5m };
@@ -177,6 +183,7 @@ public sealed class ScenarioSimulationServiceTests
 
         return (
             application,
-            new ScenarioSimulationService(store, new ValidationService(), adapters));
+            new ScenarioSimulationService(store, new ValidationService(), adapters),
+            store);
     }
 }

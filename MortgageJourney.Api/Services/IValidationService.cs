@@ -9,6 +9,8 @@ public interface IValidationService
 
     IReadOnlyList<string> GetMissingFields(MortgageApplication application);
 
+    ValidationResult ValidatePersonalInfo(PersonalInfoRequest request);
+
     ValidationResult ValidateEmploymentInfo(EmploymentInfoRequest request);
 
     ValidationResult ValidateFinancialInfo(FinancialInfoRequest request);

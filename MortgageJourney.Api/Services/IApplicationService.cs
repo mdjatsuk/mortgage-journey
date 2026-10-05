@@ -9,7 +9,7 @@ public interface IApplicationService
 
     MortgageApplication? GetApplication(Guid id);
 
-    MortgageApplication? UpdatePersonalInfo(Guid id, PersonalInfoRequest request);
+    ApplicationUpdateResult? UpdatePersonalInfo(Guid id, PersonalInfoRequest request);
 
     ApplicationUpdateResult? UpdateEmploymentInfo(Guid id, EmploymentInfoRequest request);
 

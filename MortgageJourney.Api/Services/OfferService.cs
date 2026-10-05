@@ -13,12 +13,31 @@ public sealed class OfferService(
     {
         return store.Execute(applicationId, application =>
         {
+            if (application.Status == ApplicationStatus.Submitted)
+            {
+                return new OfferGenerationResult(
+                    [],
+                    new ValidationResult(true, []),
+                    "INVALID_SUBMISSION_STATE",
+                    "Offers cannot be regenerated after submission.");
+            }
+
             var validation = validationService.Validate(application);
             if (!validation.IsValid)
-                return new OfferGenerationResult([], validation);
+            {
+                var incomplete = validation.Issues.Any(issue =>
+                    issue.Code.StartsWith("MISSING_", StringComparison.Ordinal));
+                return new OfferGenerationResult(
+                    [],
+                    validation,
+                    incomplete ? "APPLICATION_INCOMPLETE" : "VALIDATION_FAILED",
+                    incomplete
+                        ? "Complete all required application fields before generating offers."
+                        : "Application data failed validation.");
+            }
 
             var offers = bankAdapters
-                .Select(adapter => adapter.GenerateOffer(application))
+                .Select(adapter => ApplicationStore.Snapshot(adapter.GenerateOffer(application)))
                 .ToArray();
 
             application.Offers = offers.ToList();
@@ -31,6 +50,8 @@ public sealed class OfferService(
 
     public IReadOnlyList<MortgageOffer>? GetOffers(Guid applicationId)
     {
-        return store.Execute(applicationId, application => application.Offers.ToArray());
+        return store.Execute(
+            applicationId,
+            application => application.Offers.Select(ApplicationStore.Snapshot).ToArray());
     }
 }

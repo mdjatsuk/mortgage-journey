@@ -17,7 +17,17 @@ public sealed class ScenarioSimulationService(
         {
             var originalValidation = validationService.Validate(application);
             if (!originalValidation.IsValid)
-                return new ScenarioSimulationResult(null, originalValidation);
+            {
+                var hasMissingFields = originalValidation.Issues.Any(issue =>
+                    issue.Code.StartsWith("MISSING_", StringComparison.Ordinal));
+                return new ScenarioSimulationResult(
+                    null,
+                    originalValidation,
+                    hasMissingFields ? "APPLICATION_INCOMPLETE" : "VALIDATION_FAILED",
+                    hasMissingFields
+                        ? "Complete the application before simulating a scenario."
+                        : "Application data failed validation.");
+            }
 
             var originalScenario = CreateTemporaryApplication(application);
             var simulatedScenario = CreateTemporaryApplication(application);
@@ -42,7 +52,13 @@ public sealed class ScenarioSimulationService(
 
             var validation = new ValidationResult(validationIssues.Count == 0, validationIssues);
             if (!validation.IsValid)
-                return new ScenarioSimulationResult(null, validation);
+            {
+                return new ScenarioSimulationResult(
+                    null,
+                    validation,
+                    "INVALID_SIMULATION",
+                    "The requested scenario is invalid.");
+            }
 
             var originalPrice = originalScenario.PropertyInfo.PropertyPrice!.Value;
             var originalDownPayment = originalScenario.PropertyInfo.DownPayment!.Value;
@@ -65,8 +81,8 @@ public sealed class ScenarioSimulationService(
                     var scenarioOffer = scenarioOffers[pair.Key];
                     return new BankScenarioComparison(
                         pair.Key,
-                        pair.Value,
-                        scenarioOffer,
+                        MortgageOfferResponse.From(pair.Value),
+                        MortgageOfferResponse.From(scenarioOffer),
                         scenarioOffer.MonthlyPayment - pair.Value.MonthlyPayment,
                         scenarioOffer.TotalRepayment - pair.Value.TotalRepayment,
                         scenarioOffer.TotalInterestCost - pair.Value.TotalInterestCost);
@@ -88,7 +104,6 @@ public sealed class ScenarioSimulationService(
         return new MortgageApplication
         {
             Id = source.Id,
-            CurrentStep = source.CurrentStep,
             Status = source.Status,
             PersonalInfo = new PersonalInfo
             {

@@ -16,7 +16,8 @@ public sealed class SampleApplicationServiceTests
         var created = sampleApplicationService.CreateSampleApplication();
 
         Assert.NotEqual(Guid.Empty, created.Id);
-        Assert.Same(created, store.Get(created.Id));
+        var stored = Assert.IsType<MortgageApplication>(store.Get(created.Id));
+        Assert.NotSame(created, stored);
         Assert.Equal("Mark", created.PersonalInfo.FirstName);
         Assert.Equal("Test", created.PersonalInfo.LastName);
         Assert.Equal(new DateOnly(2003, 5, 10), created.PersonalInfo.BirthDate);
@@ -33,7 +34,9 @@ public sealed class SampleApplicationServiceTests
         Assert.Equal("Tallinn", created.PropertyInfo.Location);
         Assert.Equal(170000m, created.PropertyInfo.PropertyPrice);
         Assert.Equal(30000m, created.PropertyInfo.DownPayment);
-        Assert.Equal("offers", created.CurrentStep);
+        Assert.Equal(
+            "offers",
+            new ApplicationProgressService(new ValidationService()).GetCurrentStep(created));
         Assert.Equal(ApplicationStatus.ReadyForOffers, created.Status);
         Assert.Empty(created.Offers);
         Assert.Null(created.Recommendation);

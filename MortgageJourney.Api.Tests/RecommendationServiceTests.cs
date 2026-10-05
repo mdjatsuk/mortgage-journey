@@ -9,7 +9,7 @@ public sealed class RecommendationServiceTests
     [Fact]
     public void GetRecommendation_ExcludesIneligibleOffersAndSelectsHighestScoringEligibleOffer()
     {
-        var (application, service) = CreateService();
+        var (application, service, _) = CreateService();
 
         var result = service.GetRecommendation(application.Id);
 
@@ -25,7 +25,7 @@ public sealed class RecommendationServiceTests
     [Fact]
     public void GetRecommendation_ReturnsSupportedReasonCodes()
     {
-        var (application, service) = CreateService();
+        var (application, service, _) = CreateService();
 
         var result = service.GetRecommendation(application.Id);
 
@@ -39,7 +39,7 @@ public sealed class RecommendationServiceTests
     [Fact]
     public void GetRecommendation_IsDeterministicAndPersistsWithoutSelectingOffer()
     {
-        var (application, service) = CreateService();
+        var (application, service, store) = CreateService();
 
         var first = service.GetRecommendation(application.Id);
         var second = service.GetRecommendation(application.Id);
@@ -50,8 +50,9 @@ public sealed class RecommendationServiceTests
         Assert.Equal(firstRecommendation.BankName, secondRecommendation.BankName);
         Assert.Equal(firstRecommendation.Score, secondRecommendation.Score);
         Assert.Equal(firstRecommendation.ReasonCodes, secondRecommendation.ReasonCodes);
-        Assert.Equal(firstRecommendation.OfferId, application.Recommendation!.OfferId);
-        Assert.Equal(ApplicationStatus.OffersGenerated, application.Status);
+        var stored = store.Get(application.Id)!;
+        Assert.Equal(firstRecommendation.OfferId, stored.Recommendation!.OfferId);
+        Assert.Equal(ApplicationStatus.OffersGenerated, stored.Status);
     }
 
     [Fact]
@@ -65,22 +66,47 @@ public sealed class RecommendationServiceTests
 
         Assert.NotNull(result);
         Assert.Null(result.Recommendation);
-        Assert.Equal("OFFERS_NOT_GENERATED", result.ErrorCode);
+        Assert.Equal("OFFERS_UNAVAILABLE", result.ErrorCode);
     }
 
-    private static (MortgageApplication Application, RecommendationService Service) CreateService()
+    [Fact]
+    public void GetRecommendation_AfterSubmissionReturnsStoredValueWithoutChangingState()
+    {
+        var (application, service, store) = CreateService();
+        var generatedRecommendation = service.GetRecommendation(application.Id)!.Recommendation!;
+        store.Execute(application.Id, stored =>
+        {
+            stored.Status = ApplicationStatus.Submitted;
+            return new object();
+        });
+
+        var result = service.GetRecommendation(application.Id);
+
+        Assert.Equal(generatedRecommendation.OfferId, result!.Recommendation!.OfferId);
+        Assert.Equal(ApplicationStatus.Submitted, store.Get(application.Id)!.Status);
+    }
+
+    private static (
+        MortgageApplication Application,
+        RecommendationService Service,
+        ApplicationStore Store) CreateService()
     {
         var store = new ApplicationStore();
         var application = store.Create();
-        application.Offers =
-        [
-            Offer("Bank Alpha", 4m, 900m, 324000m, 124000m, 30, true),
-            Offer("Bank Beta", 3.5m, 1000m, 350000m, 150000m, 25, true),
-            Offer("Ineligible Bank", 1m, 100m, 100000m, 0m, 40, false)
-        ];
-        application.Status = ApplicationStatus.OffersGenerated;
+        store.Execute(application.Id, stored =>
+        {
+            stored.Offers =
+            [
+                Offer("Bank Alpha", 4m, 900m, 324000m, 124000m, 30, true),
+                Offer("Bank Beta", 3.5m, 1000m, 350000m, 150000m, 25, true),
+                Offer("Ineligible Bank", 1m, 100m, 100000m, 0m, 40, false)
+            ];
+            stored.Status = ApplicationStatus.OffersGenerated;
+            return new object();
+        });
+        application = store.Get(application.Id)!;
 
-        return (application, new RecommendationService(store));
+        return (application, new RecommendationService(store), store);
     }
 
     private static MortgageOffer Offer(

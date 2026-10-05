@@ -3,13 +3,17 @@ using MortgageJourney.Api.Models;
 
 namespace MortgageJourney.Api.Services;
 
+/// <summary>
+/// Reuses deterministic application operations across HTTP and future Copilot adapters.
+/// AI tool registration should expose only approved operations, not every facade method.
+/// </summary>
 public interface IApplicationToolService
 {
     MortgageApplication CreateApplication();
 
     MortgageApplication? GetApplicationState(Guid applicationId);
 
-    MortgageApplication? UpdatePersonalInfo(Guid applicationId, PersonalInfoRequest request);
+    ApplicationUpdateResult? UpdatePersonalInfo(Guid applicationId, PersonalInfoRequest request);
 
     ApplicationUpdateResult? UpdateEmployment(Guid applicationId, EmploymentInfoRequest request);
 
@@ -23,7 +27,7 @@ public interface IApplicationToolService
 
     OfferGenerationResult? GenerateOffers(Guid applicationId);
 
-    IReadOnlyList<MortgageOffer>? CompareOffers(Guid applicationId);
+    IReadOnlyList<MortgageOffer>? GetOffers(Guid applicationId);
 
     RecommendationResult? GetRecommendation(Guid applicationId);
 
@@ -32,10 +36,6 @@ public interface IApplicationToolService
         ScenarioSimulationRequest request);
 
     ApplicationSummaryResponse? GetSummary(Guid applicationId);
-
-    ApplicationProgress? GetProgress(Guid applicationId);
-
-    UiAction? GetNextUiAction(Guid applicationId);
 
     SubmissionResult? SubmitApplication(Guid applicationId);
 }

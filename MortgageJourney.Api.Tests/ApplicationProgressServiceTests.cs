@@ -93,4 +93,41 @@ public sealed class ApplicationProgressServiceTests
         application.Status = ApplicationStatus.Submitted;
         Assert.Equal(UiAction.ShowReview, service.GetNextUiAction(application));
     }
+
+    [Fact]
+    public void InvalidPresentRequiredValue_ReducesCompletionAndPointsBackToItsSection()
+    {
+        var application = new MortgageApplication
+        {
+            PersonalInfo = new PersonalInfo
+            {
+                FirstName = "Alex",
+                LastName = "Morgan",
+                BirthDate = new DateOnly(1990, 1, 1),
+                Email = "not-an-email",
+                Phone = "123",
+                MaritalStatus = "single"
+            },
+            EmploymentInfo = new EmploymentInfo
+            {
+                EmploymentType = "Employed",
+                MonthlyNetIncome = 2500m
+            },
+            FinancialInfo = new FinancialInfo { ExistingLoanPayments = 0m },
+            PropertyInfo = new PropertyInfo
+            {
+                PropertyType = "Apartment",
+                Location = "Tallinn",
+                PropertyPrice = 170000m,
+                DownPayment = 30000m
+            },
+            Status = ApplicationStatus.ReadyForOffers
+        };
+        var service = new ApplicationProgressService(new ValidationService());
+
+        Assert.Equal(92, service.GetCompletionPercentage(application));
+        Assert.Equal(UiAction.ShowPersonalInfo, service.GetNextUiAction(application));
+        Assert.DoesNotContain("personalInfo.email", service.GetMissingFields(application));
+        Assert.Equal("personal-info", service.GetCurrentStep(application));
+    }
 }

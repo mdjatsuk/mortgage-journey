@@ -12,8 +12,8 @@ public sealed record ApplicationSummaryResponse(
     FinancialSummary Financial,
     PropertySummary Property,
     decimal? LoanAmount,
-    IReadOnlyList<MortgageOffer> Offers,
-    MortgageRecommendation? Recommendation);
+    IReadOnlyList<MortgageOfferResponse> Offers,
+    MortgageRecommendationResponse? Recommendation);
 
 /// <summary>Summarizes the applicant's personal information.</summary>
 public sealed record ApplicantSummary(

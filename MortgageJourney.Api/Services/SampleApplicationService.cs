@@ -10,7 +10,7 @@ public sealed class SampleApplicationService(IApplicationService applicationServ
     {
         var application = applicationService.CreateApplication();
 
-        applicationService.UpdatePersonalInfo(application.Id, new PersonalInfoRequest
+        var personalResult = applicationService.UpdatePersonalInfo(application.Id, new PersonalInfoRequest
         {
             FirstName = "Mark",
             LastName = "Test",
@@ -20,6 +20,7 @@ public sealed class SampleApplicationService(IApplicationService applicationServ
             MaritalStatus = "single",
             Dependants = 0
         });
+        EnsureUpdateSucceeded(personalResult);
 
         var employmentResult = applicationService.UpdateEmploymentInfo(
             application.Id,
@@ -51,7 +52,8 @@ public sealed class SampleApplicationService(IApplicationService applicationServ
             });
         EnsureUpdateSucceeded(propertyResult);
 
-        return application;
+        return applicationService.GetApplication(application.Id)
+            ?? throw new InvalidOperationException("The completed sample application could not be retrieved.");
     }
 
     private static void EnsureUpdateSucceeded(ApplicationUpdateResult? result)

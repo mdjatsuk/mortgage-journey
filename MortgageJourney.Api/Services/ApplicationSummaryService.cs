@@ -1,8 +1,11 @@
 using MortgageJourney.Api.Dtos;
+using MortgageJourney.Api.Models;
 
 namespace MortgageJourney.Api.Services;
 
-public sealed class ApplicationSummaryService(ApplicationStore store)
+public sealed class ApplicationSummaryService(
+    ApplicationStore store,
+    IApplicationProgressService progressService)
     : IApplicationSummaryService
 {
     public ApplicationSummaryResponse? GetSummary(Guid applicationId)
@@ -19,7 +22,7 @@ public sealed class ApplicationSummaryService(ApplicationStore store)
 
             return new ApplicationSummaryResponse(
                 application.Id,
-                application.CurrentStep,
+                progressService.GetCurrentStep(application),
                 application.Status,
                 new ApplicantSummary(
                     personal.FirstName,
@@ -42,8 +45,10 @@ public sealed class ApplicationSummaryService(ApplicationStore store)
                     property.PropertyPrice,
                     property.DownPayment),
                 loanAmount,
-                application.Offers.ToArray(),
-                application.Recommendation);
+                application.Offers.Select(MortgageOfferResponse.From).ToArray(),
+                application.Recommendation is null
+                    ? null
+                    : MortgageRecommendationResponse.From(application.Recommendation));
         });
     }
 }

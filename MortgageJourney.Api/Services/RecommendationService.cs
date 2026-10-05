@@ -12,11 +12,20 @@ public sealed class RecommendationService(ApplicationStore store) : IRecommendat
     {
         return store.Execute(applicationId, application =>
         {
+            if (application.Status == ApplicationStatus.Submitted &&
+                application.Recommendation is not null)
+            {
+                return new RecommendationResult(
+                    ApplicationStore.Snapshot(application.Recommendation),
+                    null,
+                    null);
+            }
+
             if (application.Offers.Count == 0)
             {
                 return new RecommendationResult(
                     null,
-                    "OFFERS_NOT_GENERATED",
+                    "OFFERS_UNAVAILABLE",
                     "Generate offers before requesting a recommendation.");
             }
 
@@ -75,7 +84,10 @@ public sealed class RecommendationService(ApplicationStore store) : IRecommendat
                 ReasonCodes = reasonCodes
             };
 
-            return new RecommendationResult(application.Recommendation, null, null);
+            return new RecommendationResult(
+                ApplicationStore.Snapshot(application.Recommendation),
+                null,
+                null);
         });
     }
 

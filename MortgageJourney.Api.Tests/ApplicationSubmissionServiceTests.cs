@@ -48,7 +48,7 @@ public sealed class ApplicationSubmissionServiceTests
 
         Assert.NotNull(result);
         Assert.Equal("INVALID_SUBMISSION_STATE", result.ErrorCode);
-        Assert.Equal(ApplicationStatus.OffersGenerated, application.Status);
+        Assert.Equal(ApplicationStatus.OffersGenerated, store.Get(application.Id)!.Status);
     }
 
     [Fact]
@@ -63,10 +63,14 @@ public sealed class ApplicationSubmissionServiceTests
         var result = service.Submit(application.Id);
 
         var confirmation = Assert.IsType<ApplicationSubmissionConfirmation>(result!.Confirmation);
+        var stored = store.Get(application.Id)!;
         Assert.Equal(application.Id, confirmation.ApplicationId);
         Assert.Equal(ApplicationStatus.Submitted, confirmation.Status);
-        Assert.Equal(ApplicationStatus.Submitted, application.Status);
-        Assert.Equal("submitted", application.CurrentStep);
+        Assert.Equal(ApplicationStatus.Submitted, stored.Status);
+        Assert.Equal(
+            "review",
+            new ApplicationProgressService(new ValidationService())
+                .GetCurrentStep(stored));
         Assert.NotEqual(default, confirmation.SubmittedAt);
         Assert.Null(result.ErrorCode);
     }

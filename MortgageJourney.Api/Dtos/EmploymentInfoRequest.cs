@@ -1,5 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-
 namespace MortgageJourney.Api.Dtos;
 
 public class EmploymentInfoRequest
@@ -8,6 +6,5 @@ public class EmploymentInfoRequest
 
     public decimal? MonthlyNetIncome { get; set; }
 
-    [Range(0, 100000)]
     public decimal? OtherMonthlyIncome { get; set; }
 }

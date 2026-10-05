@@ -11,19 +11,6 @@ public sealed class ApplicationSummaryServiceTests
     {
         var store = new ApplicationStore();
         var application = store.Create();
-        application.Status = ApplicationStatus.OffersGenerated;
-        application.PersonalInfo.FirstName = "Alex";
-        application.PersonalInfo.LastName = "Morgan";
-        application.PersonalInfo.Email = "alex@example.com";
-        application.EmploymentInfo.EmploymentType = "Employed";
-        application.EmploymentInfo.MonthlyNetIncome = 3500m;
-        application.EmploymentInfo.OtherMonthlyIncome = 250m;
-        application.FinancialInfo.ExistingLoanPayments = 150m;
-        application.FinancialInfo.CreditCardLimits = 1000m;
-        application.PropertyInfo.PropertyType = "Apartment";
-        application.PropertyInfo.Location = "Helsinki";
-        application.PropertyInfo.PropertyPrice = 250000m;
-        application.PropertyInfo.DownPayment = 40000m;
         var offer = new MortgageOffer
         {
             BankName = "Bank Alpha",
@@ -47,10 +34,31 @@ public sealed class ApplicationSummaryServiceTests
             Score = 100m,
             ReasonCodes = ["LOWEST_MONTHLY_PAYMENT"]
         };
-        application.Offers = [offer];
-        application.Recommendation = recommendation;
+        store.Execute(application.Id, stored =>
+        {
+            stored.Status = ApplicationStatus.OffersGenerated;
+            stored.PersonalInfo.FirstName = "Alex";
+            stored.PersonalInfo.LastName = "Morgan";
+            stored.PersonalInfo.Email = "alex@example.com";
+            stored.EmploymentInfo.EmploymentType = "Employed";
+            stored.EmploymentInfo.MonthlyNetIncome = 3500m;
+            stored.EmploymentInfo.OtherMonthlyIncome = 250m;
+            stored.FinancialInfo.ExistingLoanPayments = 150m;
+            stored.FinancialInfo.CreditCardLimits = 1000m;
+            stored.PropertyInfo.PropertyType = "Apartment";
+            stored.PropertyInfo.Location = "Helsinki";
+            stored.PropertyInfo.PropertyPrice = 250000m;
+            stored.PropertyInfo.DownPayment = 40000m;
+            stored.Offers = [offer];
+            stored.Recommendation = recommendation;
+            return new object();
+        });
+        application = store.Get(application.Id)!;
 
-        var summary = new ApplicationSummaryService(store).GetSummary(application.Id);
+        var summary = new ApplicationSummaryService(
+            store,
+            new ApplicationProgressService(new ValidationService()))
+            .GetSummary(application.Id);
 
         Assert.NotNull(summary);
         Assert.Equal(application.Id, summary.Id);
@@ -60,14 +68,16 @@ public sealed class ApplicationSummaryServiceTests
         Assert.Equal(150m, summary.Financial.ExistingLoanPayments);
         Assert.Equal(250000m, summary.Property.PropertyPrice);
         Assert.Equal(210000m, summary.LoanAmount);
-        Assert.Equal(offer, Assert.Single(summary.Offers));
-        Assert.Equal(recommendation, summary.Recommendation);
+        Assert.Equal(offer.Id, Assert.Single(summary.Offers).Id);
+        Assert.Equal(recommendation.OfferId, summary.Recommendation!.OfferId);
     }
 
     [Fact]
     public void GetSummary_ReturnsNullForUnknownApplication()
     {
-        var summary = new ApplicationSummaryService(new ApplicationStore())
+        var summary = new ApplicationSummaryService(
+            new ApplicationStore(),
+            new ApplicationProgressService(new ValidationService()))
             .GetSummary(Guid.NewGuid());
 
         Assert.Null(summary);

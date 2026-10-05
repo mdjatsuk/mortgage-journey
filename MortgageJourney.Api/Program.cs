@@ -20,7 +20,7 @@ builder.Services.AddControllers()
                         error.ErrorMessage)) ?? []);
 
             return new BadRequestObjectResult(new ApiErrorResponse(
-                "VALIDATION_FAILED",
+                "INVALID_REQUEST",
                 "The request data failed validation.",
                 issues.ToArray()));
         };
@@ -88,14 +88,21 @@ if (app.Environment.IsDevelopment())
 {
     app.MapPost(
             "/api/dev/sample-application",
-            (ISampleApplicationService sampleApplicationService) =>
+            (
+                ISampleApplicationService sampleApplicationService,
+                IApplicationProgressService progressService) =>
             {
                 var application = sampleApplicationService.CreateSampleApplication();
-                return Results.Created($"/api/applications/{application.Id}", application);
+                var response = ApplicationResponse.From(
+                    application,
+                    progressService.GetCurrentStep(application));
+                return Results.Created($"/api/applications/{application.Id}", response);
             })
         .WithName("CreateDevelopmentSampleApplication")
         .WithSummary("Create a pre-populated sample mortgage application for development testing.")
-        .Produces<MortgageJourney.Api.Models.MortgageApplication>(StatusCodes.Status201Created);
+        .Produces<ApplicationResponse>(StatusCodes.Status201Created);
 }
 
 app.Run();
+
+public partial class Program { }

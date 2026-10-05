@@ -3,7 +3,8 @@ using MortgageJourney.Api.Models;
 namespace MortgageJourney.Api.Services;
 
 public sealed class PlaceholderCopilotService(
-    IApplicationToolService applicationToolService) : ICopilotService
+    IApplicationToolService applicationToolService,
+    IApplicationProgressService progressService) : ICopilotService
 {
     public CopilotResponse? GetResponse(Guid applicationId)
     {
@@ -11,11 +12,9 @@ public sealed class PlaceholderCopilotService(
         if (application is null)
             return null;
 
-        var progress = applicationToolService.GetProgress(applicationId);
-        var missingFields = applicationToolService.GetMissingFields(applicationId);
-        var nextAction = applicationToolService.GetNextUiAction(applicationId);
-        if (progress is null || missingFields is null || nextAction is null)
-            return null;
+        var progress = progressService.GetProgress(application);
+        var missingFields = progressService.GetMissingFields(application);
+        var nextAction = progressService.GetNextUiAction(application);
 
         var message = missingFields.Count == 0
             ? nextAction switch
@@ -31,7 +30,7 @@ public sealed class PlaceholderCopilotService(
         return new CopilotResponse
         {
             Message = message,
-            UiAction = nextAction.Value,
+            UiAction = nextAction,
             MissingFields = missingFields,
             Progress = progress
         };

@@ -10,25 +10,33 @@ namespace MortgageJourney.Api.Controllers;
 public class ApplicationsController : ControllerBase
 {
     private readonly IApplicationToolService _applicationToolService;
+    private readonly IApplicationProgressService _progressService;
 
-    public ApplicationsController(IApplicationToolService applicationToolService)
+    public ApplicationsController(
+        IApplicationToolService applicationToolService,
+        IApplicationProgressService progressService)
     {
         _applicationToolService = applicationToolService;
+        _progressService = progressService;
     }
 
     [HttpPost]
-    public ActionResult<MortgageApplication> CreateApplication()
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status201Created)]
+    public ActionResult<ApplicationResponse> CreateApplication()
     {
         var application = _applicationToolService.CreateApplication();
-        return Ok(application);
+        var response = ToResponse(application);
+        return CreatedAtAction(nameof(GetApplication), new { id = application.Id }, response);
     }
 
     [HttpGet("{id}")]
-    public ActionResult<MortgageApplication> GetApplication(Guid id)
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    public ActionResult<ApplicationResponse> GetApplication(Guid id)
     {
         var application = _applicationToolService.GetApplicationState(id);
         if (application == null) return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
-        return Ok(application);
+        return Ok(ToResponse(application));
     }
 
     [HttpGet("{id}/missing-fields")]
@@ -36,11 +44,15 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public ActionResult<MissingFieldsResponse> GetMissingFields(Guid id)
     {
-        var missingFields = _applicationToolService.GetMissingFields(id);
-        if (missingFields is null)
+        var validation = _applicationToolService.ValidateApplication(id);
+        if (validation is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
 
-        return Ok(new MissingFieldsResponse(missingFields.Count == 0, missingFields));
+        var missingFields = validation.Issues
+            .Where(issue => issue.Code.StartsWith("MISSING_", StringComparison.Ordinal))
+            .Select(issue => issue.Field)
+            .ToArray();
+        return Ok(new MissingFieldsResponse(validation.IsValid, missingFields));
     }
 
     [HttpGet("{id}/validation")]
@@ -56,49 +68,66 @@ public class ApplicationsController : ControllerBase
     }
 
     [HttpPost("{id}/offers")]
-    [ProducesResponseType<IReadOnlyList<MortgageOffer>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<IReadOnlyList<MortgageOfferResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
-    public ActionResult<IReadOnlyList<MortgageOffer>> GenerateOffers(Guid id)
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    public ActionResult<IReadOnlyList<MortgageOfferResponse>> GenerateOffers(Guid id)
     {
         var result = _applicationToolService.GenerateOffers(id);
         if (result is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
+        if (result.ErrorCode is not null)
+        {
+            var error = Error(
+                result.ErrorCode,
+                result.ErrorMessage ?? "Offer generation failed.",
+                result.Validation.Issues);
+            return result.ErrorCode == "INVALID_SUBMISSION_STATE"
+                ? Conflict(error)
+                : UnprocessableEntity(error);
+        }
         if (!result.Validation.IsValid)
-            return BadRequest(ValidationError(result.Validation));
+        {
+            return UnprocessableEntity(Error(
+                "VALIDATION_FAILED",
+                "Application data failed validation.",
+                result.Validation.Issues));
+        }
 
-        return Ok(result.Offers);
+        return Ok(result.Offers.Select(MortgageOfferResponse.From).ToArray());
     }
 
     [HttpGet("{id}/offers")]
-    [ProducesResponseType<IReadOnlyList<MortgageOffer>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<IReadOnlyList<MortgageOfferResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
-    public ActionResult<IReadOnlyList<MortgageOffer>> GetOffers(Guid id)
+    public ActionResult<IReadOnlyList<MortgageOfferResponse>> GetOffers(Guid id)
     {
-        var offers = _applicationToolService.CompareOffers(id);
+        var offers = _applicationToolService.GetOffers(id);
         if (offers is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         if (offers.Count == 0)
             return Conflict(Error("OFFERS_UNAVAILABLE", "Offers have not been generated for this application."));
 
-        return Ok(offers);
+        return Ok(offers.Select(MortgageOfferResponse.From).ToArray());
     }
 
     [HttpGet("{id}/recommendation")]
-    [ProducesResponseType<MortgageRecommendation>(StatusCodes.Status200OK)]
+    [ProducesResponseType<MortgageRecommendationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
-    public ActionResult<MortgageRecommendation> GetRecommendation(Guid id)
+    public ActionResult<MortgageRecommendationResponse> GetRecommendation(Guid id)
     {
         var result = _applicationToolService.GetRecommendation(id);
         if (result is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
-        if (result.Recommendation is not null) return Ok(result.Recommendation);
+        if (result.Recommendation is not null)
+            return Ok(MortgageRecommendationResponse.From(result.Recommendation));
 
-        return result.ErrorCode == "OFFERS_NOT_GENERATED"
-            ? Conflict(Error("OFFERS_UNAVAILABLE", result.ErrorMessage ?? "Offers are unavailable."))
+        return result.ErrorCode == "OFFERS_UNAVAILABLE"
+            ? Conflict(Error(result.ErrorCode, result.ErrorMessage ?? "Offers are unavailable."))
             : UnprocessableEntity(Error(
                 result.ErrorCode ?? "NO_ELIGIBLE_OFFERS",
                 result.ErrorMessage ?? "No eligible offers are available."));
@@ -118,7 +147,7 @@ public class ApplicationsController : ControllerBase
 
     [HttpPost("{id}/simulate")]
     [ProducesResponseType<ScenarioSimulationResponse>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public ActionResult<ScenarioSimulationResponse> Simulate(
         Guid id,
@@ -129,9 +158,9 @@ public class ApplicationsController : ControllerBase
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         if (result.Simulation is null)
         {
-            return BadRequest(Error(
-                "INVALID_SIMULATION",
-                "The requested scenario is invalid.",
+            return UnprocessableEntity(Error(
+                result.ErrorCode ?? "INVALID_SIMULATION",
+                result.ErrorMessage ?? "The requested scenario is invalid.",
                 result.Validation.Issues));
         }
 
@@ -159,26 +188,31 @@ public class ApplicationsController : ControllerBase
 
         return result.ErrorCode switch
         {
-            "APPLICATION_INCOMPLETE" => UnprocessableEntity(error),
-            "VALIDATION_FAILED" => BadRequest(error),
+            "APPLICATION_INCOMPLETE" or "VALIDATION_FAILED" => UnprocessableEntity(error),
             "OFFERS_UNAVAILABLE" or "INVALID_SUBMISSION_STATE" => Conflict(error),
             _ => Conflict(error)
         };
     }
 
     [HttpPut("{id}/personal-info")]
-    public ActionResult<MortgageApplication> UpdatePersonalInfo(
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public ActionResult<ApplicationResponse> UpdatePersonalInfo(
         Guid id,
         PersonalInfoRequest request)
     {
-        var application = _applicationToolService.UpdatePersonalInfo(id, request);
-        if (application == null)
-            return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
-        return Ok(application);
+        var result = _applicationToolService.UpdatePersonalInfo(id, request);
+        return GetUpdateActionResult(result);
     }
 
     [HttpPut("{id}/employment")]
-    public ActionResult<MortgageApplication> UpdateEmploymentInfo(
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public ActionResult<ApplicationResponse> UpdateEmploymentInfo(
         Guid id,
         EmploymentInfoRequest request)
     {
@@ -187,7 +221,11 @@ public class ApplicationsController : ControllerBase
     }
 
     [HttpPut("{id}/financial-info")]
-    public ActionResult<MortgageApplication> UpdateFinancialInfo(
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public ActionResult<ApplicationResponse> UpdateFinancialInfo(
         Guid id,
         FinancialInfoRequest request)
     {
@@ -196,7 +234,11 @@ public class ApplicationsController : ControllerBase
     }
 
     [HttpPut("{id}/property")]
-    public ActionResult<MortgageApplication> UpdatePropertyInfo(
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public ActionResult<ApplicationResponse> UpdatePropertyInfo(
         Guid id,
         PropertyInfoRequest request)
     {
@@ -204,27 +246,23 @@ public class ApplicationsController : ControllerBase
         return GetUpdateActionResult(result);
     }
 
-    private ActionResult<MortgageApplication> GetUpdateActionResult(ApplicationUpdateResult? result)
+    private ActionResult<ApplicationResponse> GetUpdateActionResult(ApplicationUpdateResult? result)
     {
         if (result is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
 
+        if (result.ErrorCode == "INVALID_SUBMISSION_STATE")
+            return Conflict(Error(result.ErrorCode, result.ErrorMessage ?? "Application state conflict."));
         return result.Application is null
-            ? BadRequest(ValidationError(result.Validation))
-            : Ok(result.Application);
+            ? UnprocessableEntity(Error(
+                result.ErrorCode ?? "VALIDATION_FAILED",
+                result.ErrorMessage ?? "Section data failed validation.",
+                result.Validation.Issues))
+            : Ok(ToResponse(result.Application));
     }
 
-    private static ApiErrorResponse ValidationError(ValidationResult validation)
-    {
-        var incomplete = validation.Issues.Any(issue =>
-            issue.Code.StartsWith("MISSING_", StringComparison.Ordinal));
-        return Error(
-            incomplete ? "APPLICATION_INCOMPLETE" : "VALIDATION_FAILED",
-            incomplete
-                ? "Complete all required application fields before continuing."
-                : "Application data failed validation.",
-            validation.Issues);
-    }
+    private ApplicationResponse ToResponse(MortgageApplication application) =>
+        ApplicationResponse.From(application, _progressService.GetCurrentStep(application));
 
     private static ApiErrorResponse Error(
         string code,

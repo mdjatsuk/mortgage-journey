@@ -21,13 +21,13 @@ public sealed class ApplicationToolServiceTests
             new BankBAdapter(calculationService, settings),
             new BankCAdapter(calculationService, settings)
         ];
+        var progressService = new ApplicationProgressService(validationService);
         var tools = new ApplicationToolService(
             new ApplicationService(store, validationService),
             new OfferService(store, validationService, adapters),
             new RecommendationService(store),
             new ScenarioSimulationService(store, validationService, adapters),
-            new ApplicationSummaryService(store),
-            new ApplicationProgressService(validationService),
+            new ApplicationSummaryService(store, new ApplicationProgressService(validationService)),
             new ApplicationSubmissionService(store, validationService));
 
         var application = tools.CreateApplication();
@@ -64,11 +64,12 @@ public sealed class ApplicationToolServiceTests
 
         Assert.True(tools.ValidateApplication(application.Id)!.IsValid);
         Assert.Empty(tools.GetMissingFields(application.Id)!);
-        Assert.Equal(100, tools.GetProgress(application.Id)!.CompletionPercentage);
-        Assert.Equal(UiAction.ShowOffers, tools.GetNextUiAction(application.Id));
+        var completedApplication = tools.GetApplicationState(application.Id)!;
+        Assert.Equal(100, progressService.GetProgress(completedApplication).CompletionPercentage);
+        Assert.Equal(UiAction.ShowOffers, progressService.GetNextUiAction(completedApplication));
 
         Assert.Equal(3, tools.GenerateOffers(application.Id)!.Offers.Count);
-        Assert.Equal(3, tools.CompareOffers(application.Id)!.Count);
+        Assert.Equal(3, tools.GetOffers(application.Id)!.Count);
         Assert.NotNull(tools.GetRecommendation(application.Id)!.Recommendation);
         Assert.NotNull(tools.SimulateScenario(
             application.Id,
