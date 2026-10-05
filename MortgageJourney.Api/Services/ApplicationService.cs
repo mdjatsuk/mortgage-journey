@@ -31,6 +31,7 @@ public sealed class ApplicationService(
             application.CurrentStep = "employment";
 
             UpdateStatus(application);
+            application.Recommendation = null;
             return application;
         });
     }
@@ -49,6 +50,7 @@ public sealed class ApplicationService(
             application.CurrentStep = "financial-info";
 
             UpdateStatus(application);
+            application.Recommendation = null;
             return new ApplicationUpdateResult(application, validation);
         });
     }
@@ -66,6 +68,7 @@ public sealed class ApplicationService(
             application.CurrentStep = "property";
 
             UpdateStatus(application);
+            application.Recommendation = null;
             return new ApplicationUpdateResult(application, validation);
         });
     }
@@ -85,6 +88,7 @@ public sealed class ApplicationService(
             application.CurrentStep = "offers";
 
             UpdateStatus(application);
+            application.Recommendation = null;
             return new ApplicationUpdateResult(application, validation);
         });
     }

@@ -17,6 +17,8 @@ builder.Services.AddSingleton<IBankAdapter, BankAAdapter>();
 builder.Services.AddSingleton<IBankAdapter, BankBAdapter>();
 builder.Services.AddSingleton<IBankAdapter, BankCAdapter>();
 builder.Services.AddSingleton<IOfferService, OfferService>();
+builder.Services.AddSingleton<IRecommendationService, RecommendationService>();
+builder.Services.AddSingleton<IApplicationSummaryService, ApplicationSummaryService>();
 
 var mockOfferSettings = new MockOfferSettings();
 builder.Configuration.GetSection("MockOffers").Bind(mockOfferSettings);

@@ -17,6 +17,8 @@ public class MortgageApplication
     public PropertyInfo PropertyInfo { get; set; } = new();
 
     public List<MortgageOffer> Offers { get; set; } = [];
+
+    public MortgageRecommendation? Recommendation { get; set; }
 }
 
 public class PersonalInfo

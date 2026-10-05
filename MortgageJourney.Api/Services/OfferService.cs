@@ -22,6 +22,7 @@ public sealed class OfferService(
                 .ToArray();
 
             application.Offers = offers.ToList();
+            application.Recommendation = null;
             application.Status = ApplicationStatus.OffersGenerated;
 
             return new OfferGenerationResult(offers, validation);

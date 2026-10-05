@@ -11,13 +11,19 @@ public class ApplicationsController : ControllerBase
 {
     private readonly IApplicationService _applicationService;
     private readonly IOfferService _offerService;
+    private readonly IRecommendationService _recommendationService;
+    private readonly IApplicationSummaryService _summaryService;
 
     public ApplicationsController(
         IApplicationService applicationService,
-        IOfferService offerService)
+        IOfferService offerService,
+        IRecommendationService recommendationService,
+        IApplicationSummaryService summaryService)
     {
         _applicationService = applicationService;
         _offerService = offerService;
+        _recommendationService = recommendationService;
+        _summaryService = summaryService;
     }
 
     [HttpPost]
@@ -79,6 +85,43 @@ public class ApplicationsController : ControllerBase
         if (offers is null) return NotFound();
 
         return Ok(offers);
+    }
+
+    [HttpGet("{id}/recommendation")]
+    [ProducesResponseType<MortgageRecommendation>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<MortgageRecommendation> GetRecommendation(Guid id)
+    {
+        var result = _recommendationService.GetRecommendation(id);
+        if (result is null) return NotFound();
+        if (result.Recommendation is not null) return Ok(result.Recommendation);
+
+        return result.ErrorCode == "OFFERS_NOT_GENERATED"
+            ? Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = result.ErrorCode,
+                Detail = result.ErrorMessage
+            })
+            : UnprocessableEntity(new ProblemDetails
+            {
+                Status = StatusCodes.Status422UnprocessableEntity,
+                Title = result.ErrorCode,
+                Detail = result.ErrorMessage
+            });
+    }
+
+    [HttpGet("{id}/summary")]
+    [ProducesResponseType<ApplicationSummaryResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<ApplicationSummaryResponse> GetSummary(Guid id)
+    {
+        var summary = _summaryService.GetSummary(id);
+        if (summary is null) return NotFound();
+
+        return Ok(summary);
     }
 
     [HttpPut("{id}/personal-info")]

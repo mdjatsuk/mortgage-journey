@@ -86,3 +86,15 @@ Accept: application/json
 ### Get generated offers
 GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/offers
 Accept: application/json
+
+###
+
+### Get deterministic recommendation
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/recommendation
+Accept: application/json
+
+###
+
+### Get application summary
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/summary
+Accept: application/json
