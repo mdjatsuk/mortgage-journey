@@ -9,7 +9,8 @@ public sealed class ApplicationToolService(
     IRecommendationService recommendationService,
     IScenarioSimulationService scenarioSimulationService,
     IApplicationSummaryService summaryService,
-    IApplicationProgressService progressService) : IApplicationToolService
+    IApplicationProgressService progressService,
+    IApplicationSubmissionService submissionService) : IApplicationToolService
 {
     public MortgageApplication CreateApplication() =>
         applicationService.CreateApplication();
@@ -71,4 +72,7 @@ public sealed class ApplicationToolService(
         var application = applicationService.GetApplication(applicationId);
         return application is null ? null : progressService.GetNextUiAction(application);
     }
+
+    public SubmissionResult? SubmitApplication(Guid applicationId) =>
+        submissionService.Submit(applicationId);
 }

@@ -27,7 +27,8 @@ public sealed class ApplicationToolServiceTests
             new RecommendationService(store),
             new ScenarioSimulationService(store, validationService, adapters),
             new ApplicationSummaryService(store),
-            new ApplicationProgressService(validationService));
+            new ApplicationProgressService(validationService),
+            new ApplicationSubmissionService(store, validationService));
 
         var application = tools.CreateApplication();
         Assert.NotNull(tools.GetApplicationState(application.Id));

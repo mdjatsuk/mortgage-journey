@@ -36,4 +36,6 @@ public interface IApplicationToolService
     ApplicationProgress? GetProgress(Guid applicationId);
 
     UiAction? GetNextUiAction(Guid applicationId);
+
+    SubmissionResult? SubmitApplication(Guid applicationId);
 }

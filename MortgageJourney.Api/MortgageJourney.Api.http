@@ -108,3 +108,15 @@ Content-Type: application/json
 {
   "downPayment": 40000
 }
+
+###
+
+### Submit an application after generating offers and a recommendation
+POST {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/submit
+Accept: application/json
+
+###
+
+### Create a pre-populated development-only application
+POST {{MortgageJourney.Api_HostAddress}}/api/dev/sample-application
+Accept: application/json

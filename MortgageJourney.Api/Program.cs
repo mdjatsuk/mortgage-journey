@@ -1,11 +1,30 @@
 using Scalar.AspNetCore;
 using MortgageJourney.Api.Services;
+using MortgageJourney.Api.Dtos;
+using Microsoft.AspNetCore.Mvc;
 using System.Text.Json.Serialization;
 using MortgageJourney.Api.BankAdapters;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var issues = context.ModelState
+                .SelectMany(entry => entry.Value?.Errors.Select(error =>
+                    new ValidationIssue(
+                        "INVALID_REQUEST",
+                        entry.Key,
+                        error.ErrorMessage)) ?? []);
+
+            return new BadRequestObjectResult(new ApiErrorResponse(
+                "VALIDATION_FAILED",
+                "The request data failed validation.",
+                issues.ToArray()));
+        };
+    })
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -23,6 +42,7 @@ builder.Services.AddSingleton<IRecommendationService, RecommendationService>();
 builder.Services.AddSingleton<IApplicationSummaryService, ApplicationSummaryService>();
 builder.Services.AddSingleton<IScenarioSimulationService, ScenarioSimulationService>();
 builder.Services.AddSingleton<IApplicationProgressService, ApplicationProgressService>();
+builder.Services.AddSingleton<IApplicationSubmissionService, ApplicationSubmissionService>();
 builder.Services.AddSingleton<IApplicationToolService, ApplicationToolService>();
 builder.Services.AddSingleton<ICopilotService, PlaceholderCopilotService>();
 builder.Services.AddSingleton<IKnowledgeService, StaticKnowledgeService>();
@@ -36,6 +56,15 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddSingleton<ISampleApplicationService, SampleApplicationService>();
 }
 
+var frontendOrigins = builder.Configuration
+    .GetSection("FrontendCors:AllowedOrigins")
+    .Get<string[]>() ?? [];
+builder.Services.AddCors(options =>
+    options.AddPolicy("DevelopmentFrontend", policy =>
+        policy.WithOrigins(frontendOrigins)
+            .AllowAnyHeader()
+            .AllowAnyMethod()));
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -45,6 +74,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseCors("DevelopmentFrontend");
+}
 
 app.UseAuthorization();
 

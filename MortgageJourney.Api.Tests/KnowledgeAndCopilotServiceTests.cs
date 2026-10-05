@@ -65,7 +65,8 @@ public sealed class KnowledgeAndCopilotServiceTests
             new RecommendationService(store),
             new ScenarioSimulationService(store, validationService, adapters),
             new ApplicationSummaryService(store),
-            new ApplicationProgressService(validationService));
+            new ApplicationProgressService(validationService),
+            new ApplicationSubmissionService(store, validationService));
 
         return (applicationService.CreateApplication(), toolService);
     }
