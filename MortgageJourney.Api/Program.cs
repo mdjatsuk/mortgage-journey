@@ -19,10 +19,16 @@ builder.Services.AddSingleton<IBankAdapter, BankCAdapter>();
 builder.Services.AddSingleton<IOfferService, OfferService>();
 builder.Services.AddSingleton<IRecommendationService, RecommendationService>();
 builder.Services.AddSingleton<IApplicationSummaryService, ApplicationSummaryService>();
+builder.Services.AddSingleton<IScenarioSimulationService, ScenarioSimulationService>();
 
 var mockOfferSettings = new MockOfferSettings();
 builder.Configuration.GetSection("MockOffers").Bind(mockOfferSettings);
 builder.Services.AddSingleton(mockOfferSettings);
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddSingleton<ISampleApplicationService, SampleApplicationService>();
+}
 
 var app = builder.Build();
 
@@ -37,5 +43,19 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 
 app.MapControllers();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapPost(
+            "/api/dev/sample-application",
+            (ISampleApplicationService sampleApplicationService) =>
+            {
+                var application = sampleApplicationService.CreateSampleApplication();
+                return Results.Created($"/api/applications/{application.Id}", application);
+            })
+        .WithName("CreateDevelopmentSampleApplication")
+        .WithSummary("Create a pre-populated sample mortgage application for development testing.")
+        .Produces<MortgageJourney.Api.Models.MortgageApplication>(StatusCodes.Status201Created);
+}
 
 app.Run();

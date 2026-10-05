@@ -13,17 +13,20 @@ public class ApplicationsController : ControllerBase
     private readonly IOfferService _offerService;
     private readonly IRecommendationService _recommendationService;
     private readonly IApplicationSummaryService _summaryService;
+    private readonly IScenarioSimulationService _scenarioSimulationService;
 
     public ApplicationsController(
         IApplicationService applicationService,
         IOfferService offerService,
         IRecommendationService recommendationService,
-        IApplicationSummaryService summaryService)
+        IApplicationSummaryService summaryService,
+        IScenarioSimulationService scenarioSimulationService)
     {
         _applicationService = applicationService;
         _offerService = offerService;
         _recommendationService = recommendationService;
         _summaryService = summaryService;
+        _scenarioSimulationService = scenarioSimulationService;
     }
 
     [HttpPost]
@@ -122,6 +125,21 @@ public class ApplicationsController : ControllerBase
         if (summary is null) return NotFound();
 
         return Ok(summary);
+    }
+
+    [HttpPost("{id}/simulate")]
+    [ProducesResponseType<ScenarioSimulationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationResult>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<ScenarioSimulationResponse> Simulate(
+        Guid id,
+        ScenarioSimulationRequest request)
+    {
+        var result = _scenarioSimulationService.Simulate(id, request);
+        if (result is null) return NotFound();
+        if (result.Simulation is null) return BadRequest(result.Validation);
+
+        return Ok(result.Simulation);
     }
 
     [HttpPut("{id}/personal-info")]

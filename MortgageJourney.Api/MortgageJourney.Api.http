@@ -98,3 +98,13 @@ Accept: application/json
 ### Get application summary
 GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/summary
 Accept: application/json
+
+###
+
+### Simulate a larger down payment
+POST {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/simulate
+Content-Type: application/json
+
+{
+  "downPayment": 40000
+}

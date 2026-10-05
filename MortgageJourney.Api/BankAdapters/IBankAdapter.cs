@@ -6,5 +6,7 @@ public interface IBankAdapter
 {
     string BankName { get; }
 
-    MortgageOffer GenerateOffer(MortgageApplication application);
+    MortgageOffer GenerateOffer(
+        MortgageApplication application,
+        int? loanPeriodYearsOverride = null);
 }

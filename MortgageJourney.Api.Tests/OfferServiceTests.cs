@@ -174,7 +174,9 @@ public sealed class OfferServiceTests
     {
         public string BankName => "Blocking test bank";
 
-        public MortgageOffer GenerateOffer(MortgageApplication application)
+        public MortgageOffer GenerateOffer(
+            MortgageApplication application,
+            int? loanPeriodYearsOverride = null)
         {
             entered.Set();
             if (!release.Wait(TimeSpan.FromSeconds(5)))

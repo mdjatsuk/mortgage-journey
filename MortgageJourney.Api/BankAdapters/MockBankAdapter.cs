@@ -15,18 +15,23 @@ public abstract class MockBankAdapter(
 
     public abstract string BankName { get; }
 
-    public MortgageOffer GenerateOffer(MortgageApplication application)
+    public MortgageOffer GenerateOffer(
+        MortgageApplication application,
+        int? loanPeriodYearsOverride = null)
     {
         var propertyPrice = application.PropertyInfo.PropertyPrice
             ?? throw new InvalidOperationException("A property price is required to generate an offer.");
         var downPayment = application.PropertyInfo.DownPayment
             ?? throw new InvalidOperationException("A down payment is required to generate an offer.");
         var totalInterestRate = settings.ReferenceRate + InterestMargin;
+        var selectedPeriodYears = loanPeriodYearsOverride ?? MaximumLoanPeriodYears;
+        var exceedsMaximumPeriod = selectedPeriodYears > MaximumLoanPeriodYears;
+        var calculationPeriodYears = Math.Min(selectedPeriodYears, MaximumLoanPeriodYears);
         var calculation = calculationService.Calculate(
             propertyPrice,
             downPayment,
             totalInterestRate,
-            MaximumLoanPeriodYears);
+            calculationPeriodYears);
         var conditions = new List<string>();
         var actualDownPaymentRatio = downPayment / propertyPrice;
 
@@ -34,6 +39,12 @@ public abstract class MockBankAdapter(
         {
             conditions.Add(
                 $"Minimum down payment is {MinimumDownPaymentRatio:P0} of the property price.");
+        }
+
+        if (exceedsMaximumPeriod)
+        {
+            conditions.Add(
+                $"Requested loan period exceeds this bank's maximum of {MaximumLoanPeriodYears} years.");
         }
 
         return new MortgageOffer
@@ -45,7 +56,7 @@ public abstract class MockBankAdapter(
             InterestMargin = InterestMargin,
             ReferenceRate = settings.ReferenceRate,
             TotalInterestRate = totalInterestRate,
-            LoanPeriodYears = MaximumLoanPeriodYears,
+            LoanPeriodYears = calculationPeriodYears,
             MonthlyPayment = calculation.MonthlyPayment,
             TotalRepayment = calculation.TotalRepayment,
             TotalInterestCost = calculation.TotalInterestCost,
