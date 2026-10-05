@@ -74,3 +74,15 @@ Content-Type: application/json
   "propertyPrice": 250000,
   "downPayment": 50000
 }
+
+###
+
+### Generate simulated bank offers
+POST {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/offers
+Accept: application/json
+
+###
+
+### Get generated offers
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/offers
+Accept: application/json

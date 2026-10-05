@@ -10,10 +10,14 @@ namespace MortgageJourney.Api.Controllers;
 public class ApplicationsController : ControllerBase
 {
     private readonly IApplicationService _applicationService;
+    private readonly IOfferService _offerService;
 
-    public ApplicationsController(IApplicationService applicationService)
+    public ApplicationsController(
+        IApplicationService applicationService,
+        IOfferService offerService)
     {
         _applicationService = applicationService;
+        _offerService = offerService;
     }
 
     [HttpPost]
@@ -51,6 +55,30 @@ public class ApplicationsController : ControllerBase
         if (validation is null) return NotFound();
 
         return Ok(validation);
+    }
+
+    [HttpPost("{id}/offers")]
+    [ProducesResponseType<IReadOnlyList<MortgageOffer>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationResult>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<IReadOnlyList<MortgageOffer>> GenerateOffers(Guid id)
+    {
+        var result = _offerService.GenerateOffers(id);
+        if (result is null) return NotFound();
+        if (!result.Validation.IsValid) return BadRequest(result.Validation);
+
+        return Ok(result.Offers);
+    }
+
+    [HttpGet("{id}/offers")]
+    [ProducesResponseType<IReadOnlyList<MortgageOffer>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<IReadOnlyList<MortgageOffer>> GetOffers(Guid id)
+    {
+        var offers = _offerService.GetOffers(id);
+        if (offers is null) return NotFound();
+
+        return Ok(offers);
     }
 
     [HttpPut("{id}/personal-info")]
