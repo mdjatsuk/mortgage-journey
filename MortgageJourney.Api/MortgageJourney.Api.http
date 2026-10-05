@@ -4,6 +4,8 @@
 ### Create an application
 POST {{MortgageJourney.Api_HostAddress}}/api/applications
 Accept: application/json
+###
+# Expected: 201 Created with Location pointing to /api/applications/{id}.
 
 ###
 
@@ -74,3 +76,67 @@ Content-Type: application/json
   "propertyPrice": 250000,
   "downPayment": 50000
 }
+
+###
+
+### Generate simulated bank offers
+POST {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/offers
+Accept: application/json
+
+###
+
+### Get generated offers
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/offers
+Accept: application/json
+
+###
+
+### Get deterministic recommendation
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/recommendation
+Accept: application/json
+
+###
+
+### Get application summary
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/summary
+Accept: application/json
+
+###
+
+### Simulate a larger down payment
+POST {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/simulate
+Content-Type: application/json
+
+{
+  "downPayment": 40000
+}
+
+###
+
+### Submit an application after generating offers and a recommendation
+POST {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/submit
+Accept: application/json
+
+###
+
+### Example business-validation error (expected 422 with code VALIDATION_FAILED)
+PUT {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/employment
+Content-Type: application/json
+
+{
+  "employmentType": "Employed",
+  "monthlyNetIncome": -1,
+  "otherMonthlyIncome": 0
+}
+
+###
+
+### Example missing application (expected 404 with code APPLICATION_NOT_FOUND)
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/00000000-0000-0000-0000-000000000000
+Accept: application/json
+
+###
+
+### Create a pre-populated development-only application
+POST {{MortgageJourney.Api_HostAddress}}/api/dev/sample-application
+Accept: application/json

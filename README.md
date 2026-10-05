@@ -1,0 +1,192 @@
+# Mortgage Journey API
+
+A .NET 9 ASP.NET Core prototype for a mortgage application journey. Business rules, calculations, offer generation, recommendation, and scenario simulation are deterministic C# services over in-memory application state.
+
+> All bank offers, rates and rules in this prototype are simulated and do not represent real financial offers.
+
+## Architecture
+
+- `MortgageJourney.Api/Controllers` exposes the HTTP API and delegates application operations through `IApplicationToolService`.
+- `MortgageJourney.Api/Services` contains application, validation, progress, offer, calculation, recommendation, summary, simulation, and simulated-submission logic.
+- `MortgageJourney.Api/BankAdapters` contains `IBankAdapter` and three simulated bank implementations. They share the mortgage calculation service instead of duplicating formulas.
+- `MortgageJourney.Api/Models` contains the application, status, offer, recommendation, progress, and UI-action domain models.
+- `MortgageJourney.Api/Dtos` contains API requests, responses, validation issues, and structured errors.
+- `MortgageJourney.Api.Tests` contains the xUnit unit tests.
+
+`ApplicationStore` is an in-memory store. Data is lost when the API process stops; this prototype does not use a database or persistent storage.
+
+## Run the backend
+
+From the repository root:
+
+```powershell
+dotnet run --project .\MortgageJourney.Api\MortgageJourney.Api.csproj --launch-profile http
+```
+
+The `http` launch profile runs in Development on `http://localhost:5044`.
+
+- Scalar UI: <http://localhost:5044/scalar/v1>
+- OpenAPI document: <http://localhost:5044/openapi/v1.json>
+
+Scalar and the OpenAPI document are exposed in Development. The Development CORS policy allows the configured frontend origin `http://localhost:3000`. Override it with the `FrontendCors__AllowedOrigins__0` environment variable. CORS is not enabled by this development policy in Production.
+
+## Application flow
+
+1. Create an application with `POST /api/applications`.
+2. Update personal information, employment, financial information, and property through the corresponding `PUT` endpoints.
+3. Check missing fields and business validation.
+4. Generate simulated offers with `POST /api/applications/{id}/offers`.
+5. Retrieve offer comparison data and the deterministic recommendation.
+6. Optionally test changes with `POST /api/applications/{id}/simulate`. Simulation applies overrides to temporary scenario data and does not mutate the stored application.
+7. Submit with `POST /api/applications/{id}/submit`. Submission requires valid complete data, generated offers, and a recommendation that references an eligible current offer. This is simulated only.
+
+### Application state contract
+
+Create returns `201 Created` with a `Location` header. Create, get, and section-update responses use the same `ApplicationResponse` JSON shape. GET and successful PUT requests return `200 OK`; successful action POSTs return `200 OK`.
+
+`status` is serialized as a string and has these active values:
+
+- `Draft`: required data is absent or invalid.
+- `ReadyForOffers`: the application is valid, but has no current generated offer set.
+- `OffersGenerated`: offers exist for the current application data; a recommendation may be available.
+- `Submitted`: terminal in this prototype; section updates and offer regeneration return `409 Conflict`.
+
+`OfferSelected` is intentionally not an active status until an offer-selection operation exists. Updating any section invalidates existing offers and recommendation and recomputes the status.
+
+`currentStep` is a deterministic **navigation hint**, not a saved tab or user cursor. It is derived from validation issues and lifecycle state. Possible values are `personal-info`, `employment`, `financial-info`, `property`, `offers`, `comparison`, `recommendation`, and `review`. Completion percentage counts the 13 required fields that are present and valid; optional invalid values still make the application invalid and direct `currentStep` back to their section. `GET /api/applications/{id}/missing-fields` lists absent fields, while `isComplete` is true only when the full application passes validation.
+
+`UiAction` is currently deterministic Copilot guidance, not a standalone HTTP endpoint contract. The enum includes future-facing actions; only behavior implemented by the current progress service should be treated as active.
+
+Example create request and response:
+
+```http
+POST /api/applications
+```
+
+```http
+HTTP/1.1 201 Created
+Location: /api/applications/6fef0f1c-83b2-4f6f-8f39-e63f7062c572
+```
+
+```json
+{
+  "id": "6fef0f1c-83b2-4f6f-8f39-e63f7062c572",
+  "currentStep": "personal-info",
+  "status": "Draft",
+  "personalInfo": {
+    "firstName": null,
+    "lastName": null,
+    "birthDate": null,
+    "email": null,
+    "phone": null,
+    "maritalStatus": null,
+    "dependants": null
+  },
+  "employmentInfo": {
+    "employmentType": null,
+    "monthlyNetIncome": null,
+    "otherMonthlyIncome": null
+  },
+  "financialInfo": {
+    "existingLoanPayments": null,
+    "creditCardLimits": null
+  },
+  "propertyInfo": {
+    "propertyType": null,
+    "location": null,
+    "propertyPrice": null,
+    "downPayment": null
+  },
+  "offers": [],
+  "recommendation": null
+}
+```
+
+Example section update; successful PUT returns the same `ApplicationResponse` shape as create/get:
+
+```http
+PUT /api/applications/6fef0f1c-83b2-4f6f-8f39-e63f7062c572/personal-info
+Content-Type: application/json
+
+{
+  "firstName": "Taylor",
+  "lastName": "Example",
+  "birthDate": "1990-01-01",
+  "email": "taylor@example.com",
+  "phone": "55512345",
+  "maritalStatus": "single",
+  "dependants": 0
+}
+```
+
+## Calculations, offers, and recommendations
+
+The calculation service derives loan amount as property price minus down payment, then calculates annuity payments, total repayment, and total interest. It handles zero interest separately and uses decimal arithmetic.
+
+Three `IBankAdapter` implementations generate simulated offers from shared application data and a configurable reference rate (`MockOffers:ReferenceRate`, default `3.5`). Mock margins, maximum terms, and minimum down-payment ratios differ by simulated bank; these are prototype parameters only, not bank policies.
+
+Recommendations are deterministic and exclude ineligible offers. Eligible offers are scored using total interest rate (40%), monthly payment (30%), and total repayment (30%). The recommendation and its reason codes are stored on the application.
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/api/applications` | Create a draft application (`201 Created`) |
+| `GET` | `/api/applications/{id}` | Get application state |
+| `PUT` | `/api/applications/{id}/personal-info` | Update personal information |
+| `PUT` | `/api/applications/{id}/employment` | Update employment information |
+| `PUT` | `/api/applications/{id}/financial-info` | Update financial information |
+| `PUT` | `/api/applications/{id}/property` | Update property information |
+| `GET` | `/api/applications/{id}/missing-fields` | List required fields still missing |
+| `GET` | `/api/applications/{id}/validation` | Run business validation |
+| `POST` | `/api/applications/{id}/offers` | Generate simulated bank offers |
+| `GET` | `/api/applications/{id}/offers` | Retrieve offers for comparison (`409` until offers exist) |
+| `GET` | `/api/applications/{id}/recommendation` | Retrieve or calculate a deterministic recommendation; read-only after submission |
+| `GET` | `/api/applications/{id}/summary` | Retrieve relevant application, offer, and recommendation data |
+| `POST` | `/api/applications/{id}/simulate` | Simulate a scenario without changing stored application data, including after submission |
+| `POST` | `/api/applications/{id}/submit` | Mark a valid application as submitted (simulated) |
+| `POST` | `/api/dev/sample-application` | Create a populated sample; Development only |
+
+### Error contract
+
+All API errors use `{ "code": "...", "message": "...", "issues": [...] }`. `issues` is an array of `{ "code", "field", "message" }`; it is empty when the failure is not tied to one or more fields.
+
+| HTTP status | Meaning | Example codes |
+|---|---|---|
+| `400 Bad Request` | Malformed JSON or transport/model-binding error | `INVALID_REQUEST` |
+| `404 Not Found` | Application ID does not exist | `APPLICATION_NOT_FOUND` |
+| `409 Conflict` | Current lifecycle state or prerequisite prevents the operation | `INVALID_SUBMISSION_STATE`, `OFFERS_UNAVAILABLE` |
+| `422 Unprocessable Entity` | Business validation, incomplete data, invalid scenario, or no eligible offers | `VALIDATION_FAILED`, `APPLICATION_INCOMPLETE`, `INVALID_SIMULATION`, `NO_ELIGIBLE_OFFERS` |
+
+Example business-validation response:
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "Section data failed validation.",
+  "issues": [
+    {
+      "code": "INVALID_EMAIL",
+      "field": "personalInfo.email",
+      "message": "A valid email address is required."
+    }
+  ]
+}
+```
+
+An update after submission returns `409 Conflict` with code `INVALID_SUBMISSION_STATE`. The state remains unchanged.
+
+## Agent-ready architecture and future Mortgage Copilot
+
+`IApplicationToolService` is a reusable application-facing facade over the same deterministic services used by the HTTP controller. `GetOffers` retrieves the generated offers; it does not perform ranking. Progress and UI-action logic is also deterministic. `ICopilotService` is currently a placeholder, while `IKnowledgeService` serves static prototype knowledge. The backend requires no AI configuration and makes no external AI calls.
+
+Before AI tool registration, the intended model-callable operations are: get application state; update personal, employment, financial, and property sections; validate; get missing fields; generate offers; get offers; get recommendation; and simulate a scenario. Application creation, summary/progress/UI helpers, and submission remain controller/frontend operations rather than model-callable tools. Submission should require an explicit user-confirmed workflow before any future exposure.
+
+An eventual language model should explain or invoke deterministic capabilities; it should not replace calculation, validation, eligibility, or recommendation logic. Real AI, document analysis, and real lender integrations remain out of scope.
+
+## Build and test
+
+```powershell
+dotnet build .\MortgageJourney.Api\MortgageJourney.Api.csproj
+dotnet test .\MortgageJourney.Api.Tests\MortgageJourney.Api.Tests.csproj
+```

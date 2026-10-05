@@ -4,8 +4,6 @@ public class MortgageApplication
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
-    public string CurrentStep { get; set; } = "personal-info";
-
     public ApplicationStatus Status { get; set; } = ApplicationStatus.Draft;
 
     public PersonalInfo PersonalInfo { get; set; } = new();
@@ -15,6 +13,10 @@ public class MortgageApplication
     public FinancialInfo FinancialInfo { get; set; } = new();
 
     public PropertyInfo PropertyInfo { get; set; } = new();
+
+    public List<MortgageOffer> Offers { get; set; } = [];
+
+    public MortgageRecommendation? Recommendation { get; set; }
 }
 
 public class PersonalInfo

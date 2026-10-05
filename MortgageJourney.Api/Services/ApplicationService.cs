@@ -17,99 +17,138 @@ public sealed class ApplicationService(
         return store.Get(id);
     }
 
-    public MortgageApplication? UpdatePersonalInfo(Guid id, PersonalInfoRequest request)
+    public ApplicationUpdateResult? UpdatePersonalInfo(Guid id, PersonalInfoRequest request)
     {
-        var application = store.Get(id);
-        if (application is null)
-            return null;
+        return store.Execute(id, application =>
+        {
+            var stateError = GetSubmittedStateError(application);
+            if (stateError is not null)
+                return stateError;
 
-        application.PersonalInfo.FirstName = request.FirstName;
-        application.PersonalInfo.LastName = request.LastName;
-        application.PersonalInfo.BirthDate = request.BirthDate;
-        application.PersonalInfo.Email = request.Email;
-        application.PersonalInfo.Phone = request.Phone;
-        application.PersonalInfo.MaritalStatus = request.MaritalStatus;
-        application.PersonalInfo.Dependants = request.Dependants;
-        application.CurrentStep = "employment";
+            var validation = validationService.ValidatePersonalInfo(request);
+            if (!validation.IsValid)
+                return InvalidUpdate(validation);
 
-        UpdateStatus(application);
-        return application;
+            application.PersonalInfo.FirstName = request.FirstName;
+            application.PersonalInfo.LastName = request.LastName;
+            application.PersonalInfo.BirthDate = request.BirthDate;
+            application.PersonalInfo.Email = request.Email;
+            application.PersonalInfo.Phone = request.Phone;
+            application.PersonalInfo.MaritalStatus = request.MaritalStatus;
+            application.PersonalInfo.Dependants = request.Dependants;
+
+            UpdateStatus(application);
+            application.Recommendation = null;
+            return new ApplicationUpdateResult(Snapshot(application), validation);
+        });
     }
 
     public ApplicationUpdateResult? UpdateEmploymentInfo(Guid id, EmploymentInfoRequest request)
     {
-        var application = store.Get(id);
-        if (application is null)
-            return null;
+        return store.Execute(id, application =>
+        {
+            var stateError = GetSubmittedStateError(application);
+            if (stateError is not null)
+                return stateError;
 
-        var validation = validationService.ValidateEmploymentInfo(request);
-        if (!validation.IsValid)
-            return new ApplicationUpdateResult(null, validation);
+            var validation = validationService.ValidateEmploymentInfo(request);
+            if (!validation.IsValid)
+                return InvalidUpdate(validation);
 
-        application.EmploymentInfo.EmploymentType = request.EmploymentType;
-        application.EmploymentInfo.MonthlyNetIncome = request.MonthlyNetIncome;
-        application.EmploymentInfo.OtherMonthlyIncome = request.OtherMonthlyIncome;
-        application.CurrentStep = "financial-info";
-
-        UpdateStatus(application);
-        return new ApplicationUpdateResult(application, validation);
+            application.EmploymentInfo.EmploymentType = request.EmploymentType;
+            application.EmploymentInfo.MonthlyNetIncome = request.MonthlyNetIncome;
+            application.EmploymentInfo.OtherMonthlyIncome = request.OtherMonthlyIncome;
+            UpdateStatus(application);
+            application.Recommendation = null;
+            return new ApplicationUpdateResult(Snapshot(application), validation);
+        });
     }
 
     public ApplicationUpdateResult? UpdateFinancialInfo(Guid id, FinancialInfoRequest request)
     {
-        var application = store.Get(id);
-        if (application is null)
-            return null;
+        return store.Execute(id, application =>
+        {
+            var stateError = GetSubmittedStateError(application);
+            if (stateError is not null)
+                return stateError;
 
-        var validation = validationService.ValidateFinancialInfo(request);
-        if (!validation.IsValid)
-            return new ApplicationUpdateResult(null, validation);
+            var validation = validationService.ValidateFinancialInfo(request);
+            if (!validation.IsValid)
+                return InvalidUpdate(validation);
 
-        application.FinancialInfo.ExistingLoanPayments = request.ExistingLoanPayments;
-        application.FinancialInfo.CreditCardLimits = request.CreditCardLimits;
-        application.CurrentStep = "property";
-
-        UpdateStatus(application);
-        return new ApplicationUpdateResult(application, validation);
+            application.FinancialInfo.ExistingLoanPayments = request.ExistingLoanPayments;
+            application.FinancialInfo.CreditCardLimits = request.CreditCardLimits;
+            UpdateStatus(application);
+            application.Recommendation = null;
+            return new ApplicationUpdateResult(Snapshot(application), validation);
+        });
     }
 
     public ApplicationUpdateResult? UpdatePropertyInfo(Guid id, PropertyInfoRequest request)
     {
-        var application = store.Get(id);
-        if (application is null)
-            return null;
+        return store.Execute(id, application =>
+        {
+            var stateError = GetSubmittedStateError(application);
+            if (stateError is not null)
+                return stateError;
 
-        var validation = validationService.ValidatePropertyInfo(request);
-        if (!validation.IsValid)
-            return new ApplicationUpdateResult(null, validation);
+            var validation = validationService.ValidatePropertyInfo(request);
+            if (!validation.IsValid)
+                return InvalidUpdate(validation);
 
-        application.PropertyInfo.PropertyType = request.PropertyType;
-        application.PropertyInfo.Location = request.Location;
-        application.PropertyInfo.PropertyPrice = request.PropertyPrice;
-        application.PropertyInfo.DownPayment = request.DownPayment;
-        application.CurrentStep = "offers";
-
-        UpdateStatus(application);
-        return new ApplicationUpdateResult(application, validation);
+            application.PropertyInfo.PropertyType = request.PropertyType;
+            application.PropertyInfo.Location = request.Location;
+            application.PropertyInfo.PropertyPrice = request.PropertyPrice;
+            application.PropertyInfo.DownPayment = request.DownPayment;
+            UpdateStatus(application);
+            application.Recommendation = null;
+            return new ApplicationUpdateResult(Snapshot(application), validation);
+        });
     }
 
     public IReadOnlyList<string>? GetMissingFields(Guid id)
     {
-        var application = store.Get(id);
-        return application is null ? null : validationService.GetMissingFields(application);
+        return store.Execute(id, application => validationService.GetMissingFields(application));
     }
 
     public ValidationResult? Validate(Guid id)
     {
-        var application = store.Get(id);
-        return application is null ? null : validationService.Validate(application);
+        return store.Execute(id, application => validationService.Validate(application));
     }
 
     private void UpdateStatus(MortgageApplication application)
     {
+        application.Offers = [];
         application.Status =
             validationService.Validate(application).IsValid
                 ? ApplicationStatus.ReadyForOffers
                 : ApplicationStatus.Draft;
+    }
+
+    private static MortgageApplication Snapshot(MortgageApplication application) =>
+        ApplicationStore.Snapshot(application);
+
+    private static ApplicationUpdateResult? GetSubmittedStateError(MortgageApplication application)
+    {
+        return application.Status == ApplicationStatus.Submitted
+            ? new ApplicationUpdateResult(
+                null,
+                new ValidationResult(true, []),
+                "INVALID_SUBMISSION_STATE",
+                "Submitted applications cannot be edited.")
+            : null;
+    }
+
+    private static ApplicationUpdateResult InvalidUpdate(ValidationResult validation)
+    {
+        var incomplete = validation.Issues.Any(issue =>
+            issue.Code.StartsWith("MISSING_", StringComparison.Ordinal));
+        return new ApplicationUpdateResult(
+            null,
+            validation,
+            incomplete ? "APPLICATION_INCOMPLETE" : "VALIDATION_FAILED",
+            incomplete
+                ? "Complete all required fields in this section."
+                : "Section data failed validation.");
     }
 }

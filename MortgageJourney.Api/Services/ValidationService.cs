@@ -1,55 +1,67 @@
 using MortgageJourney.Api.Dtos;
 using MortgageJourney.Api.Models;
+using EmailAddressAttribute = System.ComponentModel.DataAnnotations.EmailAddressAttribute;
 
 namespace MortgageJourney.Api.Services;
 
 public sealed class ValidationService : IValidationService
 {
+    private const decimal MaximumMonthlyAmount = 100000m;
+    private const decimal MaximumPropertyAmount = 10000000m;
+
     public ValidationResult Validate(MortgageApplication application)
     {
-        var issues = GetMissingFieldIssues(application).ToList();
-        AddRangeIssue(issues, application.FinancialInfo.ExistingLoanPayments,
-            "INVALID_EXISTING_LOAN_PAYMENTS", "financialInfo.existingLoanPayments",
-            "Existing loan payments must be between zero and 100000.");
-        AddRangeIssue(issues, application.FinancialInfo.CreditCardLimits,
-            "INVALID_CREDIT_CARD_LIMITS", "financialInfo.creditCardLimits",
-            "Credit card limits must be between zero and 100000.");
-        AddPropertyIssues(issues, application.PropertyInfo.PropertyPrice,
-            application.PropertyInfo.DownPayment);
-
-        if (application.EmploymentInfo.MonthlyNetIncome is <= 0)
-        {
-            AddMonthlyIncomeIssue(issues);
-        }
-        else if (application.EmploymentInfo.MonthlyNetIncome > 100000)
-        {
-            issues.Add(new ValidationIssue(
-                "INVALID_MONTHLY_INCOME",
-                "employmentInfo.monthlyNetIncome",
-                "Monthly net income cannot exceed 100000."));
-        }
-
-        return new ValidationResult(issues.Count == 0, issues);
+        var issues = new List<ValidationIssue>();
+        issues.AddRange(ValidatePersonalInfo(ToPersonalInfoRequest(application.PersonalInfo)).Issues);
+        issues.AddRange(ValidateEmploymentInfo(ToEmploymentInfoRequest(application.EmploymentInfo)).Issues);
+        issues.AddRange(ValidateFinancialInfo(ToFinancialInfoRequest(application.FinancialInfo)).Issues);
+        issues.AddRange(ValidatePropertyInfo(ToPropertyInfoRequest(application.PropertyInfo)).Issues);
+        return Result(issues);
     }
 
-    public IReadOnlyList<string> GetMissingFields(MortgageApplication application)
-    {
-        return GetMissingFieldIssues(application)
+    public IReadOnlyList<string> GetMissingFields(MortgageApplication application) =>
+        Validate(application).Issues
+            .Where(issue => issue.Code.StartsWith("MISSING_", StringComparison.Ordinal))
             .Select(issue => issue.Field)
             .ToArray();
+
+    public ValidationResult ValidatePersonalInfo(PersonalInfoRequest request)
+    {
+        var issues = new List<ValidationIssue>();
+        AddRequired(issues, request.FirstName, "MISSING_FIRST_NAME", "personalInfo.firstName", "First name");
+        AddRequired(issues, request.LastName, "MISSING_LAST_NAME", "personalInfo.lastName", "Last name");
+
+        if (request.BirthDate is null)
+            issues.Add(Missing("MISSING_BIRTH_DATE", "personalInfo.birthDate", "Birth date is required."));
+
+        AddRequired(issues, request.Email, "MISSING_EMAIL", "personalInfo.email", "Email");
+        if (!string.IsNullOrWhiteSpace(request.Email) &&
+            !new EmailAddressAttribute().IsValid(request.Email))
+        {
+            issues.Add(new ValidationIssue(
+                "INVALID_EMAIL",
+                "personalInfo.email",
+                "A valid email address is required."));
+        }
+
+        AddRequired(issues, request.Phone, "MISSING_PHONE", "personalInfo.phone", "Phone");
+        AddRequired(issues, request.MaritalStatus, "MISSING_MARITAL_STATUS", "personalInfo.maritalStatus", "Marital status");
+
+        if (request.Dependants is < 0 or > 20)
+        {
+            issues.Add(new ValidationIssue(
+                "INVALID_DEPENDANTS",
+                "personalInfo.dependants",
+                "Dependants must be between zero and 20."));
+        }
+
+        return Result(issues);
     }
 
     public ValidationResult ValidateEmploymentInfo(EmploymentInfoRequest request)
     {
         var issues = new List<ValidationIssue>();
-
-        if (string.IsNullOrWhiteSpace(request.EmploymentType))
-        {
-            issues.Add(Missing(
-                "MISSING_EMPLOYMENT_TYPE",
-                "employmentInfo.employmentType",
-                "Employment type is required."));
-        }
+        AddRequired(issues, request.EmploymentType, "MISSING_EMPLOYMENT_TYPE", "employmentInfo.employmentType", "Employment type");
 
         if (request.MonthlyNetIncome is null)
         {
@@ -58,190 +70,151 @@ public sealed class ValidationService : IValidationService
                 "employmentInfo.monthlyNetIncome",
                 "Monthly net income is required."));
         }
-        else if (request.MonthlyNetIncome <= 0)
-        {
-            AddMonthlyIncomeIssue(issues);
-        }
-        else if (request.MonthlyNetIncome > 100000)
+        else if (request.MonthlyNetIncome <= 0 || request.MonthlyNetIncome > MaximumMonthlyAmount)
         {
             issues.Add(new ValidationIssue(
                 "INVALID_MONTHLY_INCOME",
                 "employmentInfo.monthlyNetIncome",
-                "Monthly net income cannot exceed 100000."));
+                "Monthly net income must be greater than zero and no more than 100000."));
         }
 
-        return new ValidationResult(issues.Count == 0, issues);
+        AddAmountRangeIssue(
+            issues,
+            request.OtherMonthlyIncome,
+            "INVALID_OTHER_MONTHLY_INCOME",
+            "employmentInfo.otherMonthlyIncome",
+            "Other monthly income must be between zero and 100000.");
+        return Result(issues);
     }
 
     public ValidationResult ValidateFinancialInfo(FinancialInfoRequest request)
     {
         var issues = new List<ValidationIssue>();
-        AddRangeIssue(issues, request.ExistingLoanPayments,
-            "INVALID_EXISTING_LOAN_PAYMENTS", "financialInfo.existingLoanPayments",
-            "Existing loan payments must be between zero and 100000.");
-        AddRangeIssue(issues, request.CreditCardLimits,
-            "INVALID_CREDIT_CARD_LIMITS", "financialInfo.creditCardLimits",
-            "Credit card limits must be between zero and 100000.");
+        if (request.ExistingLoanPayments is null)
+        {
+            issues.Add(Missing(
+                "MISSING_EXISTING_LOAN_PAYMENTS",
+                "financialInfo.existingLoanPayments",
+                "Existing loan payments are required; enter zero if there are none."));
+        }
 
-        return new ValidationResult(issues.Count == 0, issues);
+        AddAmountRangeIssue(
+            issues,
+            request.ExistingLoanPayments,
+            "INVALID_EXISTING_LOAN_PAYMENTS",
+            "financialInfo.existingLoanPayments",
+            "Existing loan payments must be between zero and 100000.");
+        AddAmountRangeIssue(
+            issues,
+            request.CreditCardLimits,
+            "INVALID_CREDIT_CARD_LIMITS",
+            "financialInfo.creditCardLimits",
+            "Credit card limits must be between zero and 100000.");
+        return Result(issues);
     }
 
     public ValidationResult ValidatePropertyInfo(PropertyInfoRequest request)
     {
         var issues = new List<ValidationIssue>();
+        AddRequired(issues, request.PropertyType, "MISSING_PROPERTY_TYPE", "propertyInfo.propertyType", "Property type");
+        AddRequired(issues, request.Location, "MISSING_PROPERTY_LOCATION", "propertyInfo.location", "Property location");
 
         if (request.PropertyPrice is null)
         {
-            issues.Add(new ValidationIssue(
+            issues.Add(Missing(
                 "MISSING_PROPERTY_PRICE",
                 "propertyInfo.propertyPrice",
                 "Property price is required."));
         }
-        else if (request.PropertyPrice <= 0)
+        else if (request.PropertyPrice <= 0 || request.PropertyPrice > MaximumPropertyAmount)
         {
             issues.Add(new ValidationIssue(
                 "INVALID_PROPERTY_PRICE",
                 "propertyInfo.propertyPrice",
-                "Property price must be greater than zero."));
-        }
-        else if (request.PropertyPrice > 10000000)
-        {
-            issues.Add(new ValidationIssue(
-                "INVALID_PROPERTY_PRICE",
-                "propertyInfo.propertyPrice",
-                "Property price cannot exceed 10000000."));
+                "Property price must be greater than zero and no more than 10000000."));
         }
 
         if (request.DownPayment is null)
         {
-            issues.Add(new ValidationIssue(
+            issues.Add(Missing(
                 "MISSING_DOWN_PAYMENT",
                 "propertyInfo.downPayment",
                 "Down payment is required."));
         }
         else if (request.DownPayment < 0 ||
+                 request.DownPayment > MaximumPropertyAmount ||
                  request.PropertyPrice is not null && request.DownPayment > request.PropertyPrice)
         {
             issues.Add(new ValidationIssue(
                 "INVALID_DOWN_PAYMENT",
                 "propertyInfo.downPayment",
-                "Down payment must be non-negative and cannot exceed the property price."));
+                "Down payment must be between zero and the property price."));
         }
-        else if (request.DownPayment > 10000000)
+
+        return Result(issues);
+    }
+
+    private static PersonalInfoRequest ToPersonalInfoRequest(PersonalInfo info) =>
+        new()
         {
-            issues.Add(new ValidationIssue(
-                "INVALID_DOWN_PAYMENT",
-                "propertyInfo.downPayment",
-                "Down payment cannot exceed 10000000."));
-        }
+            FirstName = info.FirstName,
+            LastName = info.LastName,
+            BirthDate = info.BirthDate,
+            Email = info.Email,
+            Phone = info.Phone,
+            MaritalStatus = info.MaritalStatus,
+            Dependants = info.Dependants
+        };
 
-        return new ValidationResult(issues.Count == 0, issues);
-    }
+    private static EmploymentInfoRequest ToEmploymentInfoRequest(EmploymentInfo info) =>
+        new()
+        {
+            EmploymentType = info.EmploymentType,
+            MonthlyNetIncome = info.MonthlyNetIncome,
+            OtherMonthlyIncome = info.OtherMonthlyIncome
+        };
 
-    private static IEnumerable<ValidationIssue> GetMissingFieldIssues(
-        MortgageApplication application)
-    {
-        var personalInfo = application.PersonalInfo;
-        if (string.IsNullOrWhiteSpace(personalInfo.FirstName))
-            yield return Missing("MISSING_FIRST_NAME", "personalInfo.firstName", "First name is required.");
-        if (string.IsNullOrWhiteSpace(personalInfo.LastName))
-            yield return Missing("MISSING_LAST_NAME", "personalInfo.lastName", "Last name is required.");
-        if (personalInfo.BirthDate is null)
-            yield return Missing("MISSING_BIRTH_DATE", "personalInfo.birthDate", "Birth date is required.");
-        if (string.IsNullOrWhiteSpace(personalInfo.Email))
-            yield return Missing("MISSING_EMAIL", "personalInfo.email", "Email is required.");
-        if (string.IsNullOrWhiteSpace(personalInfo.Phone))
-            yield return Missing("MISSING_PHONE", "personalInfo.phone", "Phone is required.");
-        if (string.IsNullOrWhiteSpace(personalInfo.MaritalStatus))
-            yield return Missing("MISSING_MARITAL_STATUS", "personalInfo.maritalStatus", "Marital status is required.");
+    private static FinancialInfoRequest ToFinancialInfoRequest(FinancialInfo info) =>
+        new()
+        {
+            ExistingLoanPayments = info.ExistingLoanPayments,
+            CreditCardLimits = info.CreditCardLimits
+        };
 
-        if (string.IsNullOrWhiteSpace(application.EmploymentInfo.EmploymentType))
-            yield return Missing(
-                "MISSING_EMPLOYMENT_TYPE",
-                "employmentInfo.employmentType",
-                "Employment type is required.");
-        if (application.EmploymentInfo.MonthlyNetIncome is null)
-            yield return Missing(
-                "MISSING_MONTHLY_INCOME",
-                "employmentInfo.monthlyNetIncome",
-                "Monthly net income is required.");
+    private static PropertyInfoRequest ToPropertyInfoRequest(PropertyInfo info) =>
+        new()
+        {
+            PropertyType = info.PropertyType,
+            Location = info.Location,
+            PropertyPrice = info.PropertyPrice,
+            DownPayment = info.DownPayment
+        };
 
-        if (application.FinancialInfo.ExistingLoanPayments is null)
-            yield return Missing(
-                "MISSING_EXISTING_LOAN_PAYMENTS",
-                "financialInfo.existingLoanPayments",
-                "Existing loan payments are required; enter zero if there are none.");
-
-        if (string.IsNullOrWhiteSpace(application.PropertyInfo.PropertyType))
-            yield return Missing("MISSING_PROPERTY_TYPE", "propertyInfo.propertyType", "Property type is required.");
-        if (string.IsNullOrWhiteSpace(application.PropertyInfo.Location))
-            yield return Missing("MISSING_PROPERTY_LOCATION", "propertyInfo.location", "Property location is required.");
-        if (application.PropertyInfo.PropertyPrice is null)
-            yield return Missing("MISSING_PROPERTY_PRICE", "propertyInfo.propertyPrice", "Property price is required.");
-        if (application.PropertyInfo.DownPayment is null)
-            yield return Missing("MISSING_DOWN_PAYMENT", "propertyInfo.downPayment", "Down payment is required.");
-    }
-
-    private static void AddPropertyIssues(
+    private static void AddRequired(
         ICollection<ValidationIssue> issues,
-        decimal? propertyPrice,
-        decimal? downPayment)
+        string? value,
+        string code,
+        string field,
+        string label)
     {
-        if (propertyPrice is <= 0)
-        {
-            issues.Add(new ValidationIssue(
-                "INVALID_PROPERTY_PRICE",
-                "propertyInfo.propertyPrice",
-                "Property price must be greater than zero."));
-        }
-        else if (propertyPrice > 10000000)
-        {
-            issues.Add(new ValidationIssue(
-                "INVALID_PROPERTY_PRICE",
-                "propertyInfo.propertyPrice",
-                "Property price cannot exceed 10000000."));
-        }
-
-        if (downPayment is < 0 ||
-            downPayment is not null && propertyPrice is not null && downPayment > propertyPrice)
-        {
-            issues.Add(new ValidationIssue(
-                "INVALID_DOWN_PAYMENT",
-                "propertyInfo.downPayment",
-                "Down payment must be non-negative and cannot exceed the property price."));
-        }
-        else if (downPayment > 10000000)
-        {
-            issues.Add(new ValidationIssue(
-                "INVALID_DOWN_PAYMENT",
-                "propertyInfo.downPayment",
-                "Down payment cannot exceed 10000000."));
-        }
+        if (string.IsNullOrWhiteSpace(value))
+            issues.Add(Missing(code, field, $"{label} is required."));
     }
 
-    private static void AddRangeIssue(
+    private static void AddAmountRangeIssue(
         ICollection<ValidationIssue> issues,
         decimal? value,
         string code,
         string field,
         string message)
     {
-        if (value is < 0 or > 100000)
-        {
+        if (value is < 0 or > MaximumMonthlyAmount)
             issues.Add(new ValidationIssue(code, field, message));
-        }
     }
 
-    private static void AddMonthlyIncomeIssue(ICollection<ValidationIssue> issues)
-    {
-        issues.Add(new ValidationIssue(
-            "INVALID_MONTHLY_INCOME",
-            "employmentInfo.monthlyNetIncome",
-            "Monthly net income must be greater than zero."));
-    }
+    private static ValidationIssue Missing(string code, string field, string message) =>
+        new(code, field, message);
 
-    private static ValidationIssue Missing(string code, string field, string message)
-    {
-        return new ValidationIssue(code, field, message);
-    }
+    private static ValidationResult Result(IReadOnlyList<ValidationIssue> issues) =>
+        new(issues.Count == 0, issues);
 }
