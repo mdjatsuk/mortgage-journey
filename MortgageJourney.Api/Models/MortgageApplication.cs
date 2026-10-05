@@ -6,6 +6,8 @@ public class MortgageApplication
 
     public string CurrentStep { get; set; } = "personal-info";
 
+    public ApplicationStatus Status { get; set; } = ApplicationStatus.Draft;
+
     public PersonalInfo PersonalInfo { get; set; } = new();
 
     public EmploymentInfo EmploymentInfo { get; set; } = new();

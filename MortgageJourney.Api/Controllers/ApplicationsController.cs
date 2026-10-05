@@ -9,29 +9,48 @@ namespace MortgageJourney.Api.Controllers;
 [Route("api/applications")]
 public class ApplicationsController : ControllerBase
 {
-    private readonly ApplicationStore _store;
+    private readonly IApplicationService _applicationService;
 
-    public ApplicationsController(ApplicationStore store)
+    public ApplicationsController(IApplicationService applicationService)
     {
-        _store = store;
+        _applicationService = applicationService;
     }
 
     [HttpPost]
     public ActionResult<MortgageApplication> CreateApplication()
     {
-        var application = _store.Create();
-
+        var application = _applicationService.CreateApplication();
         return Ok(application);
     }
 
     [HttpGet("{id}")]
     public ActionResult<MortgageApplication> GetApplication(Guid id)
     {
-        var application = _store.Get(id);
-
+        var application = _applicationService.GetApplication(id);
         if (application == null) return NotFound();
-
         return Ok(application);
+    }
+
+    [HttpGet("{id}/missing-fields")]
+    [ProducesResponseType<MissingFieldsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<MissingFieldsResponse> GetMissingFields(Guid id)
+    {
+        var missingFields = _applicationService.GetMissingFields(id);
+        if (missingFields is null) return NotFound();
+
+        return Ok(new MissingFieldsResponse(missingFields.Count == 0, missingFields));
+    }
+
+    [HttpGet("{id}/validation")]
+    [ProducesResponseType<ValidationResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<ValidationResult> ValidateApplication(Guid id)
+    {
+        var validation = _applicationService.Validate(id);
+        if (validation is null) return NotFound();
+
+        return Ok(validation);
     }
 
     [HttpPut("{id}/personal-info")]
@@ -39,20 +58,8 @@ public class ApplicationsController : ControllerBase
         Guid id,
         PersonalInfoRequest request)
     {
-        var application = _store.Get(id);
-
+        var application = _applicationService.UpdatePersonalInfo(id, request);
         if (application == null) return NotFound();
-
-        application.PersonalInfo.FirstName = request.FirstName;
-        application.PersonalInfo.LastName = request.LastName;
-        application.PersonalInfo.BirthDate = request.BirthDate;
-        application.PersonalInfo.Email = request.Email;
-        application.PersonalInfo.Phone = request.Phone;
-        application.PersonalInfo.MaritalStatus = request.MaritalStatus;
-        application.PersonalInfo.Dependants = request.Dependants;
-
-        application.CurrentStep = "employment";
-
         return Ok(application);
     }
 
@@ -61,17 +68,8 @@ public class ApplicationsController : ControllerBase
         Guid id,
         EmploymentInfoRequest request)
     {
-        var application = _store.Get(id);
-
-        if (application == null) return NotFound();
-
-        application.EmploymentInfo.EmploymentType = request.EmploymentType;
-        application.EmploymentInfo.MonthlyNetIncome = request.MonthlyNetIncome;
-        application.EmploymentInfo.OtherMonthlyIncome = request.OtherMonthlyIncome;
-
-        application.CurrentStep = "financial-info";
-
-        return Ok(application);
+        var result = _applicationService.UpdateEmploymentInfo(id, request);
+        return GetUpdateActionResult(result);
     }
 
     [HttpPut("{id}/financial-info")]
@@ -79,19 +77,8 @@ public class ApplicationsController : ControllerBase
         Guid id,
         FinancialInfoRequest request)
     {
-        var application = _store.Get(id);
-
-        if (application == null) return NotFound();
-
-        application.FinancialInfo.ExistingLoanPayments =
-            request.ExistingLoanPayments;
-
-        application.FinancialInfo.CreditCardLimits =
-            request.CreditCardLimits;
-
-        application.CurrentStep = "property";
-
-        return Ok(application);
+        var result = _applicationService.UpdateFinancialInfo(id, request);
+        return GetUpdateActionResult(result);
     }
 
     [HttpPut("{id}/property")]
@@ -99,22 +86,17 @@ public class ApplicationsController : ControllerBase
         Guid id,
         PropertyInfoRequest request)
     {
-        var application = _store.Get(id);
+        var result = _applicationService.UpdatePropertyInfo(id, request);
+        return GetUpdateActionResult(result);
+    }
 
-        if (application == null) return NotFound();
+    private ActionResult<MortgageApplication> GetUpdateActionResult(ApplicationUpdateResult? result)
+    {
+        if (result is null)
+            return NotFound();
 
-        if (request.DownPayment > request.PropertyPrice)
-        {
-            return BadRequest("Down payment cannot be greater than property price.");
-        }
-
-        application.PropertyInfo.PropertyType = request.PropertyType;
-        application.PropertyInfo.Location = request.Location;
-        application.PropertyInfo.PropertyPrice = request.PropertyPrice;
-        application.PropertyInfo.DownPayment = request.DownPayment;
-
-        application.CurrentStep = "offers";
-
-        return Ok(application);
+        return result.Application is null
+            ? BadRequest(result.Validation)
+            : Ok(result.Application);
     }
 }

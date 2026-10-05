@@ -1,6 +1,76 @@
 @MortgageJourney.Api_HostAddress = http://localhost:5044
+@applicationId = replace-with-application-id
 
-GET {{MortgageJourney.Api_HostAddress}}/weatherforecast/
+### Create an application
+POST {{MortgageJourney.Api_HostAddress}}/api/applications
 Accept: application/json
 
 ###
+
+### Get an application
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}
+Accept: application/json
+
+###
+
+### Get missing required fields
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/missing-fields
+Accept: application/json
+
+###
+
+### Validate an application
+GET {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/validation
+Accept: application/json
+
+###
+
+### Update personal information
+PUT {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/personal-info
+Content-Type: application/json
+
+{
+  "firstName": "Alex",
+  "lastName": "Morgan",
+  "birthDate": "1990-01-15",
+  "email": "alex.morgan@example.com",
+  "phone": "+358401234567",
+  "maritalStatus": "Single",
+  "dependants": 0
+}
+
+###
+
+### Update employment information
+PUT {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/employment
+Content-Type: application/json
+
+{
+  "employmentType": "Employed",
+  "monthlyNetIncome": 3500,
+  "otherMonthlyIncome": 0
+}
+
+###
+
+### Update financial information
+PUT {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/financial-info
+Content-Type: application/json
+
+{
+  "existingLoanPayments": 0,
+  "creditCardLimits": 0
+}
+
+###
+
+### Update property information
+PUT {{MortgageJourney.Api_HostAddress}}/api/applications/{{applicationId}}/property
+Content-Type: application/json
+
+{
+  "propertyType": "Apartment",
+  "location": "Helsinki",
+  "propertyPrice": 250000,
+  "downPayment": 50000
+}
