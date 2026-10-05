@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("MortgageJourney.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+05ec285fb8cffad8393156a60e68c1f0a067e07b")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+7f436e7d1080de55325114ed8a873fa8296cc6a1")]
 [assembly: System.Reflection.AssemblyProductAttribute("MortgageJourney.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("MortgageJourney.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
