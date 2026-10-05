@@ -9,37 +9,24 @@ namespace MortgageJourney.Api.Controllers;
 [Route("api/applications")]
 public class ApplicationsController : ControllerBase
 {
-    private readonly IApplicationService _applicationService;
-    private readonly IOfferService _offerService;
-    private readonly IRecommendationService _recommendationService;
-    private readonly IApplicationSummaryService _summaryService;
-    private readonly IScenarioSimulationService _scenarioSimulationService;
+    private readonly IApplicationToolService _applicationToolService;
 
-    public ApplicationsController(
-        IApplicationService applicationService,
-        IOfferService offerService,
-        IRecommendationService recommendationService,
-        IApplicationSummaryService summaryService,
-        IScenarioSimulationService scenarioSimulationService)
+    public ApplicationsController(IApplicationToolService applicationToolService)
     {
-        _applicationService = applicationService;
-        _offerService = offerService;
-        _recommendationService = recommendationService;
-        _summaryService = summaryService;
-        _scenarioSimulationService = scenarioSimulationService;
+        _applicationToolService = applicationToolService;
     }
 
     [HttpPost]
     public ActionResult<MortgageApplication> CreateApplication()
     {
-        var application = _applicationService.CreateApplication();
+        var application = _applicationToolService.CreateApplication();
         return Ok(application);
     }
 
     [HttpGet("{id}")]
     public ActionResult<MortgageApplication> GetApplication(Guid id)
     {
-        var application = _applicationService.GetApplication(id);
+        var application = _applicationToolService.GetApplicationState(id);
         if (application == null) return NotFound();
         return Ok(application);
     }
@@ -49,7 +36,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult<MissingFieldsResponse> GetMissingFields(Guid id)
     {
-        var missingFields = _applicationService.GetMissingFields(id);
+        var missingFields = _applicationToolService.GetMissingFields(id);
         if (missingFields is null) return NotFound();
 
         return Ok(new MissingFieldsResponse(missingFields.Count == 0, missingFields));
@@ -60,7 +47,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult<ValidationResult> ValidateApplication(Guid id)
     {
-        var validation = _applicationService.Validate(id);
+        var validation = _applicationToolService.ValidateApplication(id);
         if (validation is null) return NotFound();
 
         return Ok(validation);
@@ -72,7 +59,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult<IReadOnlyList<MortgageOffer>> GenerateOffers(Guid id)
     {
-        var result = _offerService.GenerateOffers(id);
+        var result = _applicationToolService.GenerateOffers(id);
         if (result is null) return NotFound();
         if (!result.Validation.IsValid) return BadRequest(result.Validation);
 
@@ -84,7 +71,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult<IReadOnlyList<MortgageOffer>> GetOffers(Guid id)
     {
-        var offers = _offerService.GetOffers(id);
+        var offers = _applicationToolService.CompareOffers(id);
         if (offers is null) return NotFound();
 
         return Ok(offers);
@@ -97,7 +84,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult<MortgageRecommendation> GetRecommendation(Guid id)
     {
-        var result = _recommendationService.GetRecommendation(id);
+        var result = _applicationToolService.GetRecommendation(id);
         if (result is null) return NotFound();
         if (result.Recommendation is not null) return Ok(result.Recommendation);
 
@@ -121,7 +108,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public ActionResult<ApplicationSummaryResponse> GetSummary(Guid id)
     {
-        var summary = _summaryService.GetSummary(id);
+        var summary = _applicationToolService.GetSummary(id);
         if (summary is null) return NotFound();
 
         return Ok(summary);
@@ -135,7 +122,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         ScenarioSimulationRequest request)
     {
-        var result = _scenarioSimulationService.Simulate(id, request);
+        var result = _applicationToolService.SimulateScenario(id, request);
         if (result is null) return NotFound();
         if (result.Simulation is null) return BadRequest(result.Validation);
 
@@ -147,7 +134,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         PersonalInfoRequest request)
     {
-        var application = _applicationService.UpdatePersonalInfo(id, request);
+        var application = _applicationToolService.UpdatePersonalInfo(id, request);
         if (application == null) return NotFound();
         return Ok(application);
     }
@@ -157,7 +144,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         EmploymentInfoRequest request)
     {
-        var result = _applicationService.UpdateEmploymentInfo(id, request);
+        var result = _applicationToolService.UpdateEmployment(id, request);
         return GetUpdateActionResult(result);
     }
 
@@ -166,7 +153,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         FinancialInfoRequest request)
     {
-        var result = _applicationService.UpdateFinancialInfo(id, request);
+        var result = _applicationToolService.UpdateFinancialInfo(id, request);
         return GetUpdateActionResult(result);
     }
 
@@ -175,7 +162,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         PropertyInfoRequest request)
     {
-        var result = _applicationService.UpdatePropertyInfo(id, request);
+        var result = _applicationToolService.UpdateProperty(id, request);
         return GetUpdateActionResult(result);
     }
 
