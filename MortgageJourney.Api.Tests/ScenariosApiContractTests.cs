@@ -96,19 +96,80 @@ public sealed class ScenariosApiContractTests(DevelopmentApiFactory factory)
             generatedRoot.GetProperty("disclosure").GetString(),
             StringComparison.OrdinalIgnoreCase);
         Assert.Equal(3, generatedRoot.GetProperty("offers").GetArrayLength());
-        Assert.All(
-            generatedRoot.GetProperty("offers").EnumerateArray(),
-            offer => Assert.Contains(
+        foreach (var offer in generatedRoot.GetProperty("offers").EnumerateArray())
+        {
+            Assert.Contains(
                 "Simulated",
                 offer.GetProperty("bankName").GetString(),
-                StringComparison.Ordinal));
+                StringComparison.Ordinal);
+            Assert.True(offer.GetProperty("monthlyPayment").GetDecimal() > 0m);
+
+            var affordability = offer.GetProperty("affordability");
+            Assert.True(affordability.GetProperty("isAssessmentComplete").GetBoolean());
+            Assert.Equal(
+                offer.GetProperty("loanAmount").GetDecimal(),
+                affordability.GetProperty("loanAmount").GetDecimal());
+            Assert.Equal(
+                Math.Max(6m, offer.GetProperty("totalInterestRate").GetDecimal()),
+                affordability.GetProperty("stressTestAnnualInterestRatePercentage").GetDecimal());
+            Assert.True(affordability.GetProperty("isLtvWithinLimit").ValueKind is
+                JsonValueKind.True or JsonValueKind.False);
+            Assert.True(affordability.GetProperty("isDstiWithinLimit").ValueKind is
+                JsonValueKind.True or JsonValueKind.False);
+            Assert.True(affordability.GetProperty("isLoanTermWithinLimit").ValueKind is
+                JsonValueKind.True or JsonValueKind.False);
+            Assert.Contains(
+                "not a bank decision",
+                affordability.GetProperty("assessmentDisclaimer").GetString(),
+                StringComparison.OrdinalIgnoreCase);
+        }
 
         using var get = await client.GetAsync($"/api/scenarios/{id}");
         using var stored = await JsonDocument.ParseAsync(await get.Content.ReadAsStreamAsync());
-        Assert.Equal(3, stored.RootElement.GetProperty("offers").GetArrayLength());
+        var storedOffers = stored.RootElement.GetProperty("offers");
+        Assert.Equal(3, storedOffers.GetArrayLength());
+        Assert.Equal(
+            generatedRoot.GetProperty("offers").EnumerateArray()
+                .Select(offer => offer.GetProperty("id").GetGuid()).Order(),
+            storedOffers.EnumerateArray()
+                .Select(offer => offer.GetProperty("id").GetGuid()).Order());
+        Assert.All(storedOffers.EnumerateArray(), offer =>
+            Assert.True(offer.TryGetProperty("affordability", out _)));
         Assert.Equal(
             generatedRoot.GetProperty("disclosure").GetString(),
             stored.RootElement.GetProperty("offerDisclosure").GetString());
+    }
+
+    [Fact]
+    public async Task GetScenario_IncompleteAssessmentPreservesInconclusiveThresholdStatus()
+    {
+        using var client = factory.CreateClient();
+        var id = await CreateScenario(client);
+        using var generate = await client.PostAsync($"/api/scenarios/{id}/offers", content: null);
+        Assert.Equal(HttpStatusCode.OK, generate.StatusCode);
+
+        var store = factory.Services.GetRequiredService<MortgageScenarioStore>();
+        store.Execute(id, scenario =>
+        {
+            scenario.MonthlyNetIncome = null;
+            return scenario;
+        });
+
+        using var get = await client.GetAsync($"/api/scenarios/{id}");
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        using var json = await JsonDocument.ParseAsync(await get.Content.ReadAsStreamAsync());
+        var offer = json.RootElement.GetProperty("offers").EnumerateArray().First();
+        var assessment = offer.GetProperty("affordability");
+
+        Assert.False(assessment.GetProperty("isAssessmentComplete").GetBoolean());
+        Assert.Equal(
+            JsonValueKind.Null,
+            assessment.GetProperty("isWithinThresholds").ValueKind);
+        Assert.Equal(
+            JsonValueKind.Null,
+            assessment.GetProperty("isDstiWithinLimit").ValueKind);
+        Assert.True(assessment.GetProperty("isLtvWithinLimit").GetBoolean());
+        Assert.True(assessment.GetProperty("isLoanTermWithinLimit").GetBoolean());
     }
 
     [Fact]

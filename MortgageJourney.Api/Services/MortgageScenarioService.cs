@@ -7,7 +7,8 @@ namespace MortgageJourney.Api.Services;
 public sealed class MortgageScenarioService(
     MortgageScenarioStore store,
     IScenarioValidationService validationService,
-    IEnumerable<IBankAdapter> bankAdapters) : IMortgageScenarioService
+    IEnumerable<IBankAdapter> bankAdapters,
+    IMortgageAffordabilityService affordabilityService) : IMortgageScenarioService
 {
     public MortgageScenarioResult CreateScenario(MortgageScenarioRequest request)
     {
@@ -21,6 +22,14 @@ public sealed class MortgageScenarioService(
 
     public MortgageScenario? GetScenario(Guid scenarioId) =>
         store.Get(scenarioId);
+
+    public MortgageScenarioDetails? GetScenarioDetails(Guid scenarioId)
+    {
+        var scenario = store.Get(scenarioId);
+        return scenario is null
+            ? null
+            : new MortgageScenarioDetails(scenario, AssessOffers(scenario));
+    }
 
     public MortgageScenarioResult? UpdateScenario(
         Guid scenarioId,
@@ -62,9 +71,20 @@ public sealed class MortgageScenarioService(
             scenario.Offers = offers.ToList();
             return new OfferGenerationResult(
                 offers.Select(SnapshotOffer).ToArray(),
-                validation);
+                validation)
+            {
+                AssessedOffers = AssessOffers(scenario)
+            };
         });
     }
+
+    private IReadOnlyList<MortgageScenarioOfferAssessment> AssessOffers(
+        MortgageScenario scenario) =>
+        scenario.Offers
+            .Select(offer => new MortgageScenarioOfferAssessment(
+                offer,
+                affordabilityService.Assess(scenario, offer)))
+            .ToArray();
 
     private static MortgageScenarioResult InvalidScenario(ValidationResult validation)
     {

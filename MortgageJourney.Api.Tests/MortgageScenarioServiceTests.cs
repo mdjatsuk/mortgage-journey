@@ -157,7 +157,8 @@ public sealed class MortgageScenarioServiceTests
         var invalidService = new MortgageScenarioService(
             invalidStore,
             new ScenarioValidationService(),
-            adapters);
+            adapters,
+            CreateAffordabilityService());
 
         var result = invalidService.GenerateOffers(stored.Id);
 
@@ -199,7 +200,8 @@ public sealed class MortgageScenarioServiceTests
         var service = new MortgageScenarioService(
             store,
             new ScenarioValidationService(),
-            [adapter]);
+            [adapter],
+            CreateAffordabilityService());
         var scenario = service.CreateScenario(ValidRequest()).Scenario!;
 
         var generating = Task.Run(() => service.GenerateOffers(scenario.Id));
@@ -243,7 +245,8 @@ public sealed class MortgageScenarioServiceTests
             new MortgageScenarioService(
                 scenarioStore,
                 new ScenarioValidationService(),
-                adapters),
+                adapters,
+                CreateAffordabilityService()),
             scenarioStore,
             applicationStore,
             adapters);
@@ -259,6 +262,9 @@ public sealed class MortgageScenarioServiceTests
             ExistingLoanPayments = 200m,
             OtherMonthlyIncome = 0m
         };
+
+    private static MortgageAffordabilityService CreateAffordabilityService() =>
+        new(new MortgageCalculationService(), new ScenarioValidationService());
 
     private static (string BankName, decimal PropertyPrice, decimal DownPayment,
         decimal LoanAmount, decimal TotalInterestRate, int LoanPeriodYears,

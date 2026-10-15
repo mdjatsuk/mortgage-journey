@@ -36,6 +36,7 @@ builder.Services.AddSingleton<IValidationService, ValidationService>();
 builder.Services.AddSingleton<IScenarioValidationService, ScenarioValidationService>();
 builder.Services.AddSingleton<IApplicationService, ApplicationService>();
 builder.Services.AddSingleton<IMortgageScenarioService, MortgageScenarioService>();
+builder.Services.AddSingleton<IMortgageAffordabilityService, MortgageAffordabilityService>();
 builder.Services.AddSingleton<IMortgageCalculationService, MortgageCalculationService>();
 builder.Services.AddSingleton<IBankAdapter, BankAAdapter>();
 builder.Services.AddSingleton<IBankAdapter, BankBAdapter>();

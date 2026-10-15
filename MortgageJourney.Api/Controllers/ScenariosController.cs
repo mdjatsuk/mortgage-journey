@@ -38,11 +38,11 @@ public sealed class ScenariosController(IMortgageScenarioService scenarioService
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public ActionResult<MortgageScenarioResponse> GetScenario(Guid id)
     {
-        var scenario = scenarioService.GetScenario(id);
-        if (scenario is null)
+        var details = scenarioService.GetScenarioDetails(id);
+        if (details is null)
             return NotFound(Error("SCENARIO_NOT_FOUND", "Scenario was not found."));
 
-        return Ok(MortgageScenarioResponse.From(scenario));
+        return Ok(MortgageScenarioResponse.From(details));
     }
 
     [HttpPut("{id:guid}")]
@@ -94,10 +94,7 @@ public sealed class ScenariosController(IMortgageScenarioService scenarioService
                 "No indicative offers are available for this scenario."));
         }
 
-        var offers = result.Offers
-            .Select(MortgageOfferResponse.From)
-            .ToArray();
-        return Ok(MortgageScenarioOffersResponse.From(id, offers));
+        return Ok(MortgageScenarioOffersResponse.From(id, result.AssessedOffers));
     }
 
     private static ApiErrorResponse Error(

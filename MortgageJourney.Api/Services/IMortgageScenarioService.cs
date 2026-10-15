@@ -9,6 +9,8 @@ public interface IMortgageScenarioService
 
     MortgageScenario? GetScenario(Guid scenarioId);
 
+    MortgageScenarioDetails? GetScenarioDetails(Guid scenarioId);
+
     MortgageScenarioResult? UpdateScenario(Guid scenarioId, MortgageScenarioRequest request);
 
     OfferGenerationResult? GenerateOffers(Guid scenarioId);

@@ -1,4 +1,5 @@
 using MortgageJourney.Api.Models;
+using MortgageJourney.Api.Services;
 
 namespace MortgageJourney.Api.Dtos;
 
@@ -10,7 +11,7 @@ public sealed record MortgageScenarioResponse(
     decimal? MonthlyNetIncome,
     decimal? ExistingLoanPayments,
     decimal? OtherMonthlyIncome,
-    IReadOnlyList<MortgageOfferResponse> Offers,
+    IReadOnlyList<MortgageScenarioOfferResponse> Offers,
     string? OfferDisclosure)
 {
     public const string IndicativeOfferDisclosure =
@@ -25,6 +26,18 @@ public sealed record MortgageScenarioResponse(
             scenario.MonthlyNetIncome,
             scenario.ExistingLoanPayments,
             scenario.OtherMonthlyIncome,
-            scenario.Offers.Select(MortgageOfferResponse.From).ToArray(),
-            scenario.Offers.Count > 0 ? IndicativeOfferDisclosure : null);
+            [],
+            null);
+
+    public static MortgageScenarioResponse From(MortgageScenarioDetails details) =>
+        new(
+            details.Scenario.Id,
+            details.Scenario.PropertyPrice,
+            details.Scenario.DownPayment,
+            details.Scenario.LoanPeriodYears,
+            details.Scenario.MonthlyNetIncome,
+            details.Scenario.ExistingLoanPayments,
+            details.Scenario.OtherMonthlyIncome,
+            details.AssessedOffers.Select(MortgageScenarioOfferResponse.From).ToArray(),
+            details.Scenario.Offers.Count > 0 ? IndicativeOfferDisclosure : null);
 }
