@@ -1,62 +1,86 @@
-# Intelligent Mortgage Journey — Copilot Instructions
 
-This repository contains a university prototype called Intelligent Mortgage Journey / Mortgage Copilot.
+# SEB Intelligent Mortgage Journey
 
-Backend:
-- ASP.NET Core Web API
-- C#
-- controller-based API
-- built-in ASP.NET OpenAPI
-- Scalar API Reference
+## Project Goal
+Build an AI-assisted mortgage comparison and application
+prototype for the TalTech SEB project.
 
-Frontend:
-- Nuxt 3
+## Technology
+- Backend: ASP.NET Core / C#
+- Frontend: Nuxt 3
+- Preserve existing code, project structure, conventions
+  and working functionality whenever possible.
 
-Architecture:
-- modular monolith
-- no database
-- use in-memory ApplicationStore
-- no microservices
-- no CQRS
-- no MediatR
-- no unnecessary enterprise abstractions
+## User Journey
+Phase A: Guest Mortgage Comparison
+- No login required.
+- Collect mortgage-related financial information.
+- Calculate indicative mortgage affordability.
+- Compare simulated mortgage offers from multiple banks.
+- Support scenario changes and explanations.
 
-Main principle:
-- AI understands language, asks questions, chooses tools and explains results.
-- C# backend performs all validation, calculations, offer generation, recommendation logic and simulations.
-- Never use an LLM for deterministic financial calculations.
+Phase B: Authenticated Mortgage Application
+- User voluntarily continues with an application.
+- Authentication through Smart-ID (mock if necessary).
+- Transfer the selected scenario into an application.
+- Collect additional personal information and documents.
+- Explicitly confirm before submitting to banks.
 
-Preserve existing working code and endpoints.
-Do not rewrite code unnecessarily.
+## AI Architecture
+Use three logical AI roles:
 
-Current flow is approximately:
+1. Mortgage Copilot Orchestrator
+   - Coordinate AI interactions.
+   - Route tasks to specialist agents.
+   - Do not perform financial calculations itself.
 
-personal-info
-→ employment
-→ financial-info
-→ property
-→ offers
-→ recommendation
-→ review
-→ submit
+2. Mortgage Guidance Agent
+   - Help users understand mortgage requirements.
+   - Explain calculated offers and comparisons.
+   - Assist with financial input collection.
+   - Support what-if scenario analysis.
 
-Business logic should live in services, not directly in controllers.
+3. Document Intelligence Agent
+   - Extract and interpret uploaded documents.
+   - Identify missing or conflicting information.
+   - Require user confirmation for extracted fields.
 
-Prefer structure:
+## Backend Responsibilities
+Keep these deterministic, not LLM-based:
+- Input validation
+- Mortgage calculations
+- Affordability rules
+- Bank adapters
+- Offer ranking
+- Application state transitions
+- Authentication and authorization
 
-Controllers/
-Services/
-Models/
-Dtos/
-BankAdapters/
-Tools/
+## Data Model
+Keep MortgageScenario separate from MortgageApplication.
 
-Keep code simple, readable and suitable for a university project.
+MortgageScenario:
+- Used for guest comparison.
+- Does not require user identity.
+- Can be converted into an application after login.
 
-All bank offers and rates are simulated.
+MortgageApplication:
+- Associated with an authenticated user.
+- Contains personal data, documents and application status.
 
-Before finishing any coding task:
-- run dotnet build
-- run relevant tests
-- fix failures caused by changes
-- summarize files created and modified
+## Security and Data Integrity
+- Never trust the LLM for authorization decisions.
+- Never let the LLM directly modify financial values.
+- Validate all proposed changes in backend services.
+- Require confirmation for sensitive actions.
+- Do not log sensitive user or document data.
+- Label mock bank offers as indicative simulations.
+- Never claim that an indicative offer is a loan approval.
+
+## Development Rules
+- Prefer incremental changes over large rewrites.
+- Reuse existing services and models where appropriate.
+- Do not create unnecessary microservices or AI agents.
+- Follow existing naming and architectural conventions.
+- Add tests for new business logic.
+- Explain planned changes before implementing them.
+- Keep the solution realistic for a student MVP.
