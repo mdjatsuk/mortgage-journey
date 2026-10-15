@@ -23,8 +23,28 @@ public abstract class MockBankAdapter(
             ?? throw new InvalidOperationException("A property price is required to generate an offer.");
         var downPayment = application.PropertyInfo.DownPayment
             ?? throw new InvalidOperationException("A down payment is required to generate an offer.");
-        var totalInterestRate = settings.ReferenceRate + InterestMargin;
         var selectedPeriodYears = loanPeriodYearsOverride ?? MaximumLoanPeriodYears;
+        return GenerateOffer(propertyPrice, downPayment, selectedPeriodYears);
+    }
+
+    public MortgageOffer GenerateOffer(MortgageScenario scenario)
+    {
+        var propertyPrice = scenario.PropertyPrice
+            ?? throw new InvalidOperationException("A property price is required to generate an offer.");
+        var downPayment = scenario.DownPayment
+            ?? throw new InvalidOperationException("A down payment is required to generate an offer.");
+        var loanPeriodYears = scenario.LoanPeriodYears
+            ?? throw new InvalidOperationException("A loan period is required to generate an offer.");
+
+        return GenerateOffer(propertyPrice, downPayment, loanPeriodYears);
+    }
+
+    private MortgageOffer GenerateOffer(
+        decimal propertyPrice,
+        decimal downPayment,
+        int selectedPeriodYears)
+    {
+        var totalInterestRate = settings.ReferenceRate + InterestMargin;
         var exceedsMaximumPeriod = selectedPeriodYears > MaximumLoanPeriodYears;
         var calculationPeriodYears = Math.Min(selectedPeriodYears, MaximumLoanPeriodYears);
         var calculation = calculationService.Calculate(

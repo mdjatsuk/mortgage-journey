@@ -9,7 +9,8 @@ public sealed record MortgageScenarioResponse(
     int? LoanPeriodYears,
     decimal? MonthlyNetIncome,
     decimal? ExistingLoanPayments,
-    decimal? OtherMonthlyIncome)
+    decimal? OtherMonthlyIncome,
+    IReadOnlyList<MortgageOfferResponse> Offers)
 {
     public static MortgageScenarioResponse From(MortgageScenario scenario) =>
         new(
@@ -19,5 +20,6 @@ public sealed record MortgageScenarioResponse(
             scenario.LoanPeriodYears,
             scenario.MonthlyNetIncome,
             scenario.ExistingLoanPayments,
-            scenario.OtherMonthlyIncome);
+            scenario.OtherMonthlyIncome,
+            scenario.Offers.Select(MortgageOfferResponse.From).ToArray());
 }

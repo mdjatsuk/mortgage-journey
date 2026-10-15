@@ -31,8 +31,11 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<ApplicationStore>();
+builder.Services.AddSingleton<MortgageScenarioStore>();
 builder.Services.AddSingleton<IValidationService, ValidationService>();
+builder.Services.AddSingleton<IScenarioValidationService, ScenarioValidationService>();
 builder.Services.AddSingleton<IApplicationService, ApplicationService>();
+builder.Services.AddSingleton<IMortgageScenarioService, MortgageScenarioService>();
 builder.Services.AddSingleton<IMortgageCalculationService, MortgageCalculationService>();
 builder.Services.AddSingleton<IBankAdapter, BankAAdapter>();
 builder.Services.AddSingleton<IBankAdapter, BankBAdapter>();

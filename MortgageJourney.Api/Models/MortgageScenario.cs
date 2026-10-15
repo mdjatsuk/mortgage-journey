@@ -15,4 +15,6 @@ public sealed class MortgageScenario
     public decimal? ExistingLoanPayments { get; set; }
 
     public decimal? OtherMonthlyIncome { get; set; }
+
+    public List<MortgageOffer> Offers { get; set; } = [];
 }
