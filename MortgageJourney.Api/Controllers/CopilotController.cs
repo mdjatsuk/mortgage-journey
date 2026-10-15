@@ -1,0 +1,48 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using MortgageJourney.Api.Dtos;
+using MortgageJourney.Api.Services;
+
+namespace MortgageJourney.Api.Controllers;
+
+[ApiController]
+[AllowAnonymous]
+[Route("api/copilot")]
+public sealed class CopilotController(
+    IMortgageCopilotOrchestrator orchestrator) : ControllerBase
+{
+    [HttpPost("interactions")]
+    [ProducesResponseType<CopilotInteractionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public ActionResult<CopilotInteractionResponse> Interact(
+        CopilotInteractionRequest request)
+    {
+        var isAuthenticated = User.Identity?.IsAuthenticated == true;
+        var caller = new CopilotCallerContext(
+            isAuthenticated
+                ? CopilotAudience.AuthenticatedApplication
+                : CopilotAudience.Guest,
+            isAuthenticated &&
+            Guid.TryParse(User.FindFirst("application_id")?.Value, out var applicationId)
+                ? applicationId
+                : null);
+
+        var result = orchestrator.Handle(request, caller);
+        if (result.Response is not null)
+            return Ok(result.Response);
+
+        var error = new ApiErrorResponse(
+            result.ErrorCode ?? "COPILOT_INTERACTION_FAILED",
+            result.ErrorMessage ?? "Copilot interaction could not be completed.",
+            []);
+        return result.HttpStatusCode switch
+        {
+            StatusCodes.Status403Forbidden => StatusCode(StatusCodes.Status403Forbidden, error),
+            StatusCodes.Status404NotFound => NotFound(error),
+            StatusCodes.Status422UnprocessableEntity => UnprocessableEntity(error),
+            _ => StatusCode(StatusCodes.Status500InternalServerError, error)
+        };
+    }
+}

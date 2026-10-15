@@ -50,6 +50,9 @@ builder.Services.AddSingleton<IApplicationSubmissionService, ApplicationSubmissi
 builder.Services.AddSingleton<IApplicationToolService, ApplicationToolService>();
 builder.Services.AddSingleton<ICopilotService, PlaceholderCopilotService>();
 builder.Services.AddSingleton<IKnowledgeService, StaticKnowledgeService>();
+builder.Services.AddSingleton<ICopilotCapability, KnowledgeLookupCopilotCapability>();
+builder.Services.AddSingleton<ICopilotCapability, ApplicationProgressCopilotCapability>();
+builder.Services.AddSingleton<IMortgageCopilotOrchestrator, MortgageCopilotOrchestrator>();
 
 var mockOfferSettings = new MockOfferSettings();
 builder.Configuration.GetSection("MockOffers").Bind(mockOfferSettings);
