@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using MortgageJourney.Api.Dtos;
+using MortgageJourney.Api.Models;
+using MortgageJourney.Api.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace MortgageJourney.Api.Tests;
@@ -69,6 +72,102 @@ public sealed class ScenariosApiContractTests(DevelopmentApiFactory factory)
         using var get = await client.GetAsync($"/api/scenarios/{id}");
         using var stored = await JsonDocument.ParseAsync(await get.Content.ReadAsStreamAsync());
         Assert.Equal(300000m, stored.RootElement.GetProperty("propertyPrice").GetDecimal());
+    }
+
+    [Fact]
+    public async Task GenerateOffers_ReturnsIndicativeSimulationAndPersistsOffersForGet()
+    {
+        using var client = factory.CreateClient();
+        var id = await CreateScenario(client);
+
+        using var generate = await client.PostAsync($"/api/scenarios/{id}/offers", content: null);
+
+        Assert.Equal(HttpStatusCode.OK, generate.StatusCode);
+        using var generated = await JsonDocument.ParseAsync(await generate.Content.ReadAsStreamAsync());
+        var generatedRoot = generated.RootElement;
+        Assert.Equal(id, generatedRoot.GetProperty("scenarioId").GetGuid());
+        Assert.True(generatedRoot.GetProperty("isIndicativeSimulation").GetBoolean());
+        Assert.Contains(
+            "indicative simulations",
+            generatedRoot.GetProperty("disclosure").GetString(),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            "not real bank offers or loan approvals",
+            generatedRoot.GetProperty("disclosure").GetString(),
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3, generatedRoot.GetProperty("offers").GetArrayLength());
+        Assert.All(
+            generatedRoot.GetProperty("offers").EnumerateArray(),
+            offer => Assert.Contains(
+                "Simulated",
+                offer.GetProperty("bankName").GetString(),
+                StringComparison.Ordinal));
+
+        using var get = await client.GetAsync($"/api/scenarios/{id}");
+        using var stored = await JsonDocument.ParseAsync(await get.Content.ReadAsStreamAsync());
+        Assert.Equal(3, stored.RootElement.GetProperty("offers").GetArrayLength());
+        Assert.Equal(
+            generatedRoot.GetProperty("disclosure").GetString(),
+            stored.RootElement.GetProperty("offerDisclosure").GetString());
+    }
+
+    [Fact]
+    public async Task GenerateOffers_UnknownScenarioReturnsStructuredNotFound()
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsync(
+            $"/api/scenarios/{Guid.NewGuid()}/offers",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.Equal("SCENARIO_NOT_FOUND", json.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task GenerateOffers_InvalidStoredScenarioReturnsStructuredValidationError()
+    {
+        using var client = factory.CreateClient();
+        var store = factory.Services.GetRequiredService<MortgageScenarioStore>();
+        var invalidScenario = store.Create(new MortgageScenario
+        {
+            PropertyPrice = 0m,
+            DownPayment = 0m,
+            LoanPeriodYears = 25,
+            MonthlyNetIncome = 3500m,
+            ExistingLoanPayments = 0m
+        });
+
+        using var response = await client.PostAsync(
+            $"/api/scenarios/{invalidScenario.Id}/offers",
+            content: null);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.Equal("VALIDATION_FAILED", json.RootElement.GetProperty("code").GetString());
+        Assert.Contains(
+            json.RootElement.GetProperty("issues").EnumerateArray(),
+            issue => issue.GetProperty("code").GetString() == "INVALID_PROPERTY_PRICE");
+    }
+
+    [Fact]
+    public async Task UpdatingScenarioAfterOfferGenerationInvalidatesOffersAndDisclosure()
+    {
+        using var client = factory.CreateClient();
+        var id = await CreateScenario(client);
+
+        using var generate = await client.PostAsync($"/api/scenarios/{id}/offers", content: null);
+        Assert.Equal(HttpStatusCode.OK, generate.StatusCode);
+        using var update = await client.PutAsJsonAsync(
+            $"/api/scenarios/{id}",
+            ValidScenario() with { PropertyPrice = 300000m, DownPayment = 60000m });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        using var get = await client.GetAsync($"/api/scenarios/{id}");
+        using var scenario = await JsonDocument.ParseAsync(await get.Content.ReadAsStreamAsync());
+        Assert.Empty(scenario.RootElement.GetProperty("offers").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, scenario.RootElement.GetProperty("offerDisclosure").ValueKind);
     }
 
     [Fact]

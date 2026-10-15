@@ -10,8 +10,12 @@ public sealed record MortgageScenarioResponse(
     decimal? MonthlyNetIncome,
     decimal? ExistingLoanPayments,
     decimal? OtherMonthlyIncome,
-    IReadOnlyList<MortgageOfferResponse> Offers)
+    IReadOnlyList<MortgageOfferResponse> Offers,
+    string? OfferDisclosure)
 {
+    public const string IndicativeOfferDisclosure =
+        "These are indicative simulations, not real bank offers or loan approvals.";
+
     public static MortgageScenarioResponse From(MortgageScenario scenario) =>
         new(
             scenario.Id,
@@ -21,5 +25,6 @@ public sealed record MortgageScenarioResponse(
             scenario.MonthlyNetIncome,
             scenario.ExistingLoanPayments,
             scenario.OtherMonthlyIncome,
-            scenario.Offers.Select(MortgageOfferResponse.From).ToArray());
+            scenario.Offers.Select(MortgageOfferResponse.From).ToArray(),
+            scenario.Offers.Count > 0 ? IndicativeOfferDisclosure : null);
 }
