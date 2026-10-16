@@ -1,0 +1,25 @@
+
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Mortgage API + Scalar",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Build Mortgage API",
+      "program": "${workspaceFolder}/MortgageJourney.Api/bin/Debug/net9.0/MortgageJourney.Api.dll",
+      "cwd": "${workspaceFolder}/MortgageJourney.Api",
+      "console": "internalConsole",
+      "stopAtEntry": false,
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5044"
+      },
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+http://\\S+:([0-9]+)",
+        "uriFormat": "http://localhost:%s/scalar/v1"
+      }
+    }
+  ]
+}

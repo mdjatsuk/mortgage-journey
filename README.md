@@ -176,13 +176,49 @@ Example business-validation response:
 
 An update after submission returns `409 Conflict` with code `INVALID_SUBMISSION_STATE`. The state remains unchanged.
 
-## Agent-ready architecture and future Mortgage Copilot
+## Mortgage Copilot and guidance
 
-`IApplicationToolService` is a reusable application-facing facade over the same deterministic services used by the HTTP controller. `GetOffers` retrieves the generated offers; it does not perform ranking. Progress and UI-action logic is also deterministic. `ICopilotService` is currently a placeholder, while `IKnowledgeService` serves static prototype knowledge. The backend requires no AI configuration and makes no external AI calls.
+`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and an optional scenario ID. The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and is restricted to an authenticated application context. The endpoint derives caller context from the server principal, not request fields. This prototype does not yet configure authentication, so authenticated application interactions remain unavailable.
 
-Before AI tool registration, the intended model-callable operations are: get application state; update personal, employment, financial, and property sections; validate; get missing fields; generate offers; get offers; get recommendation; and simulate a scenario. Application creation, summary/progress/UI helpers, and submission remain controller/frontend operations rather than model-callable tools. Submission should require an explicit user-confirmed workflow before any future exposure.
+The Guidance Agent can call only these server-executed, read-only tools:
 
-An eventual language model should explain or invoke deterministic capabilities; it should not replace calculation, validation, eligibility, or recommendation logic. Real AI, document analysis, and real lender integrations remain out of scope.
+- `get_mortgage_scenario`
+- `get_scenario_offers`
+- `get_affordability_assessments`
+- `search_mortgage_knowledge`
+
+Scenario details, indicative offers, and affordability assessments come from existing backend services. The model cannot generate offers, change scenario inputs, calculate or score loans, access application data, authorize users, or submit applications. Guest scenario-specific claims require an existing scenario reference. Guest what-if simulation is not implemented; the agent explains this limitation rather than inventing results.
+
+### Configure OpenAI
+
+The API reads the key from `MortgageGuidance:ApiKey` (preferred) or the `OPENAI_API_KEY` configuration/environment variable. The model defaults to `gpt-5-mini`; override it with `MORTGAGE_GUIDANCE_MODEL`. From the repository root, configure a local development secret without adding it to source control:
+
+```powershell
+dotnet user-secrets set "MortgageGuidance:ApiKey" "YOUR_OPENAI_API_KEY" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
+```
+
+Optionally set a different model:
+
+```powershell
+dotnet user-secrets set "MORTGAGE_GUIDANCE_MODEL" "gpt-5-mini" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
+```
+
+The key is used only by the server-side provider client and is not part of the interaction request. Automated tests use mocked model clients and do not make live OpenAI calls.
+
+### Manually test in Scalar
+
+Start the API in Development and open <http://localhost:5044/scalar/v1>. First create a scenario with `POST /api/scenarios`, then copy its returned `id`. Use the following request with `POST /api/copilot/interactions` (replace the UUID with that ID):
+
+```json
+{
+  "capability": "mortgage.guidance",
+  "message": "Explain the affordability assessment and compare my indicative offers.",
+  "language": "en",
+  "scenarioId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+To ask a general mortgage question without scenario data, omit `scenarioId`; only the mortgage knowledge lookup tool will be available. A valid API key and model access are needed for live guidance responses. Offers and affordability results are indicative simulations, not loan approvals.
 
 ## Build and test
 
