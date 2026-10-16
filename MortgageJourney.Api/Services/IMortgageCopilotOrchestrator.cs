@@ -4,9 +4,10 @@ namespace MortgageJourney.Api.Services;
 
 public interface IMortgageCopilotOrchestrator
 {
-    CopilotOrchestrationResult Handle(
+    Task<CopilotOrchestrationResult> HandleAsync(
         CopilotInteractionRequest request,
-        CopilotCallerContext caller);
+        CopilotCallerContext caller,
+        CancellationToken cancellationToken);
 }
 
 public sealed record CopilotCallerContext(

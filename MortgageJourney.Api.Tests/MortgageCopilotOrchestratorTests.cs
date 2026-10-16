@@ -8,7 +8,7 @@ namespace MortgageJourney.Api.Tests;
 public sealed class MortgageCopilotOrchestratorTests
 {
     [Fact]
-    public void Handle_RoutesAllowListedGuestCapabilityWithScenarioReferenceReadOnly()
+    public async Task Handle_RoutesAllowListedGuestCapabilityWithScenarioReferenceReadOnly()
     {
         var scenarioService = CreateScenarioService();
         var scenario = scenarioService.CreateScenario(ValidScenario()).Scenario!;
@@ -21,9 +21,10 @@ public sealed class MortgageCopilotOrchestratorTests
             ScenarioId = scenario.Id
         };
 
-        var result = orchestrator.Handle(
+        var result = await orchestrator.HandleAsync(
             request,
-            new CopilotCallerContext(CopilotAudience.Guest));
+            new CopilotCallerContext(CopilotAudience.Guest),
+            CancellationToken.None);
 
         Assert.NotNull(result.Response);
         Assert.Equal("knowledge.lookup", result.Response.Capability);
@@ -36,19 +37,20 @@ public sealed class MortgageCopilotOrchestratorTests
     }
 
     [Fact]
-    public void Handle_RejectsUnregisteredCapabilityWithStructuredError()
+    public async Task Handle_RejectsUnregisteredCapabilityWithStructuredError()
     {
         var orchestrator = new MortgageCopilotOrchestrator(
             [],
             CreateScenarioService());
 
-        var result = orchestrator.Handle(
+        var result = await orchestrator.HandleAsync(
             new CopilotInteractionRequest
             {
                 Capability = "document.extract",
                 Message = "Read my documents"
             },
-            new CopilotCallerContext(CopilotAudience.Guest));
+            new CopilotCallerContext(CopilotAudience.Guest),
+            CancellationToken.None);
 
         Assert.Null(result.Response);
         Assert.Equal("COPILOT_CAPABILITY_UNSUPPORTED", result.ErrorCode);
@@ -56,20 +58,21 @@ public sealed class MortgageCopilotOrchestratorTests
     }
 
     [Fact]
-    public void Handle_DeniesGuestAccessToApplicationOnlyCapability()
+    public async Task Handle_DeniesGuestAccessToApplicationOnlyCapability()
     {
         var capability = new TestCapability("application.progress");
         var orchestrator = new MortgageCopilotOrchestrator(
             [capability],
             CreateScenarioService());
 
-        var result = orchestrator.Handle(
+        var result = await orchestrator.HandleAsync(
             new CopilotInteractionRequest
             {
                 Capability = "application.progress",
                 Message = "What should I do next?"
             },
-            new CopilotCallerContext(CopilotAudience.Guest));
+            new CopilotCallerContext(CopilotAudience.Guest),
+            CancellationToken.None);
 
         Assert.Null(result.Response);
         Assert.Equal("COPILOT_CAPABILITY_FORBIDDEN", result.ErrorCode);
@@ -78,14 +81,14 @@ public sealed class MortgageCopilotOrchestratorTests
     }
 
     [Fact]
-    public void Handle_RoutesApplicationCapabilityOnlyWithAuthenticatedContext()
+    public async Task Handle_RoutesApplicationCapabilityOnlyWithAuthenticatedContext()
     {
         var scenarioService = CreateScenarioService();
         var applicationId = Guid.NewGuid();
         var capability = new TestCapability("application.progress");
         var orchestrator = new MortgageCopilotOrchestrator([capability], scenarioService);
 
-        var result = orchestrator.Handle(
+        var result = await orchestrator.HandleAsync(
             new CopilotInteractionRequest
             {
                 Capability = "application.progress",
@@ -93,7 +96,8 @@ public sealed class MortgageCopilotOrchestratorTests
             },
             new CopilotCallerContext(
                 CopilotAudience.AuthenticatedApplication,
-                applicationId));
+                applicationId),
+            CancellationToken.None);
 
         Assert.NotNull(result.Response);
         Assert.Equal("AuthenticatedApplication", result.Response.Audience);
@@ -101,21 +105,22 @@ public sealed class MortgageCopilotOrchestratorTests
     }
 
     [Fact]
-    public void Handle_ReturnsNotFoundForUnknownScenarioWithoutRouting()
+    public async Task Handle_ReturnsNotFoundForUnknownScenarioWithoutRouting()
     {
         var capability = new TestCapability("knowledge.lookup");
         var orchestrator = new MortgageCopilotOrchestrator(
             [capability],
             CreateScenarioService());
 
-        var result = orchestrator.Handle(
+        var result = await orchestrator.HandleAsync(
             new CopilotInteractionRequest
             {
                 Capability = "knowledge.lookup",
                 Message = "Mortgage",
                 ScenarioId = Guid.NewGuid()
             },
-            new CopilotCallerContext(CopilotAudience.Guest));
+            new CopilotCallerContext(CopilotAudience.Guest),
+            CancellationToken.None);
 
         Assert.Null(result.Response);
         Assert.Equal("SCENARIO_NOT_FOUND", result.ErrorCode);
@@ -150,17 +155,18 @@ public sealed class MortgageCopilotOrchestratorTests
 
         public CopilotCapabilityContext? Context { get; private set; }
 
-        public CopilotCapabilityResponse Execute(
+        public Task<CopilotCapabilityResponse?> ExecuteAsync(
             CopilotInteractionRequest request,
-            CopilotCapabilityContext context)
+            CopilotCapabilityContext context,
+            CancellationToken cancellationToken)
         {
             Request = request;
             Context = context;
-            return new CopilotCapabilityResponse(
+            return Task.FromResult<CopilotCapabilityResponse?>(new CopilotCapabilityResponse(
                 "Routed response.",
                 [new CopilotUiAction("test", "Test action")],
                 [],
-                null);
+                null));
         }
     }
 }

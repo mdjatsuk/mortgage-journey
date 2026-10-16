@@ -7,18 +7,19 @@ public sealed class KnowledgeLookupCopilotCapability(
 {
     public string Name => "knowledge.lookup";
 
-    public CopilotCapabilityResponse Execute(
+    public Task<CopilotCapabilityResponse?> ExecuteAsync(
         CopilotInteractionRequest request,
-        CopilotCapabilityContext context)
+        CopilotCapabilityContext context,
+        CancellationToken cancellationToken)
     {
         var article = knowledgeService.GetTopic(request.Message);
         if (article is null)
         {
-            return new CopilotCapabilityResponse(
+            return Task.FromResult<CopilotCapabilityResponse?>(new CopilotCapabilityResponse(
                 "I don't have a supported knowledge article for that topic.",
                 [],
                 [],
-                null);
+                null));
         }
 
         IReadOnlyList<CopilotUiAction> actions = context.ScenarioId is Guid scenarioId
@@ -28,10 +29,10 @@ public sealed class KnowledgeLookupCopilotCapability(
                 scenarioId)]
             : [];
 
-        return new CopilotCapabilityResponse(
+        return Task.FromResult<CopilotCapabilityResponse?>(new CopilotCapabilityResponse(
             $"{article.Title}: {article.Explanation}",
             actions,
             [],
-            null);
+            null));
     }
 }

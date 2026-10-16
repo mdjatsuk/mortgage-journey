@@ -7,9 +7,10 @@ public interface ICopilotCapability
 {
     string Name { get; }
 
-    CopilotCapabilityResponse? Execute(
+    Task<CopilotCapabilityResponse?> ExecuteAsync(
         CopilotInteractionRequest request,
-        CopilotCapabilityContext context);
+        CopilotCapabilityContext context,
+        CancellationToken cancellationToken);
 }
 
 public sealed record CopilotCapabilityContext(
@@ -21,4 +22,7 @@ public sealed record CopilotCapabilityResponse(
     string Message,
     IReadOnlyList<CopilotUiAction> Actions,
     IReadOnlyList<string> MissingFields,
-    ApplicationProgress? Progress);
+    ApplicationProgress? Progress,
+    string? ErrorCode = null,
+    string? ErrorMessage = null,
+    int? HttpStatusCode = null);

@@ -15,6 +15,11 @@ public sealed class MortgageCopilotOrchestrator(
                 CopilotAudience.Guest,
                 CopilotAudience.AuthenticatedApplication
             },
+            ["mortgage.guidance"] = new HashSet<CopilotAudience>
+            {
+                CopilotAudience.Guest,
+                CopilotAudience.AuthenticatedApplication
+            },
             ["application.progress"] = new HashSet<CopilotAudience>
             {
                 CopilotAudience.AuthenticatedApplication
@@ -24,9 +29,10 @@ public sealed class MortgageCopilotOrchestrator(
     private readonly IReadOnlyDictionary<string, ICopilotCapability> _capabilities =
         CreateCapabilityMap(capabilities);
 
-    public CopilotOrchestrationResult Handle(
+    public async Task<CopilotOrchestrationResult> HandleAsync(
         CopilotInteractionRequest request,
-        CopilotCallerContext caller)
+        CopilotCallerContext caller,
+        CancellationToken cancellationToken)
     {
         if (!AllowedCapabilities.TryGetValue(request.Capability, out var allowedAudiences) ||
             !_capabilities.TryGetValue(request.Capability, out var capability))
@@ -69,13 +75,21 @@ public sealed class MortgageCopilotOrchestrator(
                 ? caller.ApplicationId
                 : null,
             request.ScenarioId);
-        var result = capability.Execute(request, context);
+        var result = await capability.ExecuteAsync(request, context, cancellationToken);
         if (result is null)
         {
             return Failure(
                 "COPILOT_CONTEXT_NOT_FOUND",
                 "The requested Copilot context was not found.",
                 StatusCodes.Status404NotFound);
+        }
+
+        if (result.ErrorCode is not null)
+        {
+            return Failure(
+                result.ErrorCode,
+                result.ErrorMessage ?? "Copilot interaction could not be completed.",
+                result.HttpStatusCode ?? StatusCodes.Status503ServiceUnavailable);
         }
 
         return new CopilotOrchestrationResult(

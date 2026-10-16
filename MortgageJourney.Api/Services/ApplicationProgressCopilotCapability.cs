@@ -7,15 +7,16 @@ public sealed class ApplicationProgressCopilotCapability(
 {
     public string Name => "application.progress";
 
-    public CopilotCapabilityResponse? Execute(
+    public Task<CopilotCapabilityResponse?> ExecuteAsync(
         CopilotInteractionRequest request,
-        CopilotCapabilityContext context)
+        CopilotCapabilityContext context,
+        CancellationToken cancellationToken)
     {
         var response = copilotService.GetResponse(context.ApplicationId!.Value);
         if (response is null)
-            return null;
+            return Task.FromResult<CopilotCapabilityResponse?>(null);
 
-        return new CopilotCapabilityResponse(
+        return Task.FromResult<CopilotCapabilityResponse?>(new CopilotCapabilityResponse(
             response.Message,
             [
                 new CopilotUiAction(
@@ -24,6 +25,6 @@ public sealed class ApplicationProgressCopilotCapability(
                     ApplicationAction: response.UiAction)
             ],
             response.MissingFields,
-            response.Progress);
+            response.Progress));
     }
 }
