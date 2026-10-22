@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using MortgageJourney.Api.Dtos;
 using MortgageJourney.Api.Models;
 
@@ -210,19 +211,18 @@ public sealed class DocumentIntelligenceService(
             output.DocumentPeriod,
             output.DocumentPeriodEvidence,
             sourceText);
+        var isEstonian = IsEstonianDocument(sourceText);
         var incomeReliable = output.NetIncomeAmount is >= 0 &&
                              !string.IsNullOrWhiteSpace(output.NetIncomeCurrency) &&
                              !string.IsNullOrWhiteSpace(output.NetIncomePeriod) &&
                              IncomeEvidenceSupports(
                                  output.NetIncomeEvidence,
                                  output.NetIncomeAmount.Value,
-                                 output.NetIncomeCurrency,
-                                 output.NetIncomePeriod,
                                  sourceText);
         var income = new DocumentExtractedIncome(
             output.NetIncomeAmount,
-            output.NetIncomeCurrency?.Trim().ToUpperInvariant(),
-            output.NetIncomePeriod?.Trim().ToLowerInvariant(),
+            output.NetIncomeCurrency,
+            output.NetIncomePeriod,
             SafeEvidence(output.NetIncomeEvidence, sourceText),
             incomeReliable);
         var extractedFields = new DocumentExtractedFields(
@@ -233,18 +233,51 @@ public sealed class DocumentIntelligenceService(
 
         var comparisons = new List<DocumentFieldComparison>
         {
-            CompareEmployeeName(employeeName, application),
-            CompareMonthlyIncome(income, application.EmploymentInfo.MonthlyNetIncome)
+            CompareEmployeeName(employeeName, application, isEstonian),
+            CompareMonthlyIncome(income, application.EmploymentInfo.MonthlyNetIncome, isEstonian)
         };
-        var suggestions = CreateSuggestions(employeeName, income, application);
+        var applicationName = JoinName(
+            application.PersonalInfo.FirstName,
+            application.PersonalInfo.LastName);
+        var hasCompleteApplicationName =
+            !string.IsNullOrWhiteSpace(application.PersonalInfo.FirstName) &&
+            !string.IsNullOrWhiteSpace(application.PersonalInfo.LastName);
+        var identityMatches = hasCompleteApplicationName &&
+                              employeeName.IsReliable &&
+                              string.Equals(
+                                  NormalizeForComparison(applicationName!),
+                                  NormalizeForComparison(employeeName.Value!),
+                                  StringComparison.OrdinalIgnoreCase);
+        var identityMismatch = hasCompleteApplicationName &&
+                               employeeName.IsReliable &&
+                               !identityMatches;
+        var suggestions = identityMatches
+            ? CreateSuggestions(income, application, isEstonian)
+            : [];
         var warnings = new List<string>
         {
-            "AI-extracted information is not verified evidence and does not represent a bank decision."
+            isEstonian
+                ? "Tehisintellekti abil eraldatud teave ei ole kontrollitud tõend ega panga otsus."
+                : "AI-extracted information is not verified evidence and does not represent a bank decision."
         };
+        if (identityMismatch)
+        {
+            warnings.Add(isEstonian
+                ? "Dokumendil olev nimi ei ühti taotluse täieliku nimega. Kontrollige isikusamasust; selle dokumendi põhjal ei pakuta taotleja andmete ega sissetuleku muutmist."
+                : "The name on the document does not match the complete application name. Resolve the identity mismatch; no applicant or income changes are suggested from this document.");
+        }
+        else if (!hasCompleteApplicationName || !employeeName.IsReliable)
+        {
+            warnings.Add(isEstonian
+                ? "Taotleja isikusamasust ei saanud olemasoleva teabe põhjal kinnitada; sissetuleku muutmise ettepanekuid ei tehta."
+                : "Applicant identity could not be confirmed from the available information; no income changes are suggested.");
+        }
         if (!employeeName.IsReliable || !employerName.IsReliable ||
             !documentPeriod.IsReliable || !income.IsReliable)
         {
-            warnings.Add("Some fields are missing, uncertain, or lack verifiable source evidence.");
+            warnings.Add(isEstonian
+                ? "Mõned väljad puuduvad, on ebakindlad või neil puudub kontrollitav allikaviide."
+                : "Some fields are missing, uncertain, or lack verifiable source evidence.");
         }
 
         return new DocumentAnalysisResponse(
@@ -334,8 +367,6 @@ public sealed class DocumentIntelligenceService(
     private static bool IncomeEvidenceSupports(
         string? evidence,
         decimal amount,
-        string currency,
-        string period,
         string sourceText)
     {
         var safeEvidence = SafeEvidence(evidence, sourceText);
@@ -343,17 +374,16 @@ public sealed class DocumentIntelligenceService(
             return false;
 
         var normalizedAmount = amount.ToString("0.############################", CultureInfo.InvariantCulture);
-        var digits = string.Concat(normalizedAmount.Where(char.IsDigit));
-        var evidenceDigits = string.Concat(safeEvidence.Where(char.IsDigit));
-        return digits.Length > 0 &&
-               evidenceDigits.Contains(digits, StringComparison.Ordinal) &&
-               safeEvidence.Contains(currency, StringComparison.OrdinalIgnoreCase) &&
-               safeEvidence.Contains(period, StringComparison.OrdinalIgnoreCase);
+        return Regex.IsMatch(
+            safeEvidence,
+            $@"(?<![\d]){Regex.Escape(normalizedAmount)}(?![\d])",
+            RegexOptions.CultureInvariant);
     }
 
     private static DocumentFieldComparison CompareEmployeeName(
         DocumentExtractedField extracted,
-        MortgageApplication application)
+        MortgageApplication application,
+        bool isEstonian)
     {
         if (!extracted.IsReliable)
             return new(
@@ -361,7 +391,9 @@ public sealed class DocumentIntelligenceService(
                 "inconclusive",
                 JoinName(application.PersonalInfo.FirstName, application.PersonalInfo.LastName),
                 extracted.Value,
-                "A reliable employee name could not be extracted.");
+                isEstonian
+                    ? "Dokumendilt ei õnnestunud usaldusväärset töötaja nime tuvastada."
+                    : "A reliable employee name could not be extracted.");
 
         var applicationName = JoinName(
             application.PersonalInfo.FirstName,
@@ -372,7 +404,9 @@ public sealed class DocumentIntelligenceService(
                 "application_value_missing",
                 null,
                 extracted.Value,
-                "The application does not contain a name to compare.");
+                isEstonian
+                    ? "Taotluses puudub võrdluseks täielik nimi."
+                    : "The application does not contain a complete name to compare.");
 
         var matches = string.Equals(
             NormalizeForComparison(applicationName),
@@ -383,12 +417,19 @@ public sealed class DocumentIntelligenceService(
             matches ? "match" : "mismatch",
             applicationName,
             extracted.Value,
-            matches ? "Names match after whitespace and case normalization." : "Names differ.");
+            matches
+                ? isEstonian
+                    ? "Dokumendil olev nimi ühtib taotluse nimega."
+                    : "Names match after whitespace and case normalization."
+                : isEstonian
+                    ? $"Dokumendil olev nimi „{extracted.Value}” ei ühti taotluse nimega „{applicationName}”."
+                    : $"The document name “{extracted.Value}” does not match the application name “{applicationName}”.");
     }
 
     private static DocumentFieldComparison CompareMonthlyIncome(
         DocumentExtractedIncome income,
-        decimal? applicationIncome)
+        decimal? applicationIncome,
+        bool isEstonian)
     {
         if (!income.IsReliable)
             return new(
@@ -396,26 +437,54 @@ public sealed class DocumentIntelligenceService(
                 "inconclusive",
                 applicationIncome?.ToString(CultureInfo.InvariantCulture),
                 income.Amount?.ToString(CultureInfo.InvariantCulture),
-                "A reliable net income amount could not be extracted.");
+                isEstonian
+                    ? "Usaldusväärset netosissetuleku väärtust ei õnnestunud dokumendilt tuvastada."
+                    : "A reliable net income amount could not be extracted.");
 
-        if (!string.Equals(income.Period, "monthly", StringComparison.OrdinalIgnoreCase))
+        var currency = NormalizeCurrency(income.Currency);
+        if (currency is null)
+        {
+            return IncomeInconclusive(
+                income,
+                applicationIncome,
+                isEstonian
+                    ? "Valuuta tähistus puudub või on mitmetähenduslik; väärtusi ei võrreldud."
+                    : "The currency is missing or ambiguous; values were not compared.");
+        }
+
+        var period = NormalizePeriod(income.Period);
+        if (period == IncomePeriod.Unknown)
+        {
+            return IncomeInconclusive(
+                income,
+                applicationIncome,
+                isEstonian
+                    ? "Sissetuleku periood puudub või on mitmetähenduslik; seda ei käsitletud kuusissetulekuna."
+                    : "The income period is missing or ambiguous; it was not treated as monthly.");
+        }
+
+        if (period != IncomePeriod.Monthly)
         {
             return new(
                 "employmentInfo.monthlyNetIncome",
                 "period_mismatch",
                 applicationIncome?.ToString(CultureInfo.InvariantCulture),
                 income.Amount?.ToString(CultureInfo.InvariantCulture),
-                "Income is compared only when the document explicitly states a monthly period.");
+                isEstonian
+                    ? $"Dokumendi periood „{income.Period}” ei ole kuupõhine; nädalast ega aastast summat ei teisendatud kuusissetulekuks."
+                    : $"The document period “{income.Period}” is not monthly; weekly or annual income was not converted.");
         }
 
-        if (!string.Equals(income.Currency, "EUR", StringComparison.OrdinalIgnoreCase))
+        if (currency != "EUR")
         {
             return new(
                 "employmentInfo.monthlyNetIncome",
                 "currency_mismatch",
                 applicationIncome?.ToString(CultureInfo.InvariantCulture),
                 $"{income.Amount?.ToString(CultureInfo.InvariantCulture)} {income.Currency}",
-                "Income is compared only when the document explicitly states EUR.");
+                isEstonian
+                    ? $"Dokumendil olev valuuta „{income.Currency}” ei ole euro; summasid ei võrreldud."
+                    : $"The document currency “{income.Currency}” is not EUR; amounts were not compared.");
         }
 
         if (applicationIncome is null)
@@ -425,53 +494,39 @@ public sealed class DocumentIntelligenceService(
                 "application_value_missing",
                 null,
                 income.Amount?.ToString(CultureInfo.InvariantCulture),
-                "The application does not contain a monthly net income to compare.");
+                isEstonian
+                    ? "Taotluses puudub võrdluseks kuine netosissetulek."
+                    : "The application does not contain a monthly net income to compare.");
         }
 
         var matches = applicationIncome.Value == income.Amount;
+        var difference = Math.Abs(applicationIncome.Value - income.Amount!.Value);
+        var direction = income.Amount < applicationIncome.Value
+            ? isEstonian ? "väiksem" : "lower"
+            : isEstonian ? "suurem" : "higher";
         return new(
             "employmentInfo.monthlyNetIncome",
             matches ? "match" : "mismatch",
             applicationIncome.Value.ToString(CultureInfo.InvariantCulture),
             income.Amount?.ToString(CultureInfo.InvariantCulture),
-            matches ? "Monthly EUR amounts match." : "Monthly EUR amounts differ.");
+            matches
+                ? isEstonian
+                    ? "Dokumendil ja taotluses esitatud kuised euro summad ühtivad."
+                    : "Monthly EUR amounts match."
+                : isEstonian
+                    ? $"Dokumendis märgitud kuine netosissetulek on taotluses märgitust {difference.ToString("0.##", CultureInfo.InvariantCulture)} EUR {direction}."
+                    : $"The document's monthly net income is {difference.ToString("0.##", CultureInfo.InvariantCulture)} EUR {direction} than the application value.");
     }
 
     private static IReadOnlyList<DocumentSuggestedChange> CreateSuggestions(
-        DocumentExtractedField employeeName,
         DocumentExtractedIncome income,
-        MortgageApplication application)
+        MortgageApplication application,
+        bool isEstonian)
     {
         var suggestions = new List<DocumentSuggestedChange>();
-        if (employeeName.IsReliable &&
-            !string.Equals(
-                NormalizeForComparison(JoinName(
-                    application.PersonalInfo.FirstName,
-                    application.PersonalInfo.LastName) ?? string.Empty),
-                NormalizeForComparison(employeeName.Value!),
-                StringComparison.OrdinalIgnoreCase))
-        {
-            var nameParts = employeeName.Value!.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (nameParts.Length >= 2)
-            {
-                var suggestedFirstName = nameParts[0];
-                var suggestedLastName = string.Join(' ', nameParts.Skip(1));
-                AddNameSuggestion(
-                    suggestions,
-                    "personalInfo.firstName",
-                    application.PersonalInfo.FirstName,
-                    suggestedFirstName);
-                AddNameSuggestion(
-                    suggestions,
-                    "personalInfo.lastName",
-                    application.PersonalInfo.LastName,
-                    suggestedLastName);
-            }
-        }
-
         if (income.IsReliable &&
-            income.Period == "monthly" &&
-            income.Currency == "EUR" &&
+            NormalizePeriod(income.Period) == IncomePeriod.Monthly &&
+            NormalizeCurrency(income.Currency) == "EUR" &&
             income.Amount is not null &&
             application.EmploymentInfo.MonthlyNetIncome != income.Amount)
         {
@@ -479,22 +534,69 @@ public sealed class DocumentIntelligenceService(
                 "employmentInfo.monthlyNetIncome",
                 application.EmploymentInfo.MonthlyNetIncome?.ToString(CultureInfo.InvariantCulture) ?? "",
                 income.Amount.Value.ToString(CultureInfo.InvariantCulture),
-                "The document states a reliable monthly EUR amount. Review it before updating the application."));
+                isEstonian
+                    ? "Dokumendil on esitatud usaldusväärne kuine euro summa. Vaadake see enne taotluse muutmist üle."
+                    : "The document states a reliable monthly EUR amount. Review it before updating the application."));
         }
 
         return suggestions;
     }
 
-    private static void AddNameSuggestion(
-        ICollection<DocumentSuggestedChange> suggestions,
-        string path,
-        string? current,
-        string suggested) =>
-        suggestions.Add(new DocumentSuggestedChange(
-            path,
-            current ?? "",
-            suggested,
-            "The name is extracted from the document. Review it before updating the application."));
+    private static DocumentFieldComparison IncomeInconclusive(
+        DocumentExtractedIncome income,
+        decimal? applicationIncome,
+        string explanation) =>
+        new(
+            "employmentInfo.monthlyNetIncome",
+            "inconclusive",
+            applicationIncome?.ToString(CultureInfo.InvariantCulture),
+            income.Amount?.ToString(CultureInfo.InvariantCulture),
+            explanation);
+
+    private static string? NormalizeCurrency(string? currency)
+    {
+        if (string.IsNullOrWhiteSpace(currency))
+            return null;
+
+        var value = currency.Trim().TrimEnd('.', ',').ToLowerInvariant();
+        if (value is "€" or "eur" or "euro" or "euros" or "eurot" or "eurodes")
+            return "EUR";
+
+        return Regex.IsMatch(value, "^[a-z]{3}$", RegexOptions.CultureInvariant)
+            ? value.ToUpperInvariant()
+            : null;
+    }
+
+    private static IncomePeriod NormalizePeriod(string? period)
+    {
+        if (string.IsNullOrWhiteSpace(period))
+            return IncomePeriod.Unknown;
+
+        var value = string.Join(
+            ' ',
+            period.Trim().TrimEnd('.', ',')
+                .ToLowerInvariant()
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (value is "monthly" or "month" or "per month" or "a month" or
+            "kuus" or "kuu" or "igakuine" or "igakuiselt" or "kuupõhine" or "kuupõhiselt")
+            return IncomePeriod.Monthly;
+
+        if (value is "weekly" or "week" or "per week" or "a week" or
+            "nädalas" or "nädal" or "iganädalane" or "iganädalaselt")
+            return IncomePeriod.NonMonthly;
+
+        if (value is "annual" or "annually" or "year" or "yearly" or "per year" or
+            "a year" or "aastas" or "aasta" or "aastane" or "aastaselt")
+            return IncomePeriod.NonMonthly;
+
+        return IncomePeriod.Unknown;
+    }
+
+    private static bool IsEstonianDocument(string sourceText) =>
+        Regex.IsMatch(
+            sourceText,
+            @"\b(netosissetulek|palgatõend|tööandja|töötaja|kuus|kuupõhine|nädalas|aastas)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string? JoinName(string? first, string? last)
     {
@@ -510,6 +612,13 @@ public sealed class DocumentIntelligenceService(
     private static string NormalizeForComparison(string value) =>
         string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .ToUpperInvariant();
+
+    private enum IncomePeriod
+    {
+        Unknown,
+        Monthly,
+        NonMonthly
+    }
 
     private static DocumentOperationResult<T> NotFound<T>()
         where T : class =>

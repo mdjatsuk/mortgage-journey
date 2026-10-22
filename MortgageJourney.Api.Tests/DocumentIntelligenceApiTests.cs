@@ -187,8 +187,12 @@ public sealed class DocumentIntelligenceApiTests(DocumentApiFactory factory)
         using var client = await AuthenticatedClient("test-user-a");
         var applicationId = await CreateApplication(client);
         await SetMonthlyIncome(client, applicationId, 3500m);
+        await SetPersonalName(client, applicationId, "Jane", "Doe");
 
-        var mismatchId = await UploadTxt(client, applicationId, "INCOME_4000 4000 EUR monthly synthetic payslip");
+        var mismatchId = await UploadTxt(
+            client,
+            applicationId,
+            "Jane Doe INCOME_4000 4000 EUR monthly synthetic payslip");
         using var mismatchResponse = await client.PostAsync(
             $"/api/applications/{applicationId}/documents/{mismatchId}/analyze",
             content: null);
@@ -215,6 +219,125 @@ public sealed class DocumentIntelligenceApiTests(DocumentApiFactory factory)
         Assert.DoesNotContain(
             weekly.RootElement.GetProperty("suggestedChanges").EnumerateArray(),
             change => change.GetProperty("fieldPath").GetString() == "employmentInfo.monthlyNetIncome");
+    }
+
+    [Fact]
+    public async Task EstonianAndEnglishEuroPeriodsAreComparedWithoutChangingExtractedText()
+    {
+        using var client = await AuthenticatedClient("test-user-a");
+        var applicationId = await CreateApplication(client);
+        await SetMonthlyIncome(client, applicationId, 3500m);
+        await SetPersonalName(client, applicationId, "Jane", "Doe");
+
+        foreach (var (marker, evidence, currency, period) in new[]
+             {
+                 ("ESTONIAN_EURO_KUUS", "2950 € kuus", "€", "kuus"),
+                 ("ESTONIAN_EUR_MONTHLY", "2950 EUR monthly", "EUR", "monthly")
+             })
+        {
+            var documentId = await UploadTxt(
+                client,
+                applicationId,
+                $"Jane Doe {marker} {evidence} " +
+                (marker == "ESTONIAN_EURO_KUUS" ? "Netosissetulek." : "Net income."));
+            using var response = await client.PostAsync(
+                $"/api/applications/{applicationId}/documents/{documentId}/analyze",
+                content: null);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var analysis = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            var root = analysis.RootElement;
+            var extractedIncome = root.GetProperty("extractedFields").GetProperty("netIncome");
+            Assert.Equal(currency, extractedIncome.GetProperty("currency").GetString());
+            Assert.Equal(period, extractedIncome.GetProperty("period").GetString());
+            Assert.Equal(evidence, extractedIncome.GetProperty("sourceEvidence").GetString());
+            var comparison = root.GetProperty("comparisonResults").EnumerateArray()
+                .Single(item => item.GetProperty("fieldPath").GetString() == "employmentInfo.monthlyNetIncome");
+            Assert.Equal("mismatch", comparison.GetProperty("status").GetString());
+            Assert.Contains("EUR", comparison.GetProperty("explanation").GetString()!);
+            Assert.Contains(
+                root.GetProperty("suggestedChanges").EnumerateArray(),
+                change => change.GetProperty("fieldPath").GetString() == "employmentInfo.monthlyNetIncome");
+        }
+    }
+
+    [Fact]
+    public async Task WeeklyAnnualAndUnknownPeriodsAreNeverTreatedAsMonthly()
+    {
+        using var client = await AuthenticatedClient("test-user-a");
+        var applicationId = await CreateApplication(client);
+        await SetMonthlyIncome(client, applicationId, 3500m);
+        await SetPersonalName(client, applicationId, "Jane", "Doe");
+
+        foreach (var (marker, period, expectedStatus) in new[]
+             {
+                 ("WEEKLY_INCOME", "weekly", "period_mismatch"),
+                 ("ANNUAL_INCOME", "annual", "period_mismatch"),
+                 ("UNKNOWN_PERIOD", "per pay cycle", "inconclusive")
+             })
+        {
+            var documentId = await UploadTxt(
+                client,
+                applicationId,
+                $"Jane Doe {marker} 3500 EUR {period} synthetic payslip");
+            using var response = await client.PostAsync(
+                $"/api/applications/{applicationId}/documents/{documentId}/analyze",
+                content: null);
+            using var analysis = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+            var comparison = analysis.RootElement.GetProperty("comparisonResults").EnumerateArray()
+                .Single(item => item.GetProperty("fieldPath").GetString() == "employmentInfo.monthlyNetIncome");
+            Assert.Equal(expectedStatus, comparison.GetProperty("status").GetString());
+            Assert.DoesNotContain(
+                analysis.RootElement.GetProperty("suggestedChanges").EnumerateArray(),
+                change => change.GetProperty("fieldPath").GetString() == "employmentInfo.monthlyNetIncome");
+        }
+    }
+
+    [Fact]
+    public async Task ConflictingApplicantNameProducesWarningAndSuppressesAllSuggestions()
+    {
+        using var client = await AuthenticatedClient("test-user-a");
+        var applicationId = await CreateApplication(client);
+        await SetMonthlyIncome(client, applicationId, 3500m);
+        await SetPersonalName(client, applicationId, "Jane", "Doe");
+        var documentId = await UploadTxt(
+            client,
+            applicationId,
+            "IDENTITY_MISMATCH Mari Näidis Netosissetulek: 2950 € kuus ESTONIAN_EURO_KUUS.");
+
+        using var response = await client.PostAsync(
+            $"/api/applications/{applicationId}/documents/{documentId}/analyze",
+            content: null);
+        using var analysis = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        var root = analysis.RootElement;
+        Assert.Equal(
+            "mismatch",
+            root.GetProperty("comparisonResults").EnumerateArray()
+                .Single(item => item.GetProperty("fieldPath").GetString() == "personalInfo")
+                .GetProperty("status").GetString());
+        Assert.Contains(
+            root.GetProperty("warnings").EnumerateArray(),
+            warning => warning.GetString()!.Contains("nimi ei ühti", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(root.GetProperty("suggestedChanges").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task SalaryCertificateTitleIsNotEnoughToClassifyAsPayslip()
+    {
+        using var client = await AuthenticatedClient("test-user-a");
+        var applicationId = await CreateApplication(client);
+        var documentId = await UploadTxt(
+            client,
+            applicationId,
+            "PALGATÕEND. Tööandja kinnitab töötaja töösuhet alates maist 2026.");
+
+        using var response = await client.PostAsync(
+            $"/api/applications/{applicationId}/documents/{documentId}/analyze",
+            content: null);
+        using var analysis = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+
+        Assert.Equal(
+            "employment_confirmation",
+            analysis.RootElement.GetProperty("documentType").GetString());
     }
 
     [Fact]

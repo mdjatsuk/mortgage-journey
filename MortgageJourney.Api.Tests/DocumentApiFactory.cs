@@ -60,29 +60,65 @@ public sealed class SyntheticDocumentModelClient : IDocumentIntelligenceModelCli
         if (documentText.Contains("MISSING_REQUIRED_OUTPUT", StringComparison.Ordinal))
             return Task.FromResult("{\"documentType\":\"payslip\"}");
 
+        var employmentConfirmation =
+            documentText.Contains("tööandja kinnitab", StringComparison.OrdinalIgnoreCase) &&
+            !documentText.Contains("väljamakstud", StringComparison.OrdinalIgnoreCase) &&
+            !documentText.Contains("kinnipeetud", StringComparison.OrdinalIgnoreCase) &&
+            !documentText.Contains("palgaleht", StringComparison.OrdinalIgnoreCase);
         var output = documentText.Contains("UNSUPPORTED_DOC", StringComparison.Ordinal)
             ? new DocumentIntelligenceModelOutput(
                 "other", null, null, null, null, null, null, null, null, null, null)
             : new DocumentIntelligenceModelOutput(
-                "payslip",
-                documentText.Contains("NAME_MISSING", StringComparison.Ordinal) ? null : "Jane Doe",
+                employmentConfirmation
+                    ? "employment_confirmation"
+                    : "payslip",
+                documentText.Contains("NAME_MISSING", StringComparison.Ordinal)
+                    ? null
+                    : documentText.Contains("IDENTITY_MISMATCH", StringComparison.Ordinal)
+                        ? "Mari Näidis"
+                        : "Jane Doe",
                 documentText.Contains("UNCERTAIN_EVIDENCE", StringComparison.Ordinal)
                     ? "evidence not in source"
                     : documentText.Contains("NAME_MISSING", StringComparison.Ordinal)
                         ? null
-                        : "Jane Doe",
+                        : documentText.Contains("IDENTITY_MISMATCH", StringComparison.Ordinal)
+                            ? "Mari Näidis"
+                            : "Jane Doe",
                 "Fictional Employer",
                 "Fictional Employer",
                 "May 2026",
                 "May 2026",
-                documentText.Contains("INCOME_4000", StringComparison.Ordinal) ? 4000m : 3500m,
-                "EUR",
-                documentText.Contains("WEEKLY_INCOME", StringComparison.Ordinal) ? "weekly" : "monthly",
-                documentText.Contains("WEEKLY_INCOME", StringComparison.Ordinal)
-                    ? "3500 EUR weekly"
-                    : documentText.Contains("INCOME_4000", StringComparison.Ordinal)
-                        ? "4000 EUR monthly"
-                        : "3500 EUR monthly");
+                documentText.Contains("ESTONIAN_EURO_KUUS", StringComparison.Ordinal) ||
+                documentText.Contains("ESTONIAN_EUR_MONTHLY", StringComparison.Ordinal)
+                    ? 2950m
+                    : documentText.Contains("INCOME_4000", StringComparison.Ordinal) ? 4000m : 3500m,
+                documentText.Contains("ESTONIAN_EURO_KUUS", StringComparison.Ordinal)
+                    ? "€"
+                    : documentText.Contains("ESTONIAN_EUR_MONTHLY", StringComparison.Ordinal) ? "EUR" : "EUR",
+                documentText.Contains("ESTONIAN_EURO_KUUS", StringComparison.Ordinal)
+                    ? "kuus"
+                    : documentText.Contains("WEEKLY_INCOME", StringComparison.Ordinal)
+                        ? "weekly"
+                        : documentText.Contains("ANNUAL_INCOME", StringComparison.Ordinal)
+                            ? "annual"
+                            : documentText.Contains("UNKNOWN_PERIOD", StringComparison.Ordinal)
+                                ? "per pay cycle"
+                                : documentText.Contains("ESTONIAN_EUR_MONTHLY", StringComparison.Ordinal)
+                                    ? "monthly"
+                                    : "monthly",
+                documentText.Contains("ESTONIAN_EURO_KUUS", StringComparison.Ordinal)
+                    ? "2950 € kuus"
+                    : documentText.Contains("ESTONIAN_EUR_MONTHLY", StringComparison.Ordinal)
+                        ? "2950 EUR monthly"
+                        : documentText.Contains("WEEKLY_INCOME", StringComparison.Ordinal)
+                            ? "3500 EUR weekly"
+                            : documentText.Contains("ANNUAL_INCOME", StringComparison.Ordinal)
+                                ? "3500 EUR annual"
+                                : documentText.Contains("UNKNOWN_PERIOD", StringComparison.Ordinal)
+                                    ? "3500 EUR per pay cycle"
+                                    : documentText.Contains("INCOME_4000", StringComparison.Ordinal)
+                                        ? "4000 EUR monthly"
+                                        : "3500 EUR monthly");
         return Task.FromResult(JsonSerializer.Serialize(output, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     }
 }
