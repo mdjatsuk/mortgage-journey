@@ -11,55 +11,93 @@ public sealed class ApplicationToolService(
     IApplicationSummaryService summaryService,
     IApplicationSubmissionService submissionService) : IApplicationToolService
 {
-    public MortgageApplication CreateApplication() =>
-        applicationService.CreateApplication();
+    public MortgageApplication CreateApplication(string ownerUserId) =>
+        applicationService.CreateApplication(ownerUserId);
 
-    public MortgageApplication? GetApplicationState(Guid applicationId) =>
-        applicationService.GetApplication(applicationId);
+    public MortgageApplication? GetApplicationState(Guid applicationId, string ownerUserId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? applicationService.GetApplication(applicationId)
+            : null;
 
     public ApplicationUpdateResult? UpdatePersonalInfo(
         Guid applicationId,
+        string ownerUserId,
         PersonalInfoRequest request) =>
-        applicationService.UpdatePersonalInfo(applicationId, request);
+        IsOwnedBy(applicationId, ownerUserId)
+            ? applicationService.UpdatePersonalInfo(applicationId, request)
+            : null;
 
     public ApplicationUpdateResult? UpdateEmployment(
         Guid applicationId,
+        string ownerUserId,
         EmploymentInfoRequest request) =>
-        applicationService.UpdateEmploymentInfo(applicationId, request);
+        IsOwnedBy(applicationId, ownerUserId)
+            ? applicationService.UpdateEmploymentInfo(applicationId, request)
+            : null;
 
     public ApplicationUpdateResult? UpdateFinancialInfo(
         Guid applicationId,
+        string ownerUserId,
         FinancialInfoRequest request) =>
-        applicationService.UpdateFinancialInfo(applicationId, request);
+        IsOwnedBy(applicationId, ownerUserId)
+            ? applicationService.UpdateFinancialInfo(applicationId, request)
+            : null;
 
     public ApplicationUpdateResult? UpdateProperty(
         Guid applicationId,
+        string ownerUserId,
         PropertyInfoRequest request) =>
-        applicationService.UpdatePropertyInfo(applicationId, request);
+        IsOwnedBy(applicationId, ownerUserId)
+            ? applicationService.UpdatePropertyInfo(applicationId, request)
+            : null;
 
-    public ValidationResult? ValidateApplication(Guid applicationId) =>
-        applicationService.Validate(applicationId);
+    public ValidationResult? ValidateApplication(Guid applicationId, string ownerUserId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? applicationService.Validate(applicationId)
+            : null;
 
-    public IReadOnlyList<string>? GetMissingFields(Guid applicationId) =>
-        applicationService.GetMissingFields(applicationId);
+    public IReadOnlyList<string>? GetMissingFields(Guid applicationId, string ownerUserId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? applicationService.GetMissingFields(applicationId)
+            : null;
 
-    public OfferGenerationResult? GenerateOffers(Guid applicationId) =>
-        offerService.GenerateOffers(applicationId);
+    public OfferGenerationResult? GenerateOffers(Guid applicationId, string ownerUserId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? offerService.GenerateOffers(applicationId)
+            : null;
 
-    public IReadOnlyList<MortgageOffer>? GetOffers(Guid applicationId) =>
-        offerService.GetOffers(applicationId);
+    public IReadOnlyList<MortgageOffer>? GetOffers(Guid applicationId, string ownerUserId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? offerService.GetOffers(applicationId)
+            : null;
 
-    public RecommendationResult? GetRecommendation(Guid applicationId) =>
-        recommendationService.GetRecommendation(applicationId);
+    public RecommendationResult? GetRecommendation(Guid applicationId, string ownerUserId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? recommendationService.GetRecommendation(applicationId)
+            : null;
 
     public ScenarioSimulationResult? SimulateScenario(
         Guid applicationId,
+        string ownerUserId,
         ScenarioSimulationRequest request) =>
-        scenarioSimulationService.Simulate(applicationId, request);
+        IsOwnedBy(applicationId, ownerUserId)
+            ? scenarioSimulationService.Simulate(applicationId, request)
+            : null;
 
-    public ApplicationSummaryResponse? GetSummary(Guid applicationId) =>
-        summaryService.GetSummary(applicationId);
+    public ApplicationSummaryResponse? GetSummary(Guid applicationId, string ownerUserId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? summaryService.GetSummary(applicationId)
+            : null;
 
-    public SubmissionResult? SubmitApplication(Guid applicationId) =>
-        submissionService.Submit(applicationId);
+    public SubmissionResult? SubmitApplication(Guid applicationId, string ownerUserId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? submissionService.Submit(applicationId)
+            : null;
+
+    public bool IsOwnedBy(Guid applicationId, string ownerUserId) =>
+        !string.IsNullOrWhiteSpace(ownerUserId) &&
+        string.Equals(
+            applicationService.GetApplication(applicationId)?.OwnerUserId,
+            ownerUserId,
+            StringComparison.Ordinal);
 }

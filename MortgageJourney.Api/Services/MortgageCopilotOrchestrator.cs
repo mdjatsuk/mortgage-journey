@@ -4,7 +4,8 @@ namespace MortgageJourney.Api.Services;
 
 public sealed class MortgageCopilotOrchestrator(
     IEnumerable<ICopilotCapability> capabilities,
-    IMortgageScenarioService scenarioService) : IMortgageCopilotOrchestrator
+    IMortgageScenarioService scenarioService,
+    IApplicationToolService applicationToolService) : IMortgageCopilotOrchestrator
 {
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<CopilotAudience>>
         AllowedCapabilities = new Dictionary<string, IReadOnlySet<CopilotAudience>>(
@@ -51,12 +52,14 @@ public sealed class MortgageCopilotOrchestrator(
                 StatusCodes.Status403Forbidden);
         }
 
-        if (caller.Audience == CopilotAudience.AuthenticatedApplication &&
-            caller.ApplicationId is null)
+        if (capability.Name == "application.progress" &&
+            (caller.ApplicationId is not Guid applicationId ||
+             string.IsNullOrWhiteSpace(caller.UserId) ||
+             !applicationToolService.IsOwnedBy(applicationId, caller.UserId)))
         {
             return Failure(
                 "APPLICATION_CONTEXT_REQUIRED",
-                "An authenticated application context is required.",
+                "An authorized application context is required.",
                 StatusCodes.Status403Forbidden);
         }
 
@@ -71,7 +74,8 @@ public sealed class MortgageCopilotOrchestrator(
 
         var context = new CopilotCapabilityContext(
             caller.Audience,
-            caller.Audience == CopilotAudience.AuthenticatedApplication
+            capability.Name == "application.progress" ? caller.UserId : null,
+            capability.Name == "application.progress"
                 ? caller.ApplicationId
                 : null,
             request.ScenarioId);

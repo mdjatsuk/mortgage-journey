@@ -7,11 +7,12 @@ public class ApplicationStore
     private readonly Dictionary<Guid, MortgageApplication> _applications = new();
     private readonly object _syncRoot = new();
 
-    public MortgageApplication Create()
+    public MortgageApplication Create(string ownerUserId)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerUserId);
         lock (_syncRoot)
         {
-            var application = new MortgageApplication();
+            var application = new MortgageApplication { OwnerUserId = ownerUserId };
 
             _applications[application.Id] = application;
 
@@ -46,6 +47,7 @@ public class ApplicationStore
         return new MortgageApplication
         {
             Id = application.Id,
+            OwnerUserId = application.OwnerUserId,
             Status = application.Status,
             PersonalInfo = new PersonalInfo
             {

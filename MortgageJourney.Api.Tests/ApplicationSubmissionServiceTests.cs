@@ -12,7 +12,7 @@ public sealed class ApplicationSubmissionServiceTests
     public void Submit_RequiresCompleteApplication()
     {
         var store = new ApplicationStore();
-        var application = store.Create();
+        var application = store.Create("test-user");
         var service = new ApplicationSubmissionService(store, new ValidationService());
 
         var result = service.Submit(application.Id);
@@ -93,7 +93,8 @@ public sealed class ApplicationSubmissionServiceTests
     {
         var store = new ApplicationStore();
         var applicationService = new ApplicationService(store, new ValidationService());
-        var application = new SampleApplicationService(applicationService).CreateSampleApplication();
+        var application = new SampleApplicationService(applicationService)
+            .CreateSampleApplication("test-user");
         return (application, store);
     }
 

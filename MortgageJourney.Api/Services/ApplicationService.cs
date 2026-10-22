@@ -7,9 +7,9 @@ public sealed class ApplicationService(
     ApplicationStore store,
     IValidationService validationService) : IApplicationService
 {
-    public MortgageApplication CreateApplication()
+    public MortgageApplication CreateApplication(string ownerUserId)
     {
-        return store.Create();
+        return store.Create(ownerUserId);
     }
 
     public MortgageApplication? GetApplication(Guid id)

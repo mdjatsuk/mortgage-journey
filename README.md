@@ -178,7 +178,7 @@ An update after submission returns `409 Conflict` with code `INVALID_SUBMISSION_
 
 ## Mortgage Copilot and guidance
 
-`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and an optional scenario ID. The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and is restricted to an authenticated application context. The endpoint derives caller context from the server principal, not request fields. This prototype does not yet configure authentication, so authenticated application interactions remain unavailable.
+`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and an optional scenario ID. The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and requires an authenticated, server-verified application context. Step 7 establishes authenticated general guidance, but application selection is not implemented, so `application.progress` remains unavailable through the public endpoint. Caller context comes from the validated server principal, never request fields.
 
 The Guidance Agent can call only these server-executed, read-only tools:
 
@@ -219,6 +219,47 @@ Start the API in Development and open <http://localhost:5044/scalar/v1>. First c
 ```
 
 To ask a general mortgage question without scenario data, omit `scenarioId`; only the mortgage knowledge lookup tool will be available. A valid API key and model access are needed for live guidance responses. Offers and affordability results are indicative simulations, not loan approvals.
+
+## Simulated Smart-ID authentication and application ownership
+
+The application API requires a valid JWT bearer token. The guest mortgage comparison endpoints under `/api/scenarios` and guest `knowledge.lookup` / `mortgage.guidance` interactions remain anonymous. This development mock is **simulated authentication only**: it does not contact Smart-ID or verify a real identity. Mock login endpoints return 404 outside Development and Test environments. Do not use this flow or its signing key for real users or production.
+
+Configure local JWT settings with .NET User Secrets from the repository root. Use a private random signing secret of at least 32 bytes; do not commit it:
+
+```powershell
+dotnet user-secrets set "Authentication:Jwt:Issuer" "mortgage-journey-local" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
+dotnet user-secrets set "Authentication:Jwt:Audience" "mortgage-journey-api" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
+dotnet user-secrets set "Authentication:Jwt:SigningKey" "<private-random-secret-at-least-32-bytes>" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
+```
+
+Access tokens expire after 15 minutes by default. The mock provides two fictional development users: `test-user-a` and `test-user-b`. In Scalar at <http://localhost:5044/scalar/v1>, use this body for `POST /api/auth/mock-smart-id/start`:
+
+```json
+{
+  "userId": "test-user-a"
+}
+```
+
+Copy `challengeId` from the response, then use it in `POST /api/auth/mock-smart-id/confirm`:
+
+```json
+{
+  "challengeId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+The returned token response explicitly labels the login as simulated. In Scalar, open the Bearer authorization prompt, paste the `accessToken` returned from confirm, and apply it; Scalar sends `Authorization: Bearer {accessToken}` on protected operations. `GET /api/auth/me` returns the authenticated mock user.
+
+To verify ownership isolation in Scalar:
+
+1. Start and confirm a login for `test-user-a`, then apply User A's bearer token.
+2. Call `POST /api/applications` and copy the returned application ID.
+3. Start and confirm a separate login for `test-user-b`, apply User B's token, and call `GET /api/applications/{id}` with User A's ID. It returns `404 Not Found`, the same as an unknown application.
+4. Apply User A's token again and repeat the GET; it returns `200 OK`.
+
+The same owner check applies to updates, offers, recommendations, simulations, summaries, validation, progress, and submission. The development sample-application endpoint is also authenticated and assigns the sample to the current token subject.
+
+JWT signature, issuer, audience, and expiration are validated server-side. The mock challenges are short-lived, single-use, held in server memory, and rate-limited. This prototype uses in-memory application storage and development identities; it is not a production identity or persistence solution.
 
 ## Build and test
 

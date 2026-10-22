@@ -1,6 +1,7 @@
 using MortgageJourney.Api.Dtos;
 using MortgageJourney.Api.Models;
 using MortgageJourney.Api.Services;
+using Microsoft.AspNetCore.Http;
 using Xunit;
 
 namespace MortgageJourney.Api.Tests;
@@ -13,7 +14,7 @@ public sealed class MortgageCopilotOrchestratorTests
         var scenarioService = CreateScenarioService();
         var scenario = scenarioService.CreateScenario(ValidScenario()).Scenario!;
         var capability = new TestCapability("knowledge.lookup");
-        var orchestrator = new MortgageCopilotOrchestrator([capability], scenarioService);
+        var orchestrator = CreateOrchestrator([capability], scenarioService);
         var request = new CopilotInteractionRequest
         {
             Capability = "knowledge.lookup",
@@ -41,7 +42,8 @@ public sealed class MortgageCopilotOrchestratorTests
     {
         var orchestrator = new MortgageCopilotOrchestrator(
             [],
-            CreateScenarioService());
+            CreateScenarioService(),
+            CreateApplicationToolService());
 
         var result = await orchestrator.HandleAsync(
             new CopilotInteractionRequest
@@ -63,7 +65,8 @@ public sealed class MortgageCopilotOrchestratorTests
         var capability = new TestCapability("application.progress");
         var orchestrator = new MortgageCopilotOrchestrator(
             [capability],
-            CreateScenarioService());
+            CreateScenarioService(),
+            CreateApplicationToolService());
 
         var result = await orchestrator.HandleAsync(
             new CopilotInteractionRequest
@@ -84,9 +87,15 @@ public sealed class MortgageCopilotOrchestratorTests
     public async Task Handle_RoutesApplicationCapabilityOnlyWithAuthenticatedContext()
     {
         var scenarioService = CreateScenarioService();
-        var applicationId = Guid.NewGuid();
+        const string userId = "test-user";
+        var applicationTools = CreateApplicationToolService();
+        var application = applicationTools.CreateApplication(userId);
+        var applicationId = application.Id;
         var capability = new TestCapability("application.progress");
-        var orchestrator = new MortgageCopilotOrchestrator([capability], scenarioService);
+        var orchestrator = CreateOrchestrator(
+            [capability],
+            scenarioService,
+            applicationTools);
 
         var result = await orchestrator.HandleAsync(
             new CopilotInteractionRequest
@@ -96,6 +105,7 @@ public sealed class MortgageCopilotOrchestratorTests
             },
             new CopilotCallerContext(
                 CopilotAudience.AuthenticatedApplication,
+                userId,
                 applicationId),
             CancellationToken.None);
 
@@ -105,12 +115,81 @@ public sealed class MortgageCopilotOrchestratorTests
     }
 
     [Fact]
+    public async Task Handle_AllowsAuthenticatedGeneralCapabilityWithoutApplicationContext()
+    {
+        var scenarioService = CreateScenarioService();
+        var capability = new TestCapability("knowledge.lookup");
+        var orchestrator = CreateOrchestrator([capability], scenarioService);
+
+        var result = await orchestrator.HandleAsync(
+            new CopilotInteractionRequest
+            {
+                Capability = "knowledge.lookup",
+                Message = "Explain interest rates."
+            },
+            new CopilotCallerContext(
+                CopilotAudience.AuthenticatedApplication,
+                "test-user"),
+            CancellationToken.None);
+
+        Assert.NotNull(result.Response);
+        Assert.Equal("AuthenticatedApplication", result.Response.Audience);
+        Assert.Null(capability.Context!.ApplicationId);
+    }
+
+    [Fact]
+    public async Task Handle_AllowsAuthenticatedMortgageGuidanceWithoutApplicationContext()
+    {
+        var capability = new TestCapability("mortgage.guidance");
+        var orchestrator = CreateOrchestrator([capability], CreateScenarioService());
+
+        var result = await orchestrator.HandleAsync(
+            new CopilotInteractionRequest
+            {
+                Capability = "mortgage.guidance",
+                Message = "Explain loan-to-value."
+            },
+            new CopilotCallerContext(
+                CopilotAudience.AuthenticatedApplication,
+                "test-user"),
+            CancellationToken.None);
+
+        Assert.NotNull(result.Response);
+        Assert.Equal("mortgage.guidance", result.Response.Capability);
+        Assert.Null(capability.Context!.ApplicationId);
+    }
+
+    [Fact]
+    public async Task Handle_RejectsApplicationProgressWithoutOwnedApplicationContext()
+    {
+        var capability = new TestCapability("application.progress");
+        var orchestrator = CreateOrchestrator([capability], CreateScenarioService());
+
+        var result = await orchestrator.HandleAsync(
+            new CopilotInteractionRequest
+            {
+                Capability = "application.progress",
+                Message = "Show my progress."
+            },
+            new CopilotCallerContext(
+                CopilotAudience.AuthenticatedApplication,
+                "test-user",
+                Guid.NewGuid()),
+            CancellationToken.None);
+
+        Assert.Equal("APPLICATION_CONTEXT_REQUIRED", result.ErrorCode);
+        Assert.Equal(StatusCodes.Status403Forbidden, result.HttpStatusCode);
+        Assert.Null(capability.Context);
+    }
+
+    [Fact]
     public async Task Handle_ReturnsNotFoundForUnknownScenarioWithoutRouting()
     {
         var capability = new TestCapability("knowledge.lookup");
         var orchestrator = new MortgageCopilotOrchestrator(
             [capability],
-            CreateScenarioService());
+            CreateScenarioService(),
+            CreateApplicationToolService());
 
         var result = await orchestrator.HandleAsync(
             new CopilotInteractionRequest
@@ -135,6 +214,36 @@ public sealed class MortgageCopilotOrchestratorTests
             new MortgageAffordabilityService(
                 new MortgageCalculationService(),
                 new ScenarioValidationService()));
+
+    private static MortgageCopilotOrchestrator CreateOrchestrator(
+        IEnumerable<ICopilotCapability> capabilities,
+        IMortgageScenarioService scenarioService,
+        IApplicationToolService? applicationToolService = null) =>
+        new(
+            capabilities,
+            scenarioService,
+            applicationToolService ?? CreateApplicationToolService());
+
+    private static ApplicationToolService CreateApplicationToolService()
+    {
+        var store = new ApplicationStore();
+        var validation = new ValidationService();
+        var calculation = new MortgageCalculationService();
+        var settings = new BankAdapters.MockOfferSettings();
+        BankAdapters.IBankAdapter[] adapters =
+        [
+            new BankAdapters.BankAAdapter(calculation, settings),
+            new BankAdapters.BankBAdapter(calculation, settings),
+            new BankAdapters.BankCAdapter(calculation, settings)
+        ];
+        return new ApplicationToolService(
+            new ApplicationService(store, validation),
+            new OfferService(store, validation, adapters),
+            new RecommendationService(store),
+            new ScenarioSimulationService(store, validation, adapters),
+            new ApplicationSummaryService(store, new ApplicationProgressService(validation)),
+            new ApplicationSubmissionService(store, validation));
+    }
 
     private static MortgageScenarioRequest ValidScenario() =>
         new()

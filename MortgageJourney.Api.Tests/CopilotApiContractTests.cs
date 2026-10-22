@@ -59,6 +59,51 @@ public sealed class CopilotApiContractTests(DevelopmentApiFactory factory)
     }
 
     [Fact]
+    public async Task Interact_AuthenticatedKnowledgeDoesNotRequireApplicationContext()
+    {
+        using var client = await TestAuthentication.CreateClientAsUserAsync(
+            factory,
+            "test-user-a");
+
+        using var response = await client.PostAsJsonAsync(
+            "/api/copilot/interactions",
+            new
+            {
+                capability = "knowledge.lookup",
+                message = "interest rate"
+            });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.Equal(
+            "AuthenticatedApplication",
+            json.RootElement.GetProperty("audience").GetString());
+        Assert.Equal("knowledge.lookup", json.RootElement.GetProperty("capability").GetString());
+    }
+
+    [Fact]
+    public async Task Interact_AuthenticatedApplicationProgressRemainsUnavailableWithoutContext()
+    {
+        using var client = await TestAuthentication.CreateClientAsUserAsync(
+            factory,
+            "test-user-a");
+
+        using var response = await client.PostAsJsonAsync(
+            "/api/copilot/interactions",
+            new
+            {
+                capability = "application.progress",
+                message = "Show my application progress."
+            });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        Assert.Equal(
+            "APPLICATION_CONTEXT_REQUIRED",
+            json.RootElement.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task Interact_GuestCannotAccessApplicationProgress()
     {
         using var client = factory.CreateClient();

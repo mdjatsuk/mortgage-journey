@@ -6,9 +6,9 @@ public sealed class PlaceholderCopilotService(
     IApplicationToolService applicationToolService,
     IApplicationProgressService progressService) : ICopilotService
 {
-    public CopilotResponse? GetResponse(Guid applicationId)
+    public CopilotResponse? GetResponse(Guid applicationId, string ownerUserId)
     {
-        var application = applicationToolService.GetApplicationState(applicationId);
+        var application = applicationToolService.GetApplicationState(applicationId, ownerUserId);
         if (application is null)
             return null;
 

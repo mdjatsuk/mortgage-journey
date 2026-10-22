@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using System.Security.Claims;
 using MortgageJourney.Api.Dtos;
 using MortgageJourney.Api.Services;
 
@@ -27,10 +28,7 @@ public sealed class CopilotController(
             isAuthenticated
                 ? CopilotAudience.AuthenticatedApplication
                 : CopilotAudience.Guest,
-            isAuthenticated &&
-            Guid.TryParse(User.FindFirst("application_id")?.Value, out var applicationId)
-                ? applicationId
-                : null);
+            isAuthenticated ? User.FindFirstValue("sub") : null);
 
         var result = await orchestrator.HandleAsync(request, caller, cancellationToken);
         if (result.Response is not null)

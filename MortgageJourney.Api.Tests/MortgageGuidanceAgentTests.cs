@@ -216,7 +216,10 @@ public sealed class MortgageGuidanceAgentTests
         var scenarioService = CreateScenarioService();
         var agent = new RecordingAgent();
         var capability = new MortgageGuidanceCopilotCapability(agent);
-        var orchestrator = new MortgageCopilotOrchestrator([capability], scenarioService);
+        var orchestrator = new MortgageCopilotOrchestrator(
+            [capability],
+            scenarioService,
+            CreateApplicationToolService());
         var scenario = scenarioService.CreateScenario(ValidScenario()).Scenario!;
 
         var success = await orchestrator.HandleAsync(
@@ -281,6 +284,27 @@ public sealed class MortgageGuidanceAgentTests
             new MortgageAffordabilityService(
                 calculationService,
                 new ScenarioValidationService()));
+    }
+
+    private static ApplicationToolService CreateApplicationToolService()
+    {
+        var store = new ApplicationStore();
+        var validation = new ValidationService();
+        var calculation = new MortgageCalculationService();
+        var settings = new MockOfferSettings();
+        IBankAdapter[] adapters =
+        [
+            new BankAAdapter(calculation, settings),
+            new BankBAdapter(calculation, settings),
+            new BankCAdapter(calculation, settings)
+        ];
+        return new ApplicationToolService(
+            new ApplicationService(store, validation),
+            new OfferService(store, validation, adapters),
+            new RecommendationService(store),
+            new ScenarioSimulationService(store, validation, adapters),
+            new ApplicationSummaryService(store, new ApplicationProgressService(validation)),
+            new ApplicationSubmissionService(store, validation));
     }
 
     private static MortgageScenarioRequest ValidScenario() =>

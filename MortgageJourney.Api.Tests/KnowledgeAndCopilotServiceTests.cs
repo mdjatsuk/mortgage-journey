@@ -35,14 +35,14 @@ public sealed class KnowledgeAndCopilotServiceTests
             toolService,
             new ApplicationProgressService(new ValidationService()));
 
-        var response = copilotService.GetResponse(application.Id);
+        var response = copilotService.GetResponse(application.Id, "test-user");
 
         Assert.NotNull(response);
         Assert.Equal(UiAction.ShowPersonalInfo, response.UiAction);
         Assert.Contains("missing application field", response.Message);
         Assert.Contains("personalInfo.firstName", response.MissingFields);
         Assert.Equal(0, response.Progress.CompletionPercentage);
-        Assert.Null(copilotService.GetResponse(Guid.NewGuid()));
+        Assert.Null(copilotService.GetResponse(Guid.NewGuid(), "test-user"));
     }
 
     private static (MortgageApplication Application, ApplicationToolService ToolService)
@@ -69,6 +69,6 @@ public sealed class KnowledgeAndCopilotServiceTests
             new ApplicationSummaryService(store, new ApplicationProgressService(validationService)),
             new ApplicationSubmissionService(store, validationService));
 
-        return (applicationService.CreateApplication(), toolService);
+        return (applicationService.CreateApplication("test-user"), toolService);
     }
 }

@@ -152,7 +152,7 @@ public sealed class ScenarioSimulationServiceTests
         CreateService()
     {
         var store = new ApplicationStore();
-        var application = store.Create();
+        var application = store.Create("test-user");
         store.Execute(application.Id, stored =>
         {
             stored.PersonalInfo.FirstName = "Alex";

@@ -5,6 +5,14 @@ using Microsoft.AspNetCore.Mvc;
 using System.Text.Json.Serialization;
 using MortgageJourney.Api.BankAdapters;
 using System.Threading.RateLimiting;
+using System.Text;
+using System.IdentityModel.Tokens.Jwt;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.IdentityModel.Tokens;
+using MortgageJourney.Api.Auth;
+using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<Program>(optional: true);
@@ -31,7 +39,42 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, _, _) =>
+    {
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes["Bearer"] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "Paste the access token from simulated authentication."
+        };
+        return Task.CompletedTask;
+    });
+    options.AddOperationTransformer((operation, context, _) =>
+    {
+        var metadata = context.Description.ActionDescriptor.EndpointMetadata;
+        if (metadata.OfType<IAuthorizeData>().Any() &&
+            !metadata.OfType<IAllowAnonymous>().Any())
+        {
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecurityScheme
+                {
+                    Reference = new OpenApiReference
+                    {
+                        Type = ReferenceType.SecurityScheme,
+                        Id = "Bearer"
+                    }
+                }] = Array.Empty<string>()
+            });
+        }
+
+        return Task.CompletedTask;
+    });
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.AddPolicy("copilot", context =>
@@ -44,16 +87,82 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+    options.AddPolicy("mock-auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
     options.OnRejected = (context, _) =>
     {
         context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        var isMockAuthentication = context.HttpContext.GetEndpoint()?
+            .Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == "mock-auth";
         return new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(
             new ApiErrorResponse(
-                "COPILOT_RATE_LIMITED",
-                "Too many Copilot requests. Please try again later.",
+                isMockAuthentication ? "AUTH_RATE_LIMITED" : "COPILOT_RATE_LIMITED",
+                isMockAuthentication
+                    ? "Too many mock authentication requests. Please try again later."
+                    : "Too many Copilot requests. Please try again later.",
                 [])));
     };
 });
+builder.Services.AddHttpContextAccessor();
+builder.Services
+    .AddOptions<JwtOptions>()
+    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
+    .Validate(options =>
+            !string.IsNullOrWhiteSpace(options.Issuer) &&
+            !string.IsNullOrWhiteSpace(options.Audience) &&
+            !string.IsNullOrWhiteSpace(options.SigningKey) &&
+            Encoding.UTF8.GetByteCount(options.SigningKey) >= 32 &&
+            options.AccessTokenLifetimeMinutes is >= 1 and <= 60 &&
+            options.LoginChallengeLifetimeMinutes is >= 1 and <= 10,
+        "JWT issuer, audience, a signing key of at least 32 bytes, and valid token/challenge lifetimes are required.")
+    .ValidateOnStart();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IMockSmartIdAuthService, MockSmartIdAuthService>();
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
+            ?? new JwtOptions();
+        options.MapInboundClaims = false;
+        options.SaveToken = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwt.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwt.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(jwt.SigningKey ?? string.Empty)),
+            RequireExpirationTime = true,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero,
+            NameClaimType = JwtRegisteredClaimNames.Sub
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+            {
+                if (string.IsNullOrWhiteSpace(
+                        context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value))
+                {
+                    context.Fail("The access token has no subject.");
+                }
+
+                return Task.CompletedTask;
+            }
+        };
+    });
+builder.Services.AddAuthorization();
 builder.Services.AddSingleton<ApplicationStore>();
 builder.Services.AddSingleton<MortgageScenarioStore>();
 builder.Services.AddSingleton<IValidationService, ValidationService>();
@@ -115,7 +224,8 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapScalarApiReference(options =>
+        options.AddHttpAuthentication("Bearer", _ => { }));
 }
 
 app.UseHttpsRedirection();
@@ -126,6 +236,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseRateLimiter();
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
@@ -136,14 +247,20 @@ if (app.Environment.IsDevelopment())
             "/api/dev/sample-application",
             (
                 ISampleApplicationService sampleApplicationService,
-                IApplicationProgressService progressService) =>
+                IApplicationProgressService progressService,
+                HttpContext httpContext) =>
             {
-                var application = sampleApplicationService.CreateSampleApplication();
+                var ownerUserId = httpContext.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                if (string.IsNullOrWhiteSpace(ownerUserId))
+                    return Results.Unauthorized();
+
+                var application = sampleApplicationService.CreateSampleApplication(ownerUserId);
                 var response = ApplicationResponse.From(
                     application,
                     progressService.GetCurrentStep(application));
                 return Results.Created($"/api/applications/{application.Id}", response);
             })
+        .RequireAuthorization()
         .WithName("CreateDevelopmentSampleApplication")
         .WithSummary("Create a pre-populated sample mortgage application for development testing.")
         .Produces<ApplicationResponse>(StatusCodes.Status201Created);

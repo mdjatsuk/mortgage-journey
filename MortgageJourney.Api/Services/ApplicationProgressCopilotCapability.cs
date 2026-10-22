@@ -12,7 +12,9 @@ public sealed class ApplicationProgressCopilotCapability(
         CopilotCapabilityContext context,
         CancellationToken cancellationToken)
     {
-        var response = copilotService.GetResponse(context.ApplicationId!.Value);
+        var response = copilotService.GetResponse(
+            context.ApplicationId!.Value,
+            context.UserId!);
         if (response is null)
             return Task.FromResult<CopilotCapabilityResponse?>(null);
 

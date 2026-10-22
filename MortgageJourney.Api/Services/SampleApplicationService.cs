@@ -6,9 +6,9 @@ namespace MortgageJourney.Api.Services;
 public sealed class SampleApplicationService(IApplicationService applicationService)
     : ISampleApplicationService
 {
-    public MortgageApplication CreateSampleApplication()
+    public MortgageApplication CreateSampleApplication(string ownerUserId)
     {
-        var application = applicationService.CreateApplication();
+        var application = applicationService.CreateApplication(ownerUserId);
 
         var personalResult = applicationService.UpdatePersonalInfo(application.Id, new PersonalInfoRequest
         {

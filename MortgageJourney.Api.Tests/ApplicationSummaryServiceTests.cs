@@ -10,7 +10,7 @@ public sealed class ApplicationSummaryServiceTests
     public void GetSummary_ReturnsApplicantFinancesPropertyLoanOffersRecommendationAndStatus()
     {
         var store = new ApplicationStore();
-        var application = store.Create();
+        var application = store.Create("test-user");
         var offer = new MortgageOffer
         {
             BankName = "Bank Alpha",
