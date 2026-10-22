@@ -157,13 +157,26 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
         var id = await CreateCompleteApplication(client);
         using var offers = await client.PostAsync($"/api/applications/{id}/offers", content: null);
         Assert.Equal(HttpStatusCode.OK, offers.StatusCode);
+        using var offersJson = await JsonDocument.ParseAsync(await offers.Content.ReadAsStreamAsync());
+        var selectedOfferId = offersJson.RootElement.EnumerateArray()
+            .First(item => item.GetProperty("isEligible").GetBoolean())
+            .GetProperty("id").GetGuid();
+        using var selection = await client.PutAsJsonAsync(
+            $"/api/applications/{id}/selected-offer",
+            new { offerId = selectedOfferId });
+        Assert.Equal(HttpStatusCode.OK, selection.StatusCode);
         using var recommendation = await client.GetAsync($"/api/applications/{id}/recommendation");
         Assert.Equal(HttpStatusCode.OK, recommendation.StatusCode);
 
-        using var submit = await client.PostAsync($"/api/applications/{id}/submit", content: null);
+        using var submit = await client.PostAsJsonAsync(
+            $"/api/applications/{id}/submit",
+            new { confirmed = true, acknowledgeDocumentWarnings = false });
         Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
         using var confirmation = await JsonDocument.ParseAsync(await submit.Content.ReadAsStreamAsync());
         Assert.Equal("Submitted", confirmation.RootElement.GetProperty("status").GetString());
+        Assert.Equal(selectedOfferId, confirmation.RootElement.GetProperty("selectedOffer")
+            .GetProperty("id").GetGuid());
+        Assert.NotEqual(default, confirmation.RootElement.GetProperty("submittedAt").GetDateTimeOffset());
 
         using var update = await client.PutAsJsonAsync(
             $"/api/applications/{id}/property",
@@ -182,6 +195,10 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
         Assert.Equal(HttpStatusCode.Conflict, regenerate.StatusCode);
         using var getRecommendation = await client.GetAsync($"/api/applications/{id}/recommendation");
         Assert.Equal(HttpStatusCode.OK, getRecommendation.StatusCode);
+        using var selectAfterSubmit = await client.PutAsJsonAsync(
+            $"/api/applications/{id}/selected-offer",
+            new { offerId = selectedOfferId });
+        Assert.Equal(HttpStatusCode.Conflict, selectAfterSubmit.StatusCode);
         using var simulate = await client.PostAsJsonAsync(
             $"/api/applications/{id}/simulate",
             new { downPayment = 40000 });
@@ -210,6 +227,8 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
         var openApiJson = await openApi.Content.ReadAsStringAsync();
         Assert.Contains("/api/applications/{id}/submit", openApiJson);
+        Assert.Contains("/api/applications/{id}/review", openApiJson);
+        Assert.Contains("/api/applications/{id}/selected-offer", openApiJson);
         Assert.Contains("\"Bearer\"", openApiJson);
         using var openApiDocument = JsonDocument.Parse(openApiJson);
         Assert.True(

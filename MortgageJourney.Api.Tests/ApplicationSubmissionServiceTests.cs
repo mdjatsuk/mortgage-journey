@@ -15,7 +15,7 @@ public sealed class ApplicationSubmissionServiceTests
         var application = store.Create("test-user");
         var service = new ApplicationSubmissionService(store, new ValidationService());
 
-        var result = service.Submit(application.Id);
+        var result = service.Submit(application.Id, Confirmed());
 
         Assert.NotNull(result);
         Assert.Null(result.Confirmation);
@@ -30,7 +30,7 @@ public sealed class ApplicationSubmissionServiceTests
         var (application, store) = CreateCompleteApplication();
         var service = new ApplicationSubmissionService(store, new ValidationService());
 
-        var result = service.Submit(application.Id);
+        var result = service.Submit(application.Id, Confirmed());
 
         Assert.NotNull(result);
         Assert.Equal("OFFERS_UNAVAILABLE", result.ErrorCode);
@@ -38,16 +38,16 @@ public sealed class ApplicationSubmissionServiceTests
     }
 
     [Fact]
-    public void Submit_RequiresRecommendationForAnEligibleCurrentOffer()
+    public void Submit_RequiresExplicitEligibleOfferSelection()
     {
         var (application, store) = CreateCompleteApplication();
         GenerateOffers(application, store);
         var service = new ApplicationSubmissionService(store, new ValidationService());
 
-        var result = service.Submit(application.Id);
+        var result = service.Submit(application.Id, Confirmed());
 
         Assert.NotNull(result);
-        Assert.Equal("INVALID_SUBMISSION_STATE", result.ErrorCode);
+        Assert.Equal("OFFER_SELECTION_REQUIRED", result.ErrorCode);
         Assert.Equal(ApplicationStatus.OffersGenerated, store.Get(application.Id)!.Status);
     }
 
@@ -56,22 +56,26 @@ public sealed class ApplicationSubmissionServiceTests
     {
         var (application, store) = CreateCompleteApplication();
         GenerateOffers(application, store);
-        var recommendationService = new RecommendationService(store);
-        Assert.NotNull(recommendationService.GetRecommendation(application.Id)?.Recommendation);
+        var selected = store.Get(application.Id)!.Offers.First(offer => offer.IsEligible);
+        Assert.NotNull(new ApplicationService(store, new ValidationService())
+            .SelectOffer(application.Id, selected.Id)?.Application);
         var service = new ApplicationSubmissionService(store, new ValidationService());
 
-        var result = service.Submit(application.Id);
+        var result = service.Submit(application.Id, Confirmed());
 
         var confirmation = Assert.IsType<ApplicationSubmissionConfirmation>(result!.Confirmation);
         var stored = store.Get(application.Id)!;
         Assert.Equal(application.Id, confirmation.ApplicationId);
         Assert.Equal(ApplicationStatus.Submitted, confirmation.Status);
         Assert.Equal(ApplicationStatus.Submitted, stored.Status);
+        Assert.Equal(selected.Id, stored.SelectedOfferId);
+        Assert.Equal(selected.Id, confirmation.SelectedOffer!.Id);
         Assert.Equal(
             "review",
             new ApplicationProgressService(new ValidationService())
                 .GetCurrentStep(stored));
         Assert.NotEqual(default, confirmation.SubmittedAt);
+        Assert.Equal(confirmation.SubmittedAt, stored.SubmittedAt);
         Assert.Null(result.ErrorCode);
     }
 
@@ -80,13 +84,29 @@ public sealed class ApplicationSubmissionServiceTests
     {
         var (application, store) = CreateCompleteApplication();
         GenerateOffers(application, store);
-        _ = new RecommendationService(store).GetRecommendation(application.Id);
+        var selected = store.Get(application.Id)!.Offers.First(offer => offer.IsEligible);
+        _ = new ApplicationService(store, new ValidationService()).SelectOffer(application.Id, selected.Id);
         var service = new ApplicationSubmissionService(store, new ValidationService());
 
-        Assert.NotNull(service.Submit(application.Id)?.Confirmation);
-        var result = service.Submit(application.Id);
+        Assert.NotNull(service.Submit(application.Id, Confirmed())?.Confirmation);
+        var result = service.Submit(application.Id, Confirmed());
 
         Assert.Equal("INVALID_SUBMISSION_STATE", result?.ErrorCode);
+    }
+
+    [Fact]
+    public void Submit_RequiresExplicitConfirmation()
+    {
+        var (application, store) = CreateCompleteApplication();
+        GenerateOffers(application, store);
+        var selected = store.Get(application.Id)!.Offers.First(offer => offer.IsEligible);
+        _ = new ApplicationService(store, new ValidationService()).SelectOffer(application.Id, selected.Id);
+
+        var result = new ApplicationSubmissionService(store, new ValidationService())
+            .Submit(application.Id, new SubmitApplicationRequest());
+
+        Assert.Equal("SUBMISSION_CONFIRMATION_REQUIRED", result?.ErrorCode);
+        Assert.Equal(ApplicationStatus.OffersGenerated, store.Get(application.Id)!.Status);
     }
 
     private static (MortgageApplication Application, ApplicationStore Store) CreateCompleteApplication()
@@ -112,4 +132,6 @@ public sealed class ApplicationSubmissionServiceTests
 
         Assert.NotNull(offerService.GenerateOffers(application.Id));
     }
+
+    private static SubmitApplicationRequest Confirmed() => new() { Confirmed = true };
 }

@@ -25,8 +25,14 @@ public sealed class DocumentIntelligenceService(
         Stream content,
         CancellationToken cancellationToken)
     {
-        if (!applicationTools.IsOwnedBy(applicationId, ownerUserId))
+        var application = applicationTools.GetApplicationState(applicationId, ownerUserId);
+        if (application is null)
             return NotFound<DocumentMetadataResponse>();
+        if (application.Status == ApplicationStatus.Submitted)
+            return Error<DocumentMetadataResponse>(
+                "INVALID_SUBMISSION_STATE",
+                "Documents cannot be added after application submission.",
+                StatusCodes.Status409Conflict);
 
         if (sizeBytes is <= 0 or > DocumentTextExtractor.MaximumUploadBytes)
         {
@@ -116,8 +122,14 @@ public sealed class DocumentIntelligenceService(
         string ownerUserId,
         CancellationToken cancellationToken)
     {
-        if (!applicationTools.IsOwnedBy(applicationId, ownerUserId))
+        var currentApplication = applicationTools.GetApplicationState(applicationId, ownerUserId);
+        if (currentApplication is null)
             return NotFound<DocumentAnalysisResponse>();
+        if (currentApplication.Status == ApplicationStatus.Submitted)
+            return Error<DocumentAnalysisResponse>(
+                "INVALID_SUBMISSION_STATE",
+                "Document analysis cannot be changed after application submission.",
+                StatusCodes.Status409Conflict);
 
         var start = store.StartAnalysis(applicationId, documentId);
         if (start is null)
@@ -138,7 +150,20 @@ public sealed class DocumentIntelligenceService(
             timeout.CancelAfter(TimeSpan.FromSeconds(60));
             var providerOutput = await modelClient.AnalyzeAsync(start.ExtractedText, timeout.Token);
             var extracted = ParseModelOutput(providerOutput);
-            var application = applicationService.GetApplication(applicationId)!;
+            var application = applicationService.GetApplication(applicationId);
+            if (application is null)
+            {
+                store.FailAnalysis(documentId);
+                return NotFound<DocumentAnalysisResponse>();
+            }
+            if (application.Status == ApplicationStatus.Submitted)
+            {
+                store.FailAnalysis(documentId);
+                return Error<DocumentAnalysisResponse>(
+                    "INVALID_SUBMISSION_STATE",
+                    "Document analysis cannot be changed after application submission.",
+                    StatusCodes.Status409Conflict);
+            }
             var result = CreateAnalysis(documentId, start.ExtractedText, extracted, application);
             store.CompleteAnalysis(
                 documentId,

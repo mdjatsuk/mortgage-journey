@@ -180,6 +180,7 @@ builder.Services.AddSingleton<IBankAdapter, BankCAdapter>();
 builder.Services.AddSingleton<IOfferService, OfferService>();
 builder.Services.AddSingleton<IRecommendationService, RecommendationService>();
 builder.Services.AddSingleton<IApplicationSummaryService, ApplicationSummaryService>();
+builder.Services.AddSingleton<IApplicationReviewService, ApplicationReviewService>();
 builder.Services.AddSingleton<IScenarioSimulationService, ScenarioSimulationService>();
 builder.Services.AddSingleton<IApplicationProgressService, ApplicationProgressService>();
 builder.Services.AddSingleton<IApplicationSubmissionService, ApplicationSubmissionService>();

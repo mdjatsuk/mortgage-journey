@@ -16,17 +16,20 @@ public class ApplicationsController : ControllerBase
     private readonly IApplicationProgressService _progressService;
     private readonly IMortgageScenarioService _scenarioService;
     private readonly DocumentIntelligenceService _documentService;
+    private readonly IApplicationReviewService _reviewService;
 
     public ApplicationsController(
         IApplicationToolService applicationToolService,
         IApplicationProgressService progressService,
         IMortgageScenarioService scenarioService,
-        DocumentIntelligenceService documentService)
+        DocumentIntelligenceService documentService,
+        IApplicationReviewService reviewService)
     {
         _applicationToolService = applicationToolService;
         _progressService = progressService;
         _scenarioService = scenarioService;
         _documentService = documentService;
+        _reviewService = reviewService;
     }
 
     [HttpPost("{id:guid}/documents")]
@@ -157,6 +160,17 @@ public class ApplicationsController : ControllerBase
         return Ok(ToResponse(application));
     }
 
+    [HttpGet("{id:guid}/review")]
+    [ProducesResponseType<ApplicationReviewResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    public ActionResult<ApplicationReviewResponse> GetReview(Guid id)
+    {
+        var review = _reviewService.GetReview(id, CurrentUserId);
+        return review is null
+            ? NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."))
+            : Ok(review);
+    }
+
     [HttpGet("{id}/missing-fields")]
     [ProducesResponseType<MissingFieldsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
@@ -231,6 +245,19 @@ public class ApplicationsController : ControllerBase
         return Ok(offers.Select(MortgageOfferResponse.From).ToArray());
     }
 
+    [HttpPut("{id:guid}/selected-offer")]
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
+    public ActionResult<ApplicationResponse> SelectOffer(
+        Guid id,
+        SelectApplicationOfferRequest request)
+    {
+        var result = _applicationToolService.SelectOffer(id, CurrentUserId, request.OfferId);
+        return GetUpdateActionResult(result);
+    }
+
     [HttpGet("{id}/recommendation")]
     [ProducesResponseType<MortgageRecommendationResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
@@ -244,7 +271,7 @@ public class ApplicationsController : ControllerBase
         if (result.Recommendation is not null)
             return Ok(MortgageRecommendationResponse.From(result.Recommendation));
 
-        return result.ErrorCode == "OFFERS_UNAVAILABLE"
+        return result.ErrorCode is "OFFERS_UNAVAILABLE" or "INVALID_SUBMISSION_STATE"
             ? Conflict(Error(result.ErrorCode, result.ErrorMessage ?? "Offers are unavailable."))
             : UnprocessableEntity(Error(
                 result.ErrorCode ?? "NO_ELIGIBLE_OFFERS",
@@ -291,9 +318,11 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
-    public ActionResult<ApplicationSubmissionConfirmation> SubmitApplication(Guid id)
+    public ActionResult<ApplicationSubmissionConfirmation> SubmitApplication(
+        Guid id,
+        SubmitApplicationRequest request)
     {
-        var result = _applicationToolService.SubmitApplication(id, CurrentUserId);
+        var result = _applicationToolService.SubmitApplication(id, CurrentUserId, request);
         if (result is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         if (result.Confirmation is not null)
@@ -306,8 +335,11 @@ public class ApplicationsController : ControllerBase
 
         return result.ErrorCode switch
         {
+            "SUBMISSION_CONFIRMATION_REQUIRED" or "DOCUMENT_WARNINGS_ACKNOWLEDGEMENT_REQUIRED" =>
+                BadRequest(error),
             "APPLICATION_INCOMPLETE" or "VALIDATION_FAILED" => UnprocessableEntity(error),
-            "OFFERS_UNAVAILABLE" or "INVALID_SUBMISSION_STATE" => Conflict(error),
+            "OFFERS_UNAVAILABLE" or "INVALID_SUBMISSION_STATE" or "OFFER_SELECTION_REQUIRED" =>
+                Conflict(error),
             _ => Conflict(error)
         };
     }

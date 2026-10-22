@@ -57,6 +57,8 @@ public class ApplicationStore
             OwnerUserId = application.OwnerUserId,
             Status = application.Status,
             LoanPeriodYears = application.LoanPeriodYears,
+            SelectedOfferId = application.SelectedOfferId,
+            SubmittedAt = application.SubmittedAt,
             PersonalInfo = new PersonalInfo
             {
                 FirstName = application.PersonalInfo.FirstName,

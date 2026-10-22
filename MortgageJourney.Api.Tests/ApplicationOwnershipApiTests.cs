@@ -16,6 +16,7 @@ public sealed class ApplicationOwnershipApiTests(DevelopmentApiFactory factory)
         {
             (HttpMethod.Post, "/api/applications", null),
             (HttpMethod.Get, $"/api/applications/{id}", null),
+            (HttpMethod.Get, $"/api/applications/{id}/review", null),
             (HttpMethod.Get, $"/api/applications/{id}/missing-fields", null),
             (HttpMethod.Get, $"/api/applications/{id}/validation", null),
             (HttpMethod.Post, $"/api/applications/{id}/offers", null),
@@ -23,7 +24,8 @@ public sealed class ApplicationOwnershipApiTests(DevelopmentApiFactory factory)
             (HttpMethod.Get, $"/api/applications/{id}/recommendation", null),
             (HttpMethod.Get, $"/api/applications/{id}/summary", null),
             (HttpMethod.Post, $"/api/applications/{id}/simulate", new { downPayment = 40000 }),
-            (HttpMethod.Post, $"/api/applications/{id}/submit", null),
+            (HttpMethod.Post, $"/api/applications/{id}/submit", new { confirmed = true }),
+            (HttpMethod.Put, $"/api/applications/{id}/selected-offer", new { offerId = Guid.NewGuid() }),
             (HttpMethod.Put, $"/api/applications/{id}/personal-info", new { firstName = "A" }),
             (HttpMethod.Put, $"/api/applications/{id}/employment", new { monthlyNetIncome = 1 }),
             (HttpMethod.Put, $"/api/applications/{id}/financial-info", new { existingLoanPayments = 0 }),
@@ -57,6 +59,7 @@ public sealed class ApplicationOwnershipApiTests(DevelopmentApiFactory factory)
         var requests = new (HttpMethod Method, string Path, object? Body)[]
         {
             (HttpMethod.Get, $"/api/applications/{id}", null),
+            (HttpMethod.Get, $"/api/applications/{id}/review", null),
             (HttpMethod.Get, $"/api/applications/{id}/missing-fields", null),
             (HttpMethod.Get, $"/api/applications/{id}/validation", null),
             (HttpMethod.Post, $"/api/applications/{id}/offers", null),
@@ -64,7 +67,8 @@ public sealed class ApplicationOwnershipApiTests(DevelopmentApiFactory factory)
             (HttpMethod.Get, $"/api/applications/{id}/recommendation", null),
             (HttpMethod.Get, $"/api/applications/{id}/summary", null),
             (HttpMethod.Post, $"/api/applications/{id}/simulate", new { downPayment = 40000 }),
-            (HttpMethod.Post, $"/api/applications/{id}/submit", null),
+            (HttpMethod.Post, $"/api/applications/{id}/submit", new { confirmed = true }),
+            (HttpMethod.Put, $"/api/applications/{id}/selected-offer", new { offerId = Guid.NewGuid() }),
             (HttpMethod.Put, $"/api/applications/{id}/personal-info", new { firstName = "Attacker" }),
             (HttpMethod.Put, $"/api/applications/{id}/employment", new { monthlyNetIncome = 1 }),
             (HttpMethod.Put, $"/api/applications/{id}/financial-info", new { existingLoanPayments = 0 }),

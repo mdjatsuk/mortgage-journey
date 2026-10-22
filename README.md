@@ -36,9 +36,11 @@ Scalar and the OpenAPI document are exposed in Development. The Development CORS
 2. Update personal information, employment, financial information, and property through the corresponding `PUT` endpoints.
 3. Check missing fields and business validation.
 4. Generate simulated offers with `POST /api/applications/{id}/offers`.
-5. Retrieve offer comparison data and the deterministic recommendation.
+5. Retrieve offer comparison data and optionally view the deterministic recommendation.
 6. Optionally test changes with `POST /api/applications/{id}/simulate`. Simulation applies overrides to temporary scenario data and does not mutate the stored application.
-7. Submit with `POST /api/applications/{id}/submit`. Submission requires valid complete data, generated offers, and a recommendation that references an eligible current offer. This is simulated only.
+7. Select an eligible offer from the current offer set with `PUT /api/applications/{id}/selected-offer`.
+8. Review the current application, offers, selected offer, validation, and advisory document warnings with `GET /api/applications/{id}/review`.
+9. Submit with `POST /api/applications/{id}/submit`, explicitly confirming the action and acknowledging any current document warnings. Submission is simulated only.
 
 ### Application state contract
 
@@ -49,9 +51,9 @@ Create returns `201 Created` with a `Location` header. Create, get, and section-
 - `Draft`: required data is absent or invalid.
 - `ReadyForOffers`: the application is valid, but has no current generated offer set.
 - `OffersGenerated`: offers exist for the current application data; a recommendation may be available.
-- `Submitted`: terminal in this prototype; section updates and offer regeneration return `409 Conflict`.
+- `Submitted`: terminal in this prototype; section updates, offer selection/regeneration, document upload, and document analysis return `409 Conflict`.
 
-`OfferSelected` is intentionally not an active status until an offer-selection operation exists. Updating any section invalidates existing offers and recommendation and recomputes the status.
+Offer selection is stored independently as `selectedOfferId` and `selectedOffer` in application responses; it does not change the application status. A recommendation remains advisory and is never automatically selected. Updating any section invalidates existing offers, the recommendation, and the selected offer. Regenerating offers also clears the selection. The application summary and review expose the selected offer when it belongs to the current offer set.
 
 `currentStep` is a deterministic **navigation hint**, not a saved tab or user cursor. It is derived from validation issues and lifecycle state. Possible values are `personal-info`, `employment`, `financial-info`, `property`, `offers`, `comparison`, `recommendation`, and `review`. Completion percentage counts the 13 required fields that are present and valid; optional invalid values still make the application invalid and direct `currentStep` back to their section. `GET /api/applications/{id}/missing-fields` lists absent fields, while `isComplete` is true only when the full application passes validation.
 
@@ -98,7 +100,11 @@ Location: /api/applications/6fef0f1c-83b2-4f6f-8f39-e63f7062c572
     "downPayment": null
   },
   "offers": [],
-  "recommendation": null
+  "recommendation": null,
+  "loanPeriodYears": null,
+  "selectedOfferId": null,
+  "selectedOffer": null,
+  "submittedAt": null
 }
 ```
 
@@ -133,6 +139,7 @@ Recommendations are deterministic and exclude ineligible offers. Eligible offers
 |---|---|---|
 | `POST` | `/api/applications` | Create a draft application (`201 Created`) |
 | `GET` | `/api/applications/{id}` | Get application state |
+| `GET` | `/api/applications/{id}/review` | Get application readiness, current offer choice, validation, and advisory document warnings |
 | `PUT` | `/api/applications/{id}/personal-info` | Update personal information |
 | `PUT` | `/api/applications/{id}/employment` | Update employment information |
 | `PUT` | `/api/applications/{id}/financial-info` | Update financial information |
@@ -141,10 +148,11 @@ Recommendations are deterministic and exclude ineligible offers. Eligible offers
 | `GET` | `/api/applications/{id}/validation` | Run business validation |
 | `POST` | `/api/applications/{id}/offers` | Generate simulated bank offers |
 | `GET` | `/api/applications/{id}/offers` | Retrieve offers for comparison (`409` until offers exist) |
-| `GET` | `/api/applications/{id}/recommendation` | Retrieve or calculate a deterministic recommendation; read-only after submission |
+| `PUT` | `/api/applications/{id}/selected-offer` | Select an eligible offer from the current generated set |
+| `GET` | `/api/applications/{id}/recommendation` | Retrieve or calculate a deterministic recommendation; after submission only an existing recommendation is returned |
 | `GET` | `/api/applications/{id}/summary` | Retrieve relevant application, offer, and recommendation data |
 | `POST` | `/api/applications/{id}/simulate` | Simulate a scenario without changing stored application data, including after submission |
-| `POST` | `/api/applications/{id}/submit` | Mark a valid application as submitted (simulated) |
+| `POST` | `/api/applications/{id}/submit` | Explicitly confirm a ready application for simulated submission |
 | `POST` | `/api/dev/sample-application` | Create a populated sample; Development only |
 
 ### Error contract
@@ -153,10 +161,10 @@ All API errors use `{ "code": "...", "message": "...", "issues": [...] }`. `issu
 
 | HTTP status | Meaning | Example codes |
 |---|---|---|
-| `400 Bad Request` | Malformed JSON or transport/model-binding error | `INVALID_REQUEST` |
+| `400 Bad Request` | Malformed JSON, transport/model-binding error, missing confirmation, or missing document-warning acknowledgment | `INVALID_REQUEST`, `SUBMISSION_CONFIRMATION_REQUIRED`, `DOCUMENT_WARNINGS_ACKNOWLEDGEMENT_REQUIRED` |
 | `404 Not Found` | Application ID does not exist | `APPLICATION_NOT_FOUND` |
-| `409 Conflict` | Current lifecycle state or prerequisite prevents the operation | `INVALID_SUBMISSION_STATE`, `OFFERS_UNAVAILABLE` |
-| `422 Unprocessable Entity` | Business validation, incomplete data, invalid scenario, or no eligible offers | `VALIDATION_FAILED`, `APPLICATION_INCOMPLETE`, `INVALID_SIMULATION`, `NO_ELIGIBLE_OFFERS` |
+| `409 Conflict` | Current lifecycle state or prerequisite prevents the operation | `INVALID_SUBMISSION_STATE`, `OFFERS_UNAVAILABLE`, `OFFER_SELECTION_REQUIRED` |
+| `422 Unprocessable Entity` | Business validation, incomplete data, invalid scenario, or ineligible offer selection | `VALIDATION_FAILED`, `APPLICATION_INCOMPLETE`, `INVALID_SIMULATION`, `OFFER_NOT_SELECTABLE` |
 
 Example business-validation response:
 
@@ -175,6 +183,74 @@ Example business-validation response:
 ```
 
 An update after submission returns `409 Conflict` with code `INVALID_SUBMISSION_STATE`. The state remains unchanged.
+
+### Application review and simulated submission
+
+Review readiness is determined by backend validation. Submission requires a complete and valid application, a current generated offer set, an explicitly selected eligible offer, and `confirmed: true`. Calling the recommendation endpoint is optional and does not select an offer. If review contains document warnings, submission also requires `acknowledgeDocumentWarnings: true`. Document findings remain advisory: they do not block submission, change application data, or constitute bank verification. Review labels analysis as potentially stale when the compared applicant name or income has changed since analysis; stale findings are replaced by a warning to review them manually.
+
+In Scalar, first complete the mock authentication flow described below and authorize with the resulting Bearer token. Create an application, then send these exact example bodies to the corresponding update endpoints (replace `{id}` with the returned application ID):
+
+```json
+{
+  "firstName": "Jane",
+  "lastName": "Doe",
+  "birthDate": "1990-01-01",
+  "email": "jane@example.test",
+  "phone": "55512345",
+  "maritalStatus": "single",
+  "dependants": 0
+}
+```
+
+Use that body with `PUT /api/applications/{id}/personal-info`, then complete the remaining required sections:
+
+```json
+{
+  "employmentType": "Employed",
+  "monthlyNetIncome": 3500,
+  "otherMonthlyIncome": 0
+}
+```
+
+```json
+{
+  "existingLoanPayments": 200,
+  "creditCardLimits": 0
+}
+```
+
+```json
+{
+  "propertyType": "Apartment",
+  "location": "Tallinn",
+  "propertyPrice": 200000,
+  "downPayment": 40000
+}
+```
+
+Then follow this sequence:
+
+1. `POST /api/applications/{id}/offers` to generate indicative simulated offers.
+2. Copy an eligible offer's `id` from the response. Choose the offer explicitly; it may differ from the recommendation.
+3. `PUT /api/applications/{id}/selected-offer`:
+
+   ```json
+   { "offerId": "00000000-0000-0000-0000-000000000000" }
+   ```
+
+4. `GET /api/applications/{id}/review`. Confirm `canSubmit` is true, inspect `blockingIssues`, and review any warnings. This endpoint does not generate offers or calculate a recommendation.
+5. `POST /api/applications/{id}/submit`:
+
+   ```json
+   {
+     "confirmed": true,
+     "acknowledgeDocumentWarnings": false
+   }
+   ```
+
+   Keep `acknowledgeDocumentWarnings` false when review has no document warnings. If there are warnings, inspect them and resend with it set to `true`. A successful response includes the selected simulated offer, `Submitted` status, submission time, and an explicit simulated-submission message.
+
+Submission is not a real bank application, a binding offer, or a loan approval. The process is in-memory and is lost when the API process stops.
 
 ## Mortgage Copilot and guidance
 

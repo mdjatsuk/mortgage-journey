@@ -58,6 +58,21 @@ public sealed class ApplicationDocumentStore : IDisposable
         }
     }
 
+    public IReadOnlyList<ApplicationDocumentReviewData> ListForReview(Guid applicationId)
+    {
+        lock (_syncRoot)
+        {
+            RemoveExpiredText();
+            return _documents.Values
+                .Where(document => document.ApplicationId == applicationId)
+                .OrderBy(document => document.UploadedAt)
+                .Select(document => new ApplicationDocumentReviewData(
+                    Metadata(document),
+                    document.Analysis))
+                .ToArray();
+        }
+    }
+
     public DocumentMetadataResponse? GetMetadata(Guid applicationId, Guid documentId)
     {
         lock (_syncRoot)
@@ -180,6 +195,10 @@ public sealed class ApplicationDocumentStore : IDisposable
         public DocumentAnalysisResponse? Analysis { get; set; }
     }
 }
+
+public sealed record ApplicationDocumentReviewData(
+    DocumentMetadataResponse Metadata,
+    DocumentAnalysisResponse? Analysis);
 
 public sealed record DocumentAnalysisStart(
     DocumentAnalysisResponse? ExistingAnalysis,

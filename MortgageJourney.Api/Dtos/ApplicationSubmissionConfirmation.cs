@@ -7,4 +7,7 @@ public sealed record ApplicationSubmissionConfirmation(
     Guid ApplicationId,
     ApplicationStatus Status,
     DateTimeOffset SubmittedAt,
-    string Message);
+    string Message)
+{
+    public MortgageOfferResponse? SelectedOffer { get; init; }
+}

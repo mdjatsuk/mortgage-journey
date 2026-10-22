@@ -21,6 +21,14 @@ public sealed class RecommendationService(ApplicationStore store) : IRecommendat
                     null);
             }
 
+            if (application.Status == ApplicationStatus.Submitted)
+            {
+                return new RecommendationResult(
+                    null,
+                    "INVALID_SUBMISSION_STATE",
+                    "A recommendation cannot be generated after submission.");
+            }
+
             if (application.Offers.Count == 0)
             {
                 return new RecommendationResult(

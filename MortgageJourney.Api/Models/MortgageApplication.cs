@@ -10,6 +10,10 @@ public class MortgageApplication
 
     public int? LoanPeriodYears { get; set; }
 
+    public Guid? SelectedOfferId { get; set; }
+
+    public DateTimeOffset? SubmittedAt { get; set; }
+
     public PersonalInfo PersonalInfo { get; set; } = new();
 
     public EmploymentInfo EmploymentInfo { get; set; } = new();

@@ -1,0 +1,93 @@
+@baseUrl = http://localhost:5044
+@token = PASTE_SIMULATED_ACCESS_TOKEN
+@applicationId = PASTE_APPLICATION_ID
+@offerId = PASTE_ELIGIBLE_CURRENT_OFFER_ID
+
+### Create authenticated application
+POST {{baseUrl}}/api/applications
+Authorization: Bearer {{token}}
+
+### Update personal information
+PUT {{baseUrl}}/api/applications/{{applicationId}}/personal-info
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "firstName": "Jane",
+  "lastName": "Doe",
+  "birthDate": "1990-01-01",
+  "email": "jane@example.test",
+  "phone": "55512345",
+  "maritalStatus": "single",
+  "dependants": 0
+}
+
+### Update employment information
+PUT {{baseUrl}}/api/applications/{{applicationId}}/employment
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "employmentType": "Employed",
+  "monthlyNetIncome": 3500,
+  "otherMonthlyIncome": 0
+}
+
+### Update financial information
+PUT {{baseUrl}}/api/applications/{{applicationId}}/financial-info
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "existingLoanPayments": 200,
+  "creditCardLimits": 0
+}
+
+### Update property information
+PUT {{baseUrl}}/api/applications/{{applicationId}}/property
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "propertyType": "Apartment",
+  "location": "Tallinn",
+  "propertyPrice": 200000,
+  "downPayment": 40000
+}
+
+### Generate simulated offers; copy an eligible offer id into @offerId
+POST {{baseUrl}}/api/applications/{{applicationId}}/offers
+Authorization: Bearer {{token}}
+
+### Select an eligible offer from the current offer set
+PUT {{baseUrl}}/api/applications/{{applicationId}}/selected-offer
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "offerId": "{{offerId}}"
+}
+
+### Review readiness, current selection, validation and document warnings
+GET {{baseUrl}}/api/applications/{{applicationId}}/review
+Authorization: Bearer {{token}}
+
+### Submit when review has no document warnings
+POST {{baseUrl}}/api/applications/{{applicationId}}/submit
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "confirmed": true,
+  "acknowledgeDocumentWarnings": false
+}
+
+### If review contains document warnings, explicitly acknowledge them instead
+POST {{baseUrl}}/api/applications/{{applicationId}}/submit
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "confirmed": true,
+  "acknowledgeDocumentWarnings": true
+}

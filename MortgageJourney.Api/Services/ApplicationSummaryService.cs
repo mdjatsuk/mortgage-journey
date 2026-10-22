@@ -48,7 +48,14 @@ public sealed class ApplicationSummaryService(
                 application.Offers.Select(MortgageOfferResponse.From).ToArray(),
                 application.Recommendation is null
                     ? null
-                    : MortgageRecommendationResponse.From(application.Recommendation));
+                    : MortgageRecommendationResponse.From(application.Recommendation))
+            {
+                SelectedOfferId = application.SelectedOfferId,
+                SelectedOffer = application.Offers
+                    .Where(offer => offer.Id == application.SelectedOfferId)
+                    .Select(MortgageOfferResponse.From)
+                    .SingleOrDefault()
+            };
         });
     }
 }
