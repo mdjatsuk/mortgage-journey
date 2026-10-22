@@ -67,12 +67,14 @@ public sealed class ScenarioSimulationService(
             var originalLoanAmount = originalPrice - originalDownPayment;
             var scenarioLoanAmount = scenarioPrice - scenarioDownPayment;
             var originalOffers = bankAdapters
-                .Select(adapter => adapter.GenerateOffer(originalScenario))
+                .Select(adapter => adapter.GenerateOffer(
+                    originalScenario,
+                    application.LoanPeriodYears))
                 .ToDictionary(offer => offer.BankName, StringComparer.Ordinal);
             var scenarioOffers = bankAdapters
                 .Select(adapter => adapter.GenerateOffer(
                     simulatedScenario,
-                    request.LoanPeriodYears))
+                    request.LoanPeriodYears ?? application.LoanPeriodYears))
                 .ToDictionary(offer => offer.BankName, StringComparer.Ordinal);
 
             var comparisons = originalOffers
@@ -104,7 +106,9 @@ public sealed class ScenarioSimulationService(
         return new MortgageApplication
         {
             Id = source.Id,
+            OwnerUserId = source.OwnerUserId,
             Status = source.Status,
+            LoanPeriodYears = source.LoanPeriodYears,
             PersonalInfo = new PersonalInfo
             {
                 FirstName = source.PersonalInfo.FirstName,

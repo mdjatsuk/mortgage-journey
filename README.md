@@ -261,6 +261,48 @@ The same owner check applies to updates, offers, recommendations, simulations, s
 
 JWT signature, issuer, audience, and expiration are validated server-side. The mock challenges are short-lived, single-use, held in server memory, and rate-limited. This prototype uses in-memory application storage and development identities; it is not a production identity or persistence solution.
 
+## Continue a guest scenario as an application
+
+The guest comparison flow remains available without signing in. A successful `POST /api/scenarios` response now includes a one-time `conversionToken`. The token is a random secret returned only in that creation response; the server stores its SHA-256 hash. It is not included by scenario GET/update responses or Copilot tools. Keep it private and do not put it in logs or share it.
+
+To continue the journey in Scalar:
+
+1. Create a guest scenario with `POST /api/scenarios`:
+
+   ```json
+   {
+     "propertyPrice": 250000,
+     "downPayment": 50000,
+     "loanPeriodYears": 25,
+     "monthlyNetIncome": 3500,
+     "existingLoanPayments": 200,
+     "otherMonthlyIncome": 0
+   }
+   ```
+
+   Save both `id` and `conversionToken` from the `201 Created` response. The token is the proof needed to transfer this particular guest scenario; the scenario ID alone is not sufficient.
+
+2. Complete simulated Smart-ID login using the `POST /api/auth/mock-smart-id/start` and `/confirm` requests above, then apply the returned bearer token in Scalar.
+
+3. Convert the scenario using authenticated `POST /api/applications/from-scenario`:
+
+   ```json
+   {
+     "scenarioId": "SCENARIO-UUID-FROM-CREATE",
+     "conversionToken": "CONVERSION-TOKEN-FROM-CREATE"
+   }
+   ```
+
+   The endpoint returns `201 Created` with the normal `ApplicationResponse`, including `loanPeriodYears`. The owner is taken only from the validated JWT subject; there is no owner ID in the request. A successful conversion consumes the token atomically, so repeating it (including with another user's token) returns `409 SCENARIO_ALREADY_CONVERTED`. Invalid tokens return `400`, and unknown scenarios return `404`.
+
+   The response uses the same shape as other application create/get responses: `id`, `currentStep`, `status`, `personalInfo`, `employmentInfo`, `financialInfo`, `propertyInfo`, `offers`, and `recommendation`, with the selected `loanPeriodYears` added at the root. In the initial response, missing personal fields and the incomplete application data are `null`, generated `offers` is empty, and no recommendation is present.
+
+The conversion copies only property price, down payment, selected loan period, net and other monthly income, and existing loan payments. Personal identity, employment type, and property location remain unset, so the application stays incomplete (`Draft`) until the user provides the missing information. Existing application validation and lifecycle rules continue to apply. Guest offers and recommendations are not copied, no offers are generated automatically, and conversion does not submit an application. Future edits to the guest scenario do not change the created application.
+
+Applications created from a scenario use that selected loan period when generating application offers and simulations. Applications without a selected term retain the existing bank-adapter default behavior.
+
+The scenario token and conversion state, like scenarios and applications, are held only in process memory. They are lost on restart and are not a substitute for durable storage, a production identity provider, or a production-grade transfer workflow. Authentication in this flow remains simulated and development-only.
+
 ## Build and test
 
 ```powershell

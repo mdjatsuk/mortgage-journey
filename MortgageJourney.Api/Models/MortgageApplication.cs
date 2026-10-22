@@ -8,6 +8,8 @@ public class MortgageApplication
 
     public ApplicationStatus Status { get; set; } = ApplicationStatus.Draft;
 
+    public int? LoanPeriodYears { get; set; }
+
     public PersonalInfo PersonalInfo { get; set; } = new();
 
     public EmploymentInfo EmploymentInfo { get; set; } = new();

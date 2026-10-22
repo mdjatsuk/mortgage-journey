@@ -3,6 +3,8 @@ using MortgageJourney.Api.Services;
 
 namespace MortgageJourney.Api.Dtos;
 
+using System.Text.Json.Serialization;
+
 public sealed record MortgageScenarioResponse(
     Guid Id,
     decimal? PropertyPrice,
@@ -14,6 +16,9 @@ public sealed record MortgageScenarioResponse(
     IReadOnlyList<MortgageScenarioOfferResponse> Offers,
     string? OfferDisclosure)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ConversionToken { get; init; }
+
     public const string IndicativeOfferDisclosure =
         "These are indicative simulations, not real bank offers or loan approvals.";
 

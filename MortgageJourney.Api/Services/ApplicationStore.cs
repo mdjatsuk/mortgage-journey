@@ -9,13 +9,20 @@ public class ApplicationStore
 
     public MortgageApplication Create(string ownerUserId)
     {
+        return Create(ownerUserId, _ => { });
+    }
+
+    public MortgageApplication Create(
+        string ownerUserId,
+        Action<MortgageApplication> initialize)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(ownerUserId);
+        ArgumentNullException.ThrowIfNull(initialize);
         lock (_syncRoot)
         {
             var application = new MortgageApplication { OwnerUserId = ownerUserId };
-
+            initialize(application);
             _applications[application.Id] = application;
-
             return Snapshot(application);
         }
     }
@@ -49,6 +56,7 @@ public class ApplicationStore
             Id = application.Id,
             OwnerUserId = application.OwnerUserId,
             Status = application.Status,
+            LoanPeriodYears = application.LoanPeriodYears,
             PersonalInfo = new PersonalInfo
             {
                 FirstName = application.PersonalInfo.FirstName,

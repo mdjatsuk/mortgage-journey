@@ -12,6 +12,22 @@ public sealed class ApplicationService(
         return store.Create(ownerUserId);
     }
 
+    public MortgageApplication CreateApplicationFromScenario(
+        string ownerUserId,
+        MortgageScenario scenario)
+    {
+        return store.Create(ownerUserId, application =>
+        {
+            application.PropertyInfo.PropertyPrice = scenario.PropertyPrice;
+            application.PropertyInfo.DownPayment = scenario.DownPayment;
+            application.EmploymentInfo.MonthlyNetIncome = scenario.MonthlyNetIncome;
+            application.EmploymentInfo.OtherMonthlyIncome = scenario.OtherMonthlyIncome;
+            application.FinancialInfo.ExistingLoanPayments = scenario.ExistingLoanPayments;
+            application.LoanPeriodYears = scenario.LoanPeriodYears;
+            UpdateStatus(application);
+        });
+    }
+
     public MortgageApplication? GetApplication(Guid id)
     {
         return store.Get(id);

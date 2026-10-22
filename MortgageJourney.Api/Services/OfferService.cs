@@ -37,7 +37,9 @@ public sealed class OfferService(
             }
 
             var offers = bankAdapters
-                .Select(adapter => ApplicationStore.Snapshot(adapter.GenerateOffer(application)))
+                .Select(adapter => ApplicationStore.Snapshot(adapter.GenerateOffer(
+                    application,
+                    application.LoanPeriodYears)))
                 .ToArray();
 
             application.Offers = offers.ToList();

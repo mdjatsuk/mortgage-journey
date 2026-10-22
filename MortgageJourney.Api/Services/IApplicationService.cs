@@ -7,6 +7,10 @@ public interface IApplicationService
 {
     MortgageApplication CreateApplication(string ownerUserId);
 
+    MortgageApplication CreateApplicationFromScenario(
+        string ownerUserId,
+        MortgageScenario scenario);
+
     MortgageApplication? GetApplication(Guid id);
 
     ApplicationUpdateResult? UpdatePersonalInfo(Guid id, PersonalInfoRequest request);

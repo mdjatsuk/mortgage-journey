@@ -14,13 +14,48 @@ public class ApplicationsController : ControllerBase
 {
     private readonly IApplicationToolService _applicationToolService;
     private readonly IApplicationProgressService _progressService;
+    private readonly IMortgageScenarioService _scenarioService;
 
     public ApplicationsController(
         IApplicationToolService applicationToolService,
-        IApplicationProgressService progressService)
+        IApplicationProgressService progressService,
+        IMortgageScenarioService scenarioService)
     {
         _applicationToolService = applicationToolService;
         _progressService = progressService;
+        _scenarioService = scenarioService;
+    }
+
+    /// <summary>Creates a personal application from an authorized guest scenario.</summary>
+    [HttpPost("from-scenario")]
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    public ActionResult<ApplicationResponse> CreateFromScenario(
+        ConvertMortgageScenarioRequest request)
+    {
+        var result = _scenarioService.ConvertToApplication(
+            request.ScenarioId,
+            request.ConversionToken,
+            CurrentUserId);
+
+        if (result.Application is null)
+        {
+            var error = Error(
+                result.ErrorCode ?? "SCENARIO_CONVERSION_FAILED",
+                result.ErrorMessage ?? "The scenario could not be converted.",
+                result.Issues);
+            return result.ErrorCode switch
+            {
+                "SCENARIO_NOT_FOUND" => NotFound(error),
+                "SCENARIO_ALREADY_CONVERTED" => Conflict(error),
+                _ => BadRequest(error)
+            };
+        }
+
+        var response = ToResponse(result.Application);
+        return CreatedAtAction(nameof(GetApplication), new { id = result.Application.Id }, response);
     }
 
     [HttpPost]
