@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using MortgageJourney.Api.Auth;
 using Microsoft.OpenApi.Models;
+using Microsoft.AspNetCore.Http.Features;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<Program>(optional: true);
@@ -37,6 +38,8 @@ builder.Services.AddControllers()
     })
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.Configure<FormOptions>(options =>
+    options.MultipartBodyLengthLimit = 6 * 1024 * 1024);
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi(options =>
@@ -181,6 +184,10 @@ builder.Services.AddSingleton<IScenarioSimulationService, ScenarioSimulationServ
 builder.Services.AddSingleton<IApplicationProgressService, ApplicationProgressService>();
 builder.Services.AddSingleton<IApplicationSubmissionService, ApplicationSubmissionService>();
 builder.Services.AddSingleton<IApplicationToolService, ApplicationToolService>();
+builder.Services.AddSingleton<ApplicationDocumentStore>();
+builder.Services.AddSingleton<DocumentTextExtractor>();
+builder.Services.AddSingleton<IDocumentIntelligenceModelClient, OpenAIDocumentIntelligenceModelClient>();
+builder.Services.AddSingleton<DocumentIntelligenceService>();
 builder.Services.AddSingleton<ICopilotService, PlaceholderCopilotService>();
 builder.Services.AddSingleton<IKnowledgeService, StaticKnowledgeService>();
 builder.Services.Configure<MortgageGuidanceOptions>(options =>

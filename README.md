@@ -303,6 +303,78 @@ Applications created from a scenario use that selected loan period when generati
 
 The scenario token and conversion state, like scenarios and applications, are held only in process memory. They are lost on restart and are not a substitute for durable storage, a production identity provider, or a production-grade transfer workflow. Authentication in this flow remains simulated and development-only.
 
+## Document intelligence (Step 9)
+
+Document endpoints require the application owner's bearer token. The MVP accepts text-based PDF (`application/pdf`) and UTF-8 TXT (`text/plain`) files in a multipart field named `file`, with a 5 MB file limit. PDF content must have a valid PDF signature and extractable text; scanned/image-only PDFs are rejected because OCR is not implemented. File extensions and client filenames are not used to decide document type or stored as metadata.
+
+Scalar endpoints:
+
+- `POST /api/applications/{applicationId}/documents` — upload and extract text, returning a server-generated `documentId` with `processingStatus: "pending_analysis"`.
+- `GET /api/applications/{applicationId}/documents` — list metadata.
+- `GET /api/applications/{applicationId}/documents/{documentId}` — get metadata and any completed analysis.
+- `POST /api/applications/{applicationId}/documents/{documentId}/analyze` — request structured AI extraction and deterministic comparison.
+
+For upload in Scalar, authorize with a simulated JWT, select `multipart/form-data`, and add a `file` part. Use only synthetic documents in development, for example:
+
+```text
+Payslip
+Employee: Jane Doe
+Employer: Example Research Ltd
+Period: May 2026
+Net income: 3500 EUR monthly
+```
+
+The analysis response has this shape (values/evidence depend on the synthetic document):
+
+```json
+{
+  "documentId": "00000000-0000-0000-0000-000000000000",
+  "documentType": "payslip",
+  "analysisStatus": "completed",
+  "extractedFields": {
+    "employeeName": {
+      "value": "Jane Doe",
+      "sourceEvidence": "Employee: Jane Doe",
+      "isReliable": true
+    },
+    "employerName": {
+      "value": "Example Research Ltd",
+      "sourceEvidence": "Employer: Example Research Ltd",
+      "isReliable": true
+    },
+    "documentPeriod": {
+      "value": "May 2026",
+      "sourceEvidence": "Period: May 2026",
+      "isReliable": true
+    },
+    "netIncome": {
+      "amount": 3500,
+      "currency": "EUR",
+      "period": "monthly",
+      "sourceEvidence": "Net income: 3500 EUR monthly",
+      "isReliable": true
+    }
+  },
+  "comparisonResults": [
+    {
+      "fieldPath": "employmentInfo.monthlyNetIncome",
+      "status": "match",
+      "applicationValue": "3500",
+      "documentValue": "3500",
+      "explanation": "Monthly EUR amounts match."
+    }
+  ],
+  "suggestedChanges": [],
+  "warnings": [
+    "AI-extracted information is not verified evidence and does not represent a bank decision."
+  ]
+}
+```
+
+The Document Intelligence Agent uses the existing `MortgageGuidance:ApiKey`/`OPENAI_API_KEY` and configurable `MORTGAGE_GUIDANCE_MODEL` settings. Provider response storage is disabled. The extracted document text is sent to the configured OpenAI provider for analysis; use synthetic documents only and do not upload real borrower documents or identity data. Analysis is structured and validated server-side; any evidence not found in the extracted text is removed and its field is marked unreliable. Income comparisons are made only for reliable monthly EUR values; weekly and annual amounts are never treated as monthly. Suggestions are informational only. No analysis automatically edits application state; users must review suggestions and use the existing validated application update endpoints themselves.
+
+Documents are tied to one application and all document routes perform server-side ownership checks; another user's document appears as `404 Not Found`. Original file bytes are processed in memory and discarded after text extraction. Extracted text is temporarily retained in memory for at most 15 minutes until analysis; it is cleared after analysis or failure. Only metadata and analysis results remain in the in-memory store. All document state is lost when the API process stops. This academic feature does not verify document authenticity, make lending decisions, use OCR, or provide durable/production document storage. Automated tests use a synthetic fake model client and never call OpenAI.
+
 ## Build and test
 
 ```powershell
