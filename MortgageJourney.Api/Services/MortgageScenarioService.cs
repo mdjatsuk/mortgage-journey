@@ -1,6 +1,9 @@
 using MortgageJourney.Api.BankAdapters;
 using MortgageJourney.Api.Dtos;
 using MortgageJourney.Api.Models;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace MortgageJourney.Api.Services;
 
@@ -8,7 +11,8 @@ public sealed class MortgageScenarioService(
     MortgageScenarioStore store,
     IScenarioValidationService validationService,
     IEnumerable<IBankAdapter> bankAdapters,
-    IMortgageAffordabilityService affordabilityService) : IMortgageScenarioService
+    IMortgageAffordabilityService affordabilityService,
+    IApplicationService? applicationService = null) : IMortgageScenarioService
 {
     public MortgageScenarioResult CreateScenario(MortgageScenarioRequest request)
     {
@@ -16,8 +20,63 @@ public sealed class MortgageScenarioService(
         if (!validation.IsValid)
             return InvalidScenario(validation);
 
-        var scenario = store.Create(ToScenario(request));
-        return new MortgageScenarioResult(scenario, validation);
+        var conversionToken = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var scenario = store.Create(
+            ToScenario(request),
+            HashConversionToken(conversionToken));
+        return new MortgageScenarioResult(
+            scenario,
+            validation,
+            ConversionToken: conversionToken);
+    }
+
+    public MortgageScenarioConversionResult ConvertToApplication(
+        Guid scenarioId,
+        string conversionToken,
+        string ownerUserId)
+    {
+        if (applicationService is null)
+            throw new InvalidOperationException(
+                "Application conversion requires the authenticated application service.");
+
+        if (string.IsNullOrWhiteSpace(ownerUserId))
+            throw new ArgumentException("An authenticated application owner is required.", nameof(ownerUserId));
+
+        var attempt = store.ExecuteConversion(
+            scenarioId,
+            HashConversionToken(conversionToken),
+            scenario =>
+            {
+                var validation = validationService.Validate(ToRequest(scenario));
+                if (!validation.IsValid)
+                {
+                    return new MortgageScenarioConversionResult(
+                        null,
+                        "SCENARIO_INVALID",
+                        "Scenario data failed validation.",
+                        validation.Issues);
+                }
+
+                var application = applicationService.CreateApplicationFromScenario(
+                    ownerUserId,
+                    scenario);
+                return new MortgageScenarioConversionResult(application, null, null, []);
+            },
+            result => result.Application is not null);
+
+        return attempt.State switch
+        {
+            ScenarioConversionState.NotFound => new(null, "SCENARIO_NOT_FOUND", "Scenario was not found."),
+            ScenarioConversionState.InvalidToken => new(
+                null,
+                "CONVERSION_TOKEN_INVALID",
+                "The conversion token is invalid."),
+            ScenarioConversionState.AlreadyConverted => new(
+                null,
+                "SCENARIO_ALREADY_CONVERTED",
+                "Scenario has already been converted."),
+            _ => attempt.Result!
+        };
     }
 
     public MortgageScenario? GetScenario(Guid scenarioId) =>
@@ -120,6 +179,9 @@ public sealed class MortgageScenarioService(
             ExistingLoanPayments = scenario.ExistingLoanPayments,
             OtherMonthlyIncome = scenario.OtherMonthlyIncome
         };
+
+    private static byte[] HashConversionToken(string? token) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes(token ?? string.Empty));
 
     private static MortgageOffer SnapshotOffer(MortgageOffer offer) =>
         new()

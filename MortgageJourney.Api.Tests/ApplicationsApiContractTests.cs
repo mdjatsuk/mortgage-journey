@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Xunit;
 
@@ -14,13 +13,14 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
     [Fact]
     public async Task CreateGetAndUpdate_UseStableApplicationResponse()
     {
-        using var client = factory.CreateClient();
+        using var client = await TestAuthentication.CreateClientAsUserAsync(factory, "test-user-a");
         using var create = await client.PostAsync("/api/applications", content: null);
 
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         Assert.NotNull(create.Headers.Location);
         using var created = await JsonDocument.ParseAsync(await create.Content.ReadAsStreamAsync());
         var id = created.RootElement.GetProperty("id").GetGuid();
+        Assert.False(created.RootElement.TryGetProperty("ownerUserId", out _));
         Assert.Equal("Draft", created.RootElement.GetProperty("status").GetString());
         Assert.Equal("personal-info", created.RootElement.GetProperty("currentStep").GetString());
 
@@ -43,7 +43,7 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
     [Fact]
     public async Task InvalidSectionRequest_ReturnsStructuredBusinessValidationError()
     {
-        using var client = factory.CreateClient();
+        using var client = await TestAuthentication.CreateClientAsUserAsync(factory, "test-user-a");
         var id = await CreateDraft(client);
 
         using var response = await client.PutAsJsonAsync(
@@ -70,7 +70,7 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
     [Fact]
     public async Task InvalidJsonBinding_UsesBadRequestEnvelope()
     {
-        using var client = factory.CreateClient();
+        using var client = await TestAuthentication.CreateClientAsUserAsync(factory, "test-user-a");
         using var response = await client.PutAsync(
             $"/api/applications/{Guid.NewGuid()}/personal-info",
             new StringContent("{\"birthDate\":\"not-a-date\"}", System.Text.Encoding.UTF8, "application/json"));
@@ -84,7 +84,7 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
     [Fact]
     public async Task EditingEarlierSectionInvalidatesOffersAndDerivesNextStepAgain()
     {
-        using var client = factory.CreateClient();
+        using var client = await TestAuthentication.CreateClientAsUserAsync(factory, "test-user-a");
         var id = await CreateCompleteApplication(client);
         using var generate = await client.PostAsync($"/api/applications/{id}/offers", content: null);
         Assert.Equal(HttpStatusCode.OK, generate.StatusCode);
@@ -115,7 +115,7 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
     [Fact]
     public async Task OfferGenerationRecommendationAndSimulation_FollowApplicationFlow()
     {
-        using var client = factory.CreateClient();
+        using var client = await TestAuthentication.CreateClientAsUserAsync(factory, "test-user-a");
         var draftId = await CreateDraft(client);
 
         using var incompleteOffers = await client.PostAsync(
@@ -153,7 +153,7 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
     [Fact]
     public async Task SubmissionIsTerminalButRecommendationAndScenarioRemainAvailable()
     {
-        using var client = factory.CreateClient();
+        using var client = await TestAuthentication.CreateClientAsUserAsync(factory, "test-user-a");
         var id = await CreateCompleteApplication(client);
         using var offers = await client.PostAsync($"/api/applications/{id}/offers", content: null);
         Assert.Equal(HttpStatusCode.OK, offers.StatusCode);
@@ -198,7 +198,9 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
     [Fact]
     public async Task DevelopmentOnlyEndpointsAndCorsAreEnvironmentScoped()
     {
-        using var developmentClient = factory.CreateClient();
+        using var developmentClient = await TestAuthentication.CreateClientAsUserAsync(
+            factory,
+            "test-user-a");
         using var sample = await developmentClient.PostAsync(
             "/api/dev/sample-application",
             content: null);
@@ -208,6 +210,15 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, openApi.StatusCode);
         var openApiJson = await openApi.Content.ReadAsStringAsync();
         Assert.Contains("/api/applications/{id}/submit", openApiJson);
+        Assert.Contains("\"Bearer\"", openApiJson);
+        using var openApiDocument = JsonDocument.Parse(openApiJson);
+        Assert.True(
+            openApiDocument.RootElement
+                .GetProperty("paths")
+                .GetProperty("/api/applications")
+                .GetProperty("post")
+                .GetProperty("security")
+                .GetArrayLength() > 0);
         using var scalar = await developmentClient.GetAsync("/scalar/v1");
         Assert.Equal(HttpStatusCode.OK, scalar.StatusCode);
 
@@ -222,8 +233,8 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
         using var corsResponse = await developmentClient.SendAsync(corsRequest);
         Assert.Equal("http://localhost:3000", corsResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
 
-        using var productionFactory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder => builder.UseEnvironment("Production"));
+        using var productionFactory = factory.WithWebHostBuilder(builder =>
+            builder.UseEnvironment("Production"));
         using var productionClient = productionFactory.CreateClient();
         using var productionSample = await productionClient.PostAsync(
             "/api/dev/sample-application",
@@ -294,10 +305,4 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
         using var response = await responseTask;
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
-}
-
-public sealed class DevelopmentApiFactory : WebApplicationFactory<Program>
-{
-    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
-        builder.UseEnvironment("Development");
 }

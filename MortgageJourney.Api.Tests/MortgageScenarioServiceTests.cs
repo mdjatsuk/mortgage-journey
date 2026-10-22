@@ -12,7 +12,7 @@ public sealed class MortgageScenarioServiceTests
     public void CreateScenario_StoresAndRetrievesAnIndependentScenario()
     {
         var (service, scenarioStore, applicationStore, _) = CreateService();
-        var application = applicationStore.Create();
+        var application = applicationStore.Create("test-user");
 
         var created = service.CreateScenario(ValidRequest());
 

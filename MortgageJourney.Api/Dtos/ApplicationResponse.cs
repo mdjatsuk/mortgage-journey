@@ -42,7 +42,12 @@ public sealed record ApplicationResponse(
             application.Offers.Select(MortgageOfferResponse.From).ToArray(),
             application.Recommendation is null
                 ? null
-                : MortgageRecommendationResponse.From(application.Recommendation));
+                : MortgageRecommendationResponse.From(application.Recommendation))
+        {
+            LoanPeriodYears = application.LoanPeriodYears
+        };
+
+    public int? LoanPeriodYears { get; init; }
 }
 
 /// <summary>Personal information returned as part of an application response.</summary>

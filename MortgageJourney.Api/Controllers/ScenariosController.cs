@@ -26,7 +26,10 @@ public sealed class ScenariosController(IMortgageScenarioService scenarioService
                 result.Validation.Issues));
         }
 
-        var response = MortgageScenarioResponse.From(result.Scenario);
+        var response = MortgageScenarioResponse.From(result.Scenario) with
+        {
+            ConversionToken = result.ConversionToken
+        };
         return CreatedAtAction(
             nameof(GetScenario),
             new { id = result.Scenario.Id },

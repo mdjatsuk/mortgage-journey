@@ -7,14 +7,22 @@ public class ApplicationStore
     private readonly Dictionary<Guid, MortgageApplication> _applications = new();
     private readonly object _syncRoot = new();
 
-    public MortgageApplication Create()
+    public MortgageApplication Create(string ownerUserId)
     {
+        return Create(ownerUserId, _ => { });
+    }
+
+    public MortgageApplication Create(
+        string ownerUserId,
+        Action<MortgageApplication> initialize)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerUserId);
+        ArgumentNullException.ThrowIfNull(initialize);
         lock (_syncRoot)
         {
-            var application = new MortgageApplication();
-
+            var application = new MortgageApplication { OwnerUserId = ownerUserId };
+            initialize(application);
             _applications[application.Id] = application;
-
             return Snapshot(application);
         }
     }
@@ -46,7 +54,9 @@ public class ApplicationStore
         return new MortgageApplication
         {
             Id = application.Id,
+            OwnerUserId = application.OwnerUserId,
             Status = application.Status,
+            LoanPeriodYears = application.LoanPeriodYears,
             PersonalInfo = new PersonalInfo
             {
                 FirstName = application.PersonalInfo.FirstName,

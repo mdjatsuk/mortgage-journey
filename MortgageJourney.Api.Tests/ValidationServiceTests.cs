@@ -59,7 +59,7 @@ public sealed class ValidationServiceTests
     {
         var store = new ApplicationStore();
         var service = new ApplicationService(store, _service);
-        var application = service.CreateApplication();
+        var application = service.CreateApplication("test-user");
         var validRequest = new PersonalInfoRequest
         {
             FirstName = "Taylor",

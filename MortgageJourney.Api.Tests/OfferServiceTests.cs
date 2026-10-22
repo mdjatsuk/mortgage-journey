@@ -44,7 +44,7 @@ public sealed class OfferServiceTests
     public void GenerateOffers_IncompleteApplicationReturnsValidationAndDoesNotChangeStatus()
     {
         var store = new ApplicationStore();
-        var application = store.Create();
+        var application = store.Create("test-user");
         var service = new OfferService(
             store,
             new ValidationService(),
@@ -146,7 +146,7 @@ public sealed class OfferServiceTests
         decimal propertyPrice = 250000m,
         decimal downPayment = 40000m)
     {
-        var application = store.Create();
+        var application = store.Create("test-user");
         store.Execute(application.Id, stored =>
         {
             stored.PersonalInfo.FirstName = "Alex";

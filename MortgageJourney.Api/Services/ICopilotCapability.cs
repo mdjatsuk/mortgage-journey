@@ -15,6 +15,7 @@ public interface ICopilotCapability
 
 public sealed record CopilotCapabilityContext(
     CopilotAudience Audience,
+    string? UserId,
     Guid? ApplicationId,
     Guid? ScenarioId);
 

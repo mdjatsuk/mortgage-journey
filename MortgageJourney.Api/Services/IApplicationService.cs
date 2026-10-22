@@ -5,7 +5,11 @@ namespace MortgageJourney.Api.Services;
 
 public interface IApplicationService
 {
-    MortgageApplication CreateApplication();
+    MortgageApplication CreateApplication(string ownerUserId);
+
+    MortgageApplication CreateApplicationFromScenario(
+        string ownerUserId,
+        MortgageScenario scenario);
 
     MortgageApplication? GetApplication(Guid id);
 

@@ -7,6 +7,11 @@ public interface IMortgageScenarioService
 {
     MortgageScenarioResult CreateScenario(MortgageScenarioRequest request);
 
+    MortgageScenarioConversionResult ConvertToApplication(
+        Guid scenarioId,
+        string conversionToken,
+        string ownerUserId);
+
     MortgageScenario? GetScenario(Guid scenarioId);
 
     MortgageScenarioDetails? GetScenarioDetails(Guid scenarioId);

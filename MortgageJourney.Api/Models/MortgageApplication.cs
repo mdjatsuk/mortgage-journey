@@ -4,7 +4,11 @@ public class MortgageApplication
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    public string OwnerUserId { get; set; } = string.Empty;
+
     public ApplicationStatus Status { get; set; } = ApplicationStatus.Draft;
+
+    public int? LoanPeriodYears { get; set; }
 
     public PersonalInfo PersonalInfo { get; set; } = new();
 

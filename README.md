@@ -178,7 +178,7 @@ An update after submission returns `409 Conflict` with code `INVALID_SUBMISSION_
 
 ## Mortgage Copilot and guidance
 
-`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and an optional scenario ID. The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and is restricted to an authenticated application context. The endpoint derives caller context from the server principal, not request fields. This prototype does not yet configure authentication, so authenticated application interactions remain unavailable.
+`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and an optional scenario ID. The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and requires an authenticated, server-verified application context. Step 7 establishes authenticated general guidance, but application selection is not implemented, so `application.progress` remains unavailable through the public endpoint. Caller context comes from the validated server principal, never request fields.
 
 The Guidance Agent can call only these server-executed, read-only tools:
 
@@ -219,6 +219,89 @@ Start the API in Development and open <http://localhost:5044/scalar/v1>. First c
 ```
 
 To ask a general mortgage question without scenario data, omit `scenarioId`; only the mortgage knowledge lookup tool will be available. A valid API key and model access are needed for live guidance responses. Offers and affordability results are indicative simulations, not loan approvals.
+
+## Simulated Smart-ID authentication and application ownership
+
+The application API requires a valid JWT bearer token. The guest mortgage comparison endpoints under `/api/scenarios` and guest `knowledge.lookup` / `mortgage.guidance` interactions remain anonymous. This development mock is **simulated authentication only**: it does not contact Smart-ID or verify a real identity. Mock login endpoints return 404 outside Development and Test environments. Do not use this flow or its signing key for real users or production.
+
+Configure local JWT settings with .NET User Secrets from the repository root. Use a private random signing secret of at least 32 bytes; do not commit it:
+
+```powershell
+dotnet user-secrets set "Authentication:Jwt:Issuer" "mortgage-journey-local" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
+dotnet user-secrets set "Authentication:Jwt:Audience" "mortgage-journey-api" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
+dotnet user-secrets set "Authentication:Jwt:SigningKey" "<private-random-secret-at-least-32-bytes>" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
+```
+
+Access tokens expire after 15 minutes by default. The mock provides two fictional development users: `test-user-a` and `test-user-b`. In Scalar at <http://localhost:5044/scalar/v1>, use this body for `POST /api/auth/mock-smart-id/start`:
+
+```json
+{
+  "userId": "test-user-a"
+}
+```
+
+Copy `challengeId` from the response, then use it in `POST /api/auth/mock-smart-id/confirm`:
+
+```json
+{
+  "challengeId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+The returned token response explicitly labels the login as simulated. In Scalar, open the Bearer authorization prompt, paste the `accessToken` returned from confirm, and apply it; Scalar sends `Authorization: Bearer {accessToken}` on protected operations. `GET /api/auth/me` returns the authenticated mock user.
+
+To verify ownership isolation in Scalar:
+
+1. Start and confirm a login for `test-user-a`, then apply User A's bearer token.
+2. Call `POST /api/applications` and copy the returned application ID.
+3. Start and confirm a separate login for `test-user-b`, apply User B's token, and call `GET /api/applications/{id}` with User A's ID. It returns `404 Not Found`, the same as an unknown application.
+4. Apply User A's token again and repeat the GET; it returns `200 OK`.
+
+The same owner check applies to updates, offers, recommendations, simulations, summaries, validation, progress, and submission. The development sample-application endpoint is also authenticated and assigns the sample to the current token subject.
+
+JWT signature, issuer, audience, and expiration are validated server-side. The mock challenges are short-lived, single-use, held in server memory, and rate-limited. This prototype uses in-memory application storage and development identities; it is not a production identity or persistence solution.
+
+## Continue a guest scenario as an application
+
+The guest comparison flow remains available without signing in. A successful `POST /api/scenarios` response now includes a one-time `conversionToken`. The token is a random secret returned only in that creation response; the server stores its SHA-256 hash. It is not included by scenario GET/update responses or Copilot tools. Keep it private and do not put it in logs or share it.
+
+To continue the journey in Scalar:
+
+1. Create a guest scenario with `POST /api/scenarios`:
+
+   ```json
+   {
+     "propertyPrice": 250000,
+     "downPayment": 50000,
+     "loanPeriodYears": 25,
+     "monthlyNetIncome": 3500,
+     "existingLoanPayments": 200,
+     "otherMonthlyIncome": 0
+   }
+   ```
+
+   Save both `id` and `conversionToken` from the `201 Created` response. The token is the proof needed to transfer this particular guest scenario; the scenario ID alone is not sufficient.
+
+2. Complete simulated Smart-ID login using the `POST /api/auth/mock-smart-id/start` and `/confirm` requests above, then apply the returned bearer token in Scalar.
+
+3. Convert the scenario using authenticated `POST /api/applications/from-scenario`:
+
+   ```json
+   {
+     "scenarioId": "SCENARIO-UUID-FROM-CREATE",
+     "conversionToken": "CONVERSION-TOKEN-FROM-CREATE"
+   }
+   ```
+
+   The endpoint returns `201 Created` with the normal `ApplicationResponse`, including `loanPeriodYears`. The owner is taken only from the validated JWT subject; there is no owner ID in the request. A successful conversion consumes the token atomically, so repeating it (including with another user's token) returns `409 SCENARIO_ALREADY_CONVERTED`. Invalid tokens return `400`, and unknown scenarios return `404`.
+
+   The response uses the same shape as other application create/get responses: `id`, `currentStep`, `status`, `personalInfo`, `employmentInfo`, `financialInfo`, `propertyInfo`, `offers`, and `recommendation`, with the selected `loanPeriodYears` added at the root. In the initial response, missing personal fields and the incomplete application data are `null`, generated `offers` is empty, and no recommendation is present.
+
+The conversion copies only property price, down payment, selected loan period, net and other monthly income, and existing loan payments. Personal identity, employment type, and property location remain unset, so the application stays incomplete (`Draft`) until the user provides the missing information. Existing application validation and lifecycle rules continue to apply. Guest offers and recommendations are not copied, no offers are generated automatically, and conversion does not submit an application. Future edits to the guest scenario do not change the created application.
+
+Applications created from a scenario use that selected loan period when generating application offers and simulations. Applications without a selected term retain the existing bank-adapter default behavior.
+
+The scenario token and conversion state, like scenarios and applications, are held only in process memory. They are lost on restart and are not a substitute for durable storage, a production identity provider, or a production-grade transfer workflow. Authentication in this flow remains simulated and development-only.
 
 ## Build and test
 

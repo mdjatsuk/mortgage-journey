@@ -9,33 +9,48 @@ namespace MortgageJourney.Api.Services;
 /// </summary>
 public interface IApplicationToolService
 {
-    MortgageApplication CreateApplication();
+    MortgageApplication CreateApplication(string ownerUserId);
 
-    MortgageApplication? GetApplicationState(Guid applicationId);
+    MortgageApplication? GetApplicationState(Guid applicationId, string ownerUserId);
 
-    ApplicationUpdateResult? UpdatePersonalInfo(Guid applicationId, PersonalInfoRequest request);
+    ApplicationUpdateResult? UpdatePersonalInfo(
+        Guid applicationId,
+        string ownerUserId,
+        PersonalInfoRequest request);
 
-    ApplicationUpdateResult? UpdateEmployment(Guid applicationId, EmploymentInfoRequest request);
+    ApplicationUpdateResult? UpdateEmployment(
+        Guid applicationId,
+        string ownerUserId,
+        EmploymentInfoRequest request);
 
-    ApplicationUpdateResult? UpdateFinancialInfo(Guid applicationId, FinancialInfoRequest request);
+    ApplicationUpdateResult? UpdateFinancialInfo(
+        Guid applicationId,
+        string ownerUserId,
+        FinancialInfoRequest request);
 
-    ApplicationUpdateResult? UpdateProperty(Guid applicationId, PropertyInfoRequest request);
+    ApplicationUpdateResult? UpdateProperty(
+        Guid applicationId,
+        string ownerUserId,
+        PropertyInfoRequest request);
 
-    ValidationResult? ValidateApplication(Guid applicationId);
+    ValidationResult? ValidateApplication(Guid applicationId, string ownerUserId);
 
-    IReadOnlyList<string>? GetMissingFields(Guid applicationId);
+    IReadOnlyList<string>? GetMissingFields(Guid applicationId, string ownerUserId);
 
-    OfferGenerationResult? GenerateOffers(Guid applicationId);
+    OfferGenerationResult? GenerateOffers(Guid applicationId, string ownerUserId);
 
-    IReadOnlyList<MortgageOffer>? GetOffers(Guid applicationId);
+    IReadOnlyList<MortgageOffer>? GetOffers(Guid applicationId, string ownerUserId);
 
-    RecommendationResult? GetRecommendation(Guid applicationId);
+    RecommendationResult? GetRecommendation(Guid applicationId, string ownerUserId);
 
     ScenarioSimulationResult? SimulateScenario(
         Guid applicationId,
+        string ownerUserId,
         ScenarioSimulationRequest request);
 
-    ApplicationSummaryResponse? GetSummary(Guid applicationId);
+    ApplicationSummaryResponse? GetSummary(Guid applicationId, string ownerUserId);
 
-    SubmissionResult? SubmitApplication(Guid applicationId);
+    SubmissionResult? SubmitApplication(Guid applicationId, string ownerUserId);
+
+    bool IsOwnedBy(Guid applicationId, string ownerUserId);
 }

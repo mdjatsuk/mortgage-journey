@@ -16,5 +16,9 @@ public sealed class MortgageScenario
 
     public decimal? OtherMonthlyIncome { get; set; }
 
+    public byte[] ConversionTokenHash { get; set; } = [];
+
+    public bool IsConverted { get; set; }
+
     public List<MortgageOffer> Offers { get; set; } = [];
 }

@@ -4,5 +4,5 @@ namespace MortgageJourney.Api.Services;
 
 public interface ISampleApplicationService
 {
-    MortgageApplication CreateSampleApplication();
+    MortgageApplication CreateSampleApplication(string ownerUserId);
 }

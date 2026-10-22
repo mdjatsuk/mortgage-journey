@@ -30,10 +30,11 @@ public sealed class ApplicationToolServiceTests
             new ApplicationSummaryService(store, new ApplicationProgressService(validationService)),
             new ApplicationSubmissionService(store, validationService));
 
-        var application = tools.CreateApplication();
-        Assert.NotNull(tools.GetApplicationState(application.Id));
+        const string ownerUserId = "unit-test-user";
+        var application = tools.CreateApplication(ownerUserId);
+        Assert.NotNull(tools.GetApplicationState(application.Id, ownerUserId));
 
-        Assert.NotNull(tools.UpdatePersonalInfo(application.Id, new PersonalInfoRequest
+        Assert.NotNull(tools.UpdatePersonalInfo(application.Id, ownerUserId, new PersonalInfoRequest
         {
             FirstName = "Alex",
             LastName = "Morgan",
@@ -43,18 +44,18 @@ public sealed class ApplicationToolServiceTests
             MaritalStatus = "single",
             Dependants = 0
         }));
-        Assert.NotNull(tools.UpdateEmployment(application.Id, new EmploymentInfoRequest
+        Assert.NotNull(tools.UpdateEmployment(application.Id, ownerUserId, new EmploymentInfoRequest
         {
             EmploymentType = "Employed",
             MonthlyNetIncome = 2500m,
             OtherMonthlyIncome = 0m
         })?.Application);
-        Assert.NotNull(tools.UpdateFinancialInfo(application.Id, new FinancialInfoRequest
+        Assert.NotNull(tools.UpdateFinancialInfo(application.Id, ownerUserId, new FinancialInfoRequest
         {
             ExistingLoanPayments = 0m,
             CreditCardLimits = 0m
         })?.Application);
-        Assert.NotNull(tools.UpdateProperty(application.Id, new PropertyInfoRequest
+        Assert.NotNull(tools.UpdateProperty(application.Id, ownerUserId, new PropertyInfoRequest
         {
             PropertyType = "Apartment",
             Location = "Tallinn",
@@ -62,18 +63,21 @@ public sealed class ApplicationToolServiceTests
             DownPayment = 30000m
         })?.Application);
 
-        Assert.True(tools.ValidateApplication(application.Id)!.IsValid);
-        Assert.Empty(tools.GetMissingFields(application.Id)!);
-        var completedApplication = tools.GetApplicationState(application.Id)!;
+        Assert.True(tools.ValidateApplication(application.Id, ownerUserId)!.IsValid);
+        Assert.Empty(tools.GetMissingFields(application.Id, ownerUserId)!);
+        var completedApplication = tools.GetApplicationState(application.Id, ownerUserId)!;
         Assert.Equal(100, progressService.GetProgress(completedApplication).CompletionPercentage);
         Assert.Equal(UiAction.ShowOffers, progressService.GetNextUiAction(completedApplication));
 
-        Assert.Equal(3, tools.GenerateOffers(application.Id)!.Offers.Count);
-        Assert.Equal(3, tools.GetOffers(application.Id)!.Count);
-        Assert.NotNull(tools.GetRecommendation(application.Id)!.Recommendation);
+        Assert.Equal(3, tools.GenerateOffers(application.Id, ownerUserId)!.Offers.Count);
+        Assert.Equal(3, tools.GetOffers(application.Id, ownerUserId)!.Count);
+        Assert.NotNull(tools.GetRecommendation(application.Id, ownerUserId)!.Recommendation);
         Assert.NotNull(tools.SimulateScenario(
             application.Id,
+            ownerUserId,
             new ScenarioSimulationRequest { DownPayment = 40000m })!.Simulation);
-        Assert.NotNull(tools.GetSummary(application.Id));
+        Assert.NotNull(tools.GetSummary(application.Id, ownerUserId));
+        Assert.False(tools.IsOwnedBy(application.Id, "another-user"));
+        Assert.Null(tools.GetApplicationState(application.Id, "another-user"));
     }
 }

@@ -10,7 +10,7 @@ public sealed class ApplicationStoreSnapshotTests
     public void CreateAndGet_ReturnDetachedApplicationValues()
     {
         var store = new ApplicationStore();
-        var created = store.Create();
+        var created = store.Create("test-user");
         created.PersonalInfo.FirstName = "Outside";
 
         var fetched = Assert.IsType<Models.MortgageApplication>(store.Get(created.Id));
@@ -27,7 +27,7 @@ public sealed class ApplicationStoreSnapshotTests
         var store = new ApplicationStore();
         var validation = new ValidationService();
         var service = new ApplicationService(store, validation);
-        var application = service.CreateApplication();
+        var application = service.CreateApplication("test-user");
         var result = service.UpdatePersonalInfo(application.Id, new PersonalInfoRequest
         {
             FirstName = "Taylor",

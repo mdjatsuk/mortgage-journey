@@ -13,9 +13,10 @@ public sealed class SampleApplicationServiceTests
         var applicationService = new ApplicationService(store, new ValidationService());
         var sampleApplicationService = new SampleApplicationService(applicationService);
 
-        var created = sampleApplicationService.CreateSampleApplication();
+        var created = sampleApplicationService.CreateSampleApplication("test-user");
 
         Assert.NotEqual(Guid.Empty, created.Id);
+        Assert.Equal("test-user", created.OwnerUserId);
         var stored = Assert.IsType<MortgageApplication>(store.Get(created.Id));
         Assert.NotSame(created, stored);
         Assert.Equal("Mark", created.PersonalInfo.FirstName);

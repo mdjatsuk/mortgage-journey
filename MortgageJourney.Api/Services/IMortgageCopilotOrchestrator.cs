@@ -12,6 +12,7 @@ public interface IMortgageCopilotOrchestrator
 
 public sealed record CopilotCallerContext(
     CopilotAudience Audience,
+    string? UserId = null,
     Guid? ApplicationId = null);
 
 public enum CopilotAudience

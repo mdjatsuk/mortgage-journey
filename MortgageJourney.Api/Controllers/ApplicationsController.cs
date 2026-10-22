@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using MortgageJourney.Api.Models;
 using MortgageJourney.Api.Services;
 using MortgageJourney.Api.Dtos;
@@ -6,25 +8,61 @@ using MortgageJourney.Api.Dtos;
 namespace MortgageJourney.Api.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/applications")]
 public class ApplicationsController : ControllerBase
 {
     private readonly IApplicationToolService _applicationToolService;
     private readonly IApplicationProgressService _progressService;
+    private readonly IMortgageScenarioService _scenarioService;
 
     public ApplicationsController(
         IApplicationToolService applicationToolService,
-        IApplicationProgressService progressService)
+        IApplicationProgressService progressService,
+        IMortgageScenarioService scenarioService)
     {
         _applicationToolService = applicationToolService;
         _progressService = progressService;
+        _scenarioService = scenarioService;
+    }
+
+    /// <summary>Creates a personal application from an authorized guest scenario.</summary>
+    [HttpPost("from-scenario")]
+    [ProducesResponseType<ApplicationResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    public ActionResult<ApplicationResponse> CreateFromScenario(
+        ConvertMortgageScenarioRequest request)
+    {
+        var result = _scenarioService.ConvertToApplication(
+            request.ScenarioId,
+            request.ConversionToken,
+            CurrentUserId);
+
+        if (result.Application is null)
+        {
+            var error = Error(
+                result.ErrorCode ?? "SCENARIO_CONVERSION_FAILED",
+                result.ErrorMessage ?? "The scenario could not be converted.",
+                result.Issues);
+            return result.ErrorCode switch
+            {
+                "SCENARIO_NOT_FOUND" => NotFound(error),
+                "SCENARIO_ALREADY_CONVERTED" => Conflict(error),
+                _ => BadRequest(error)
+            };
+        }
+
+        var response = ToResponse(result.Application);
+        return CreatedAtAction(nameof(GetApplication), new { id = result.Application.Id }, response);
     }
 
     [HttpPost]
     [ProducesResponseType<ApplicationResponse>(StatusCodes.Status201Created)]
     public ActionResult<ApplicationResponse> CreateApplication()
     {
-        var application = _applicationToolService.CreateApplication();
+        var application = _applicationToolService.CreateApplication(CurrentUserId);
         var response = ToResponse(application);
         return CreatedAtAction(nameof(GetApplication), new { id = application.Id }, response);
     }
@@ -34,7 +72,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public ActionResult<ApplicationResponse> GetApplication(Guid id)
     {
-        var application = _applicationToolService.GetApplicationState(id);
+        var application = _applicationToolService.GetApplicationState(id, CurrentUserId);
         if (application == null) return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         return Ok(ToResponse(application));
     }
@@ -44,7 +82,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public ActionResult<MissingFieldsResponse> GetMissingFields(Guid id)
     {
-        var validation = _applicationToolService.ValidateApplication(id);
+        var validation = _applicationToolService.ValidateApplication(id, CurrentUserId);
         if (validation is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
 
@@ -60,7 +98,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public ActionResult<ValidationResult> ValidateApplication(Guid id)
     {
-        var validation = _applicationToolService.ValidateApplication(id);
+        var validation = _applicationToolService.ValidateApplication(id, CurrentUserId);
         if (validation is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
 
@@ -74,7 +112,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public ActionResult<IReadOnlyList<MortgageOfferResponse>> GenerateOffers(Guid id)
     {
-        var result = _applicationToolService.GenerateOffers(id);
+        var result = _applicationToolService.GenerateOffers(id, CurrentUserId);
         if (result is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         if (result.ErrorCode is not null)
@@ -104,7 +142,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     public ActionResult<IReadOnlyList<MortgageOfferResponse>> GetOffers(Guid id)
     {
-        var offers = _applicationToolService.GetOffers(id);
+        var offers = _applicationToolService.GetOffers(id, CurrentUserId);
         if (offers is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         if (offers.Count == 0)
@@ -120,7 +158,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public ActionResult<MortgageRecommendationResponse> GetRecommendation(Guid id)
     {
-        var result = _applicationToolService.GetRecommendation(id);
+        var result = _applicationToolService.GetRecommendation(id, CurrentUserId);
         if (result is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         if (result.Recommendation is not null)
@@ -138,7 +176,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public ActionResult<ApplicationSummaryResponse> GetSummary(Guid id)
     {
-        var summary = _applicationToolService.GetSummary(id);
+        var summary = _applicationToolService.GetSummary(id, CurrentUserId);
         if (summary is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
 
@@ -153,7 +191,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         ScenarioSimulationRequest request)
     {
-        var result = _applicationToolService.SimulateScenario(id, request);
+        var result = _applicationToolService.SimulateScenario(id, CurrentUserId, request);
         if (result is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         if (result.Simulation is null)
@@ -175,7 +213,7 @@ public class ApplicationsController : ControllerBase
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
     public ActionResult<ApplicationSubmissionConfirmation> SubmitApplication(Guid id)
     {
-        var result = _applicationToolService.SubmitApplication(id);
+        var result = _applicationToolService.SubmitApplication(id, CurrentUserId);
         if (result is null)
             return NotFound(Error("APPLICATION_NOT_FOUND", "Application was not found."));
         if (result.Confirmation is not null)
@@ -203,7 +241,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         PersonalInfoRequest request)
     {
-        var result = _applicationToolService.UpdatePersonalInfo(id, request);
+        var result = _applicationToolService.UpdatePersonalInfo(id, CurrentUserId, request);
         return GetUpdateActionResult(result);
     }
 
@@ -216,7 +254,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         EmploymentInfoRequest request)
     {
-        var result = _applicationToolService.UpdateEmployment(id, request);
+        var result = _applicationToolService.UpdateEmployment(id, CurrentUserId, request);
         return GetUpdateActionResult(result);
     }
 
@@ -229,7 +267,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         FinancialInfoRequest request)
     {
-        var result = _applicationToolService.UpdateFinancialInfo(id, request);
+        var result = _applicationToolService.UpdateFinancialInfo(id, CurrentUserId, request);
         return GetUpdateActionResult(result);
     }
 
@@ -242,7 +280,7 @@ public class ApplicationsController : ControllerBase
         Guid id,
         PropertyInfoRequest request)
     {
-        var result = _applicationToolService.UpdateProperty(id, request);
+        var result = _applicationToolService.UpdateProperty(id, CurrentUserId, request);
         return GetUpdateActionResult(result);
     }
 
@@ -263,6 +301,10 @@ public class ApplicationsController : ControllerBase
 
     private ApplicationResponse ToResponse(MortgageApplication application) =>
         ApplicationResponse.From(application, _progressService.GetCurrentStep(application));
+
+    private string CurrentUserId =>
+        User.FindFirstValue("sub")
+        ?? throw new InvalidOperationException("The authenticated subject claim is missing.");
 
     private static ApiErrorResponse Error(
         string code,

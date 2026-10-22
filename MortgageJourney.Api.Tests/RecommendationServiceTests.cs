@@ -59,7 +59,7 @@ public sealed class RecommendationServiceTests
     public void GetRecommendation_ReportsWhenNoOffersHaveBeenGenerated()
     {
         var store = new ApplicationStore();
-        var application = store.Create();
+        var application = store.Create("test-user");
         var service = new RecommendationService(store);
 
         var result = service.GetRecommendation(application.Id);
@@ -92,7 +92,7 @@ public sealed class RecommendationServiceTests
         ApplicationStore Store) CreateService()
     {
         var store = new ApplicationStore();
-        var application = store.Create();
+        var application = store.Create("test-user");
         store.Execute(application.Id, stored =>
         {
             stored.Offers =
