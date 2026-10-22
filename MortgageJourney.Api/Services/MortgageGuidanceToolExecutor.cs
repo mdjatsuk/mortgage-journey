@@ -1,12 +1,16 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MortgageJourney.Api.Dtos;
+using MortgageJourney.Api.Models;
 
 namespace MortgageJourney.Api.Services;
 
 public sealed class MortgageGuidanceToolExecutor(
     IMortgageScenarioService scenarioService,
-    IKnowledgeService knowledgeService) : IMortgageGuidanceToolExecutor
+    IKnowledgeService knowledgeService,
+    IApplicationToolService? applicationTools = null,
+    IApplicationReviewService? reviewService = null,
+    ApplicationDocumentStore? documentStore = null) : IMortgageGuidanceToolExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -17,6 +21,8 @@ public sealed class MortgageGuidanceToolExecutor(
         string toolName,
         string arguments,
         Guid? scenarioId,
+        Guid? applicationId,
+        string? userId,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -29,6 +35,13 @@ public sealed class MortgageGuidanceToolExecutor(
             "get_scenario_offers" => GetOffers(root, scenarioId),
             "get_affordability_assessments" => GetAssessments(root, scenarioId),
             "search_mortgage_knowledge" => SearchKnowledge(root),
+            "get_application_overview" => GetApplicationOverview(root, applicationId, userId),
+            "get_application_offers" => GetApplicationOffers(root, applicationId, userId),
+            "get_application_review" => GetApplicationReview(root, applicationId, userId),
+            "get_application_document_analyses" => GetApplicationDocumentAnalyses(
+                root,
+                applicationId,
+                userId),
             _ => throw new InvalidMortgageGuidanceToolCallException()
         };
 
@@ -85,11 +98,179 @@ public sealed class MortgageGuidanceToolExecutor(
         {
             throw new InvalidMortgageGuidanceToolCallException();
         }
-
         return knowledgeService.GetTopic(query.GetString()!) is { } article
             ? article
             : new { error = "No matching knowledge article was found." };
     }
+
+    private object GetApplicationOverview(
+        JsonElement arguments,
+        Guid? applicationId,
+        string? userId)
+    {
+        EnsureNoProperties(arguments);
+        var application = GetApplication(applicationId, userId);
+        var property = application.PropertyInfo;
+        var selectedOffer = application.Offers.SingleOrDefault(offer =>
+            offer.Id == application.SelectedOfferId);
+        return new
+        {
+            application.Id,
+            application.Status,
+            application.LoanPeriodYears,
+            monthlyNetIncome = application.EmploymentInfo.MonthlyNetIncome,
+            otherMonthlyIncome = application.EmploymentInfo.OtherMonthlyIncome,
+            existingLoanPayments = application.FinancialInfo.ExistingLoanPayments,
+            property = new
+            {
+                property.PropertyType,
+                property.Location,
+                property.PropertyPrice,
+                property.DownPayment,
+                loanAmount = property.PropertyPrice is not null && property.DownPayment is not null
+                    ? property.PropertyPrice - property.DownPayment
+                    : null
+            },
+            selectedOffer = selectedOffer is null
+                ? null
+                : new
+                {
+                    selectedOffer.Id,
+                    selectedOffer.BankName,
+                    selectedOffer.TotalInterestRate,
+                    selectedOffer.MonthlyPayment
+                },
+            recommendation = application.Recommendation is null
+                ? null
+                : new
+                {
+                    application.Recommendation.OfferId,
+                    application.Recommendation.BankName,
+                    application.Recommendation.Score,
+                    application.Recommendation.ReasonCodes
+                }
+        };
+    }
+
+    private object GetApplicationOffers(
+        JsonElement arguments,
+        Guid? applicationId,
+        string? userId)
+    {
+        EnsureNoProperties(arguments);
+        var application = GetApplication(applicationId, userId);
+        return new
+        {
+            application.SelectedOfferId,
+            recommendedOfferId = application.Recommendation?.OfferId,
+            offers = application.Offers.Select(offer => new
+            {
+                offer.Id,
+                offer.BankName,
+                offer.IsEligible,
+                offer.LoanAmount,
+                offer.TotalInterestRate,
+                offer.MonthlyPayment,
+                offer.TotalRepayment,
+                offer.TotalInterestCost,
+                offer.LoanPeriodYears,
+                isSelected = offer.Id == application.SelectedOfferId,
+                isRecommended = offer.Id == application.Recommendation?.OfferId,
+                offer.Conditions
+            }).ToArray()
+        };
+    }
+
+    private object GetApplicationReview(
+        JsonElement arguments,
+        Guid? applicationId,
+        string? userId)
+    {
+        EnsureNoProperties(arguments);
+        var id = RequireApplicationContext(applicationId, userId);
+        var review = reviewService?.GetReview(id, userId!)
+            ?? throw new MortgageGuidanceApplicationNotFoundException();
+        return new
+        {
+            review.Status,
+            review.CanSubmit,
+            review.MissingRequiredFields,
+            review.BlockingIssues,
+            review.Warnings
+        };
+    }
+
+    private object GetApplicationDocumentAnalyses(
+        JsonElement arguments,
+        Guid? applicationId,
+        string? userId)
+    {
+        EnsureNoProperties(arguments);
+        var id = RequireApplicationContext(applicationId, userId);
+        var application = GetApplication(applicationId, userId);
+        var documents = documentStore?.ListForReview(id)
+            ?? throw new InvalidMortgageGuidanceToolCallException();
+        var reviewDocuments = ApplicationReviewService.GetDocumentReviewResponses(
+                application,
+                documents)
+            .ToDictionary(document => document.DocumentId);
+        var boundedDocuments = documents.TakeLast(MaximumApplicationDocuments).ToArray();
+        return new
+        {
+            totalDocumentCount = documents.Count,
+            hasMoreDocuments = documents.Count > boundedDocuments.Length,
+            documents = boundedDocuments.Select(document =>
+            {
+                var metadata = document.Metadata;
+                var analysis = document.Analysis;
+                var review = reviewDocuments[metadata.DocumentId];
+                return new
+                {
+                    metadata.DocumentId,
+                    metadata.ProcessingStatus,
+                    review.AnalysisStatus,
+                    review.AnalysisIsStale,
+                    income = analysis?.ExtractedFields.NetIncome is { } income
+                        ? new
+                        {
+                            income.Amount,
+                            income.Currency,
+                            income.Period,
+                            income.IsReliable
+                        }
+                        : null,
+                    comparisons = analysis?.ComparisonResults
+                        .Select(comparison => new
+                        {
+                            comparison.FieldPath,
+                            comparison.Status
+                        })
+                        .ToArray() ?? [],
+                    review.Warnings
+                };
+            }).ToArray()
+        };
+    }
+
+        private MortgageApplication GetApplication(Guid? applicationId, string? userId)
+        {
+            var id = RequireApplicationContext(applicationId, userId);
+            return applicationTools!.GetApplicationState(id, userId!)
+                ?? throw new MortgageGuidanceApplicationNotFoundException();
+        }
+
+        private Guid RequireApplicationContext(Guid? applicationId, string? userId)
+        {
+            if (applicationId is not Guid id ||
+                string.IsNullOrWhiteSpace(userId) ||
+                applicationTools is null ||
+                !applicationTools.IsOwnedBy(id, userId))
+            {
+                throw new MortgageGuidanceApplicationNotFoundException();
+            }
+
+            return id;
+        }
 
     private MortgageScenarioDetails GetScenarioDetails(Guid? scenarioId)
     {
@@ -104,7 +285,11 @@ public sealed class MortgageGuidanceToolExecutor(
     {
         try
         {
-            var document = JsonDocument.Parse(arguments);
+            if (arguments.Length > 4096)
+                throw new InvalidMortgageGuidanceToolCallException();
+            var document = JsonDocument.Parse(
+                arguments,
+                new JsonDocumentOptions { MaxDepth = 8 });
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
                 document.Dispose();
@@ -122,13 +307,19 @@ public sealed class MortgageGuidanceToolExecutor(
     private static void EnsureNoProperties(JsonElement arguments) =>
         EnsureOnlyProperties(arguments);
 
+    private const int MaximumApplicationDocuments = 10;
+
     private static void EnsureOnlyProperties(JsonElement arguments, params string[] allowed)
     {
-        if (arguments.EnumerateObject().Any(property =>
+        var properties = arguments.EnumerateObject().ToArray();
+        if (properties.Select(property => property.Name).Distinct(StringComparer.Ordinal).Count() !=
+                properties.Length ||
+            properties.Any(property =>
                 !allowed.Contains(property.Name, StringComparer.Ordinal)))
         {
             throw new InvalidMortgageGuidanceToolCallException();
         }
+
     }
 }
 
@@ -138,9 +329,13 @@ public interface IMortgageGuidanceToolExecutor
         string toolName,
         string arguments,
         Guid? scenarioId,
+        Guid? applicationId,
+        string? userId,
         CancellationToken cancellationToken);
 }
 
 public sealed class InvalidMortgageGuidanceToolCallException : Exception;
 
 public sealed class MortgageGuidanceScenarioNotFoundException : Exception;
+
+public sealed class MortgageGuidanceApplicationNotFoundException : Exception;

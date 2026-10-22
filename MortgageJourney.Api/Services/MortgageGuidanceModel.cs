@@ -43,5 +43,7 @@ public interface IMortgageGuidanceAgent
         string question,
         string? language,
         Guid? scenarioId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        Guid? applicationId = null,
+        string? userId = null);
 }

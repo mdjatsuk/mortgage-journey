@@ -254,7 +254,9 @@ Submission is not a real bank application, a binding offer, or a loan approval. 
 
 ## Mortgage Copilot and guidance
 
-`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and an optional scenario ID. The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and requires an authenticated, server-verified application context. Step 7 establishes authenticated general guidance, but application selection is not implemented, so `application.progress` remains unavailable through the public endpoint. Caller context comes from the validated server principal, never request fields.
+`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and at most one context ID (`scenarioId` or `applicationId`). The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and requires its authenticated, server-verified application context.
+
+Application-specific Mortgage Guidance requires a valid JWT and an `applicationId` owned by the authenticated subject. The ID in the request selects context only; the owner is always derived from the validated JWT. Missing or foreign applications return an opaque `404`, and an unauthenticated request with an application ID returns `401`. Supplying both context IDs is rejected. Without an application context, authenticated general guidance remains available.
 
 The Guidance Agent can call only these server-executed, read-only tools:
 
@@ -262,8 +264,14 @@ The Guidance Agent can call only these server-executed, read-only tools:
 - `get_scenario_offers`
 - `get_affordability_assessments`
 - `search_mortgage_knowledge`
+- `get_application_overview`
+- `get_application_offers`
+- `get_application_review`
+- `get_application_document_analyses`
 
-Scenario details, indicative offers, and affordability assessments come from existing backend services. The model cannot generate offers, change scenario inputs, calculate or score loans, access application data, authorize users, or submit applications. Guest scenario-specific claims require an existing scenario reference. Guest what-if simulation is not implemented; the agent explains this limitation rather than inventing results.
+Tools are context-specific: scenario requests expose the scenario and knowledge tools; application requests expose the application and knowledge tools; general requests expose only knowledge lookup. Scenario details, indicative offers, affordability assessments, application ownership, offers, review readiness, and saved document analyses come from existing backend services and stores. Application tools are read-only, owner-checked again at execution, and take no model-supplied application or document identifiers. Document results are limited to the latest ten saved analyses and omit raw document text and source evidence. Current review warnings identify discrepancies and stale analysis conservatively.
+
+The model cannot generate offers, change scenario or application inputs, calculate or score loans, select an offer, authorize users, or submit applications. Review readiness is a deterministic backend result and means readiness for simulated submission only; it does not imply bank approval. Document Intelligence remains advisory and its extraction is not verified evidence. Guest what-if simulation is not implemented; the agent explains this limitation rather than inventing results.
 
 ### Configure OpenAI
 
@@ -295,6 +303,19 @@ Start the API in Development and open <http://localhost:5044/scalar/v1>. First c
 ```
 
 To ask a general mortgage question without scenario data, omit `scenarioId`; only the mortgage knowledge lookup tool will be available. A valid API key and model access are needed for live guidance responses. Offers and affordability results are indicative simulations, not loan approvals.
+
+For authenticated application guidance, complete the simulated Smart-ID login described below, apply the returned bearer token in Scalar, and create or convert an application owned by that user. Then pass its ID as the sole context:
+
+```json
+{
+  "capability": "mortgage.guidance",
+  "message": "Kas minu laenutaotlus on esitamiseks valmis?",
+  "language": "et",
+  "applicationId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+The response keeps the existing interaction shape (`requestId`, `capability`, `audience`, `message`, `actions`, `missingFields`, and `progress`). The agent grounds application answers in the server's current application overview, simulated offers, deterministic review, and saved document-analysis metadata/findings; it does not modify the application. To ask about a saved document warning, use for example `"Explain the warnings in my saved document analyses."` with the same authenticated application context. Submission still requires the separate review and explicit confirmation endpoints; the Copilot cannot submit on the user's behalf.
 
 ## Simulated Smart-ID authentication and application ownership
 

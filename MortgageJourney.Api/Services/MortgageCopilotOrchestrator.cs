@@ -35,6 +35,34 @@ public sealed class MortgageCopilotOrchestrator(
         CopilotCallerContext caller,
         CancellationToken cancellationToken)
     {
+        if (request.ScenarioId is not null && request.ApplicationId is not null)
+        {
+            return Failure(
+                "COPILOT_CONTEXT_AMBIGUOUS",
+                "Provide either a scenarioId or an applicationId, not both.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        if (request.ApplicationId is Guid requestedApplicationId)
+        {
+            if (caller.Audience != CopilotAudience.AuthenticatedApplication ||
+                string.IsNullOrWhiteSpace(caller.UserId))
+            {
+                return Failure(
+                    "APPLICATION_AUTHENTICATION_REQUIRED",
+                    "Authentication is required for application-specific guidance.",
+                    StatusCodes.Status401Unauthorized);
+            }
+
+            if (!applicationToolService.IsOwnedBy(requestedApplicationId, caller.UserId))
+            {
+                return Failure(
+                    "APPLICATION_NOT_FOUND",
+                    "Application was not found.",
+                    StatusCodes.Status404NotFound);
+            }
+        }
+
         if (!AllowedCapabilities.TryGetValue(request.Capability, out var allowedAudiences) ||
             !_capabilities.TryGetValue(request.Capability, out var capability))
         {
@@ -74,10 +102,12 @@ public sealed class MortgageCopilotOrchestrator(
 
         var context = new CopilotCapabilityContext(
             caller.Audience,
-            capability.Name == "application.progress" ? caller.UserId : null,
-            capability.Name == "application.progress"
-                ? caller.ApplicationId
+            request.ApplicationId is not null || capability.Name == "application.progress"
+                ? caller.UserId
                 : null,
+            request.ApplicationId ?? (capability.Name == "application.progress"
+                ? caller.ApplicationId
+                : null),
             request.ScenarioId);
         var result = await capability.ExecuteAsync(request, context, cancellationToken);
         if (result is null)

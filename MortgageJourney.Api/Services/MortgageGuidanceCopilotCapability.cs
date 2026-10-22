@@ -16,7 +16,9 @@ public sealed class MortgageGuidanceCopilotCapability(
             request.Message,
             request.Language,
             context.ScenarioId,
-            cancellationToken);
+            cancellationToken,
+            context.ApplicationId,
+            context.UserId);
 
         IReadOnlyList<CopilotUiAction> actions = context.ScenarioId is Guid scenarioId
             ? [new CopilotUiAction("review_scenario_inputs", "Review scenario inputs", scenarioId)]

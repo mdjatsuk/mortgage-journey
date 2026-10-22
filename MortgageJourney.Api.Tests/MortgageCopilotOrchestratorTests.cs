@@ -160,6 +160,69 @@ public sealed class MortgageCopilotOrchestratorTests
     }
 
     [Fact]
+    public async Task Handle_RejectsUnauthenticatedApplicationContextBeforeRouting()
+    {
+        var capability = new TestCapability("mortgage.guidance");
+        var orchestrator = CreateOrchestrator([capability], CreateScenarioService());
+        var result = await orchestrator.HandleAsync(
+            new CopilotInteractionRequest
+            {
+                Capability = "mortgage.guidance",
+                Message = "Explain my application.",
+                ApplicationId = Guid.NewGuid()
+            },
+            new CopilotCallerContext(CopilotAudience.Guest),
+            CancellationToken.None);
+
+        Assert.Equal("APPLICATION_AUTHENTICATION_REQUIRED", result.ErrorCode);
+        Assert.Equal(StatusCodes.Status401Unauthorized, result.HttpStatusCode);
+        Assert.Null(capability.Context);
+    }
+
+    [Fact]
+    public async Task Handle_HidesForeignApplicationAndRejectsAmbiguousContextBeforeRouting()
+    {
+        const string owner = "test-user-a";
+        var applications = CreateApplicationToolService();
+        var application = applications.CreateApplication(owner);
+        var capability = new TestCapability("mortgage.guidance");
+        var orchestrator = CreateOrchestrator(
+            [capability],
+            CreateScenarioService(),
+            applications);
+        var caller = new CopilotCallerContext(
+            CopilotAudience.AuthenticatedApplication,
+            "test-user-b");
+
+        var foreign = await orchestrator.HandleAsync(
+            new CopilotInteractionRequest
+            {
+                Capability = "mortgage.guidance",
+                Message = "Explain my application.",
+                ApplicationId = application.Id
+            },
+            caller,
+            CancellationToken.None);
+        Assert.Equal("APPLICATION_NOT_FOUND", foreign.ErrorCode);
+        Assert.Equal(StatusCodes.Status404NotFound, foreign.HttpStatusCode);
+        Assert.Null(capability.Context);
+
+        var ambiguous = await orchestrator.HandleAsync(
+            new CopilotInteractionRequest
+            {
+                Capability = "mortgage.guidance",
+                Message = "Explain my application and scenario.",
+                ApplicationId = application.Id,
+                ScenarioId = Guid.NewGuid()
+            },
+            caller with { UserId = owner },
+            CancellationToken.None);
+        Assert.Equal("COPILOT_CONTEXT_AMBIGUOUS", ambiguous.ErrorCode);
+        Assert.Equal(StatusCodes.Status400BadRequest, ambiguous.HttpStatusCode);
+        Assert.Null(capability.Context);
+    }
+
+    [Fact]
     public async Task Handle_RejectsApplicationProgressWithoutOwnedApplicationContext()
     {
         var capability = new TestCapability("application.progress");

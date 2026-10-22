@@ -16,4 +16,6 @@ public sealed record CopilotInteractionRequest
     public string? Language { get; init; }
 
     public Guid? ScenarioId { get; init; }
+
+    public Guid? ApplicationId { get; init; }
 }
