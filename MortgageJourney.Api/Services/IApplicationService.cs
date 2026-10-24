@@ -21,6 +21,8 @@ public interface IApplicationService
 
     ApplicationUpdateResult? UpdatePropertyInfo(Guid id, PropertyInfoRequest request);
 
+    ApplicationUpdateResult? SelectOffer(Guid id, Guid offerId);
+
     IReadOnlyList<string>? GetMissingFields(Guid id);
 
     ValidationResult? Validate(Guid id);

@@ -55,6 +55,7 @@ public sealed class ApplicationService(
 
             UpdateStatus(application);
             application.Recommendation = null;
+            application.SelectedOfferId = null;
             return new ApplicationUpdateResult(Snapshot(application), validation);
         });
     }
@@ -76,6 +77,7 @@ public sealed class ApplicationService(
             application.EmploymentInfo.OtherMonthlyIncome = request.OtherMonthlyIncome;
             UpdateStatus(application);
             application.Recommendation = null;
+            application.SelectedOfferId = null;
             return new ApplicationUpdateResult(Snapshot(application), validation);
         });
     }
@@ -96,6 +98,7 @@ public sealed class ApplicationService(
             application.FinancialInfo.CreditCardLimits = request.CreditCardLimits;
             UpdateStatus(application);
             application.Recommendation = null;
+            application.SelectedOfferId = null;
             return new ApplicationUpdateResult(Snapshot(application), validation);
         });
     }
@@ -118,7 +121,38 @@ public sealed class ApplicationService(
             application.PropertyInfo.DownPayment = request.DownPayment;
             UpdateStatus(application);
             application.Recommendation = null;
+            application.SelectedOfferId = null;
             return new ApplicationUpdateResult(Snapshot(application), validation);
+        });
+    }
+
+    public ApplicationUpdateResult? SelectOffer(Guid id, Guid offerId)
+    {
+        return store.Execute(id, application =>
+        {
+            if (application.Status == ApplicationStatus.Submitted)
+            {
+                return new ApplicationUpdateResult(
+                    null,
+                    new ValidationResult(true, []),
+                    "INVALID_SUBMISSION_STATE",
+                    "Submitted applications cannot change their selected offer.");
+            }
+
+            var selectedOffer = application.Offers.SingleOrDefault(offer => offer.Id == offerId);
+            if (application.Status != ApplicationStatus.OffersGenerated ||
+                selectedOffer is null ||
+                !selectedOffer.IsEligible)
+            {
+                return new ApplicationUpdateResult(
+                    null,
+                    new ValidationResult(true, []),
+                    "OFFER_NOT_SELECTABLE",
+                    "The offer is not eligible in the application's current offer set.");
+            }
+
+            application.SelectedOfferId = selectedOffer.Id;
+            return new ApplicationUpdateResult(Snapshot(application), new ValidationResult(true, []));
         });
     }
 

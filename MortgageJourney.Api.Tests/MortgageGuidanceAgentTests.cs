@@ -132,6 +132,30 @@ public sealed class MortgageGuidanceAgentTests
     }
 
     [Fact]
+    public async Task Answer_ApplicationQuestionsDoNotGetBlockedByEarlyWhatIfDetection()
+    {
+        var model = new FakeModelClient(new MortgageGuidanceModelResponse(
+            "The saved document analysis reports an identity mismatch.",
+            []));
+        var executor = new RecordingToolExecutor();
+        var agent = CreateAgent(model, executor);
+
+        var result = await agent.AnswerAsync(
+            "What if my application documents contain a mismatch?",
+            "en",
+            null,
+            CancellationToken.None,
+            Guid.NewGuid(),
+            "test-user");
+
+        Assert.Null(result.ErrorCode);
+        Assert.Single(model.Calls);
+        Assert.Contains(
+            "get_application_document_analyses",
+            model.Calls[0].Tools.Select(tool => tool.Name));
+    }
+
+    [Fact]
     public async Task Answer_ConvertsProviderErrorsIntoSafeStructuredResults()
     {
         var model = new ThrowingModelClient(new MortgageGuidanceProviderException(
@@ -346,15 +370,21 @@ public sealed class MortgageGuidanceAgentTests
         public string? LastToolName { get; private set; }
 
         public Guid? LastScenarioId { get; private set; }
+        public Guid? LastApplicationId { get; private set; }
+        public string? LastUserId { get; private set; }
 
         public Task<string> ExecuteAsync(
             string toolName,
             string arguments,
             Guid? scenarioId,
+            Guid? applicationId,
+            string? userId,
             CancellationToken cancellationToken)
         {
             LastToolName = toolName;
             LastScenarioId = scenarioId;
+            LastApplicationId = applicationId;
+            LastUserId = userId;
             throw new InvalidMortgageGuidanceToolCallException();
         }
     }
@@ -389,16 +419,22 @@ public sealed class MortgageGuidanceAgentTests
         public string? LastLanguage { get; private set; }
 
         public Guid? LastScenarioId { get; private set; }
+        public Guid? LastApplicationId { get; private set; }
+        public string? LastUserId { get; private set; }
 
         public Task<MortgageGuidanceResult> AnswerAsync(
             string question,
             string? language,
             Guid? scenarioId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Guid? applicationId = null,
+            string? userId = null)
         {
             CallCount++;
             LastLanguage = language;
             LastScenarioId = scenarioId;
+            LastApplicationId = applicationId;
+            LastUserId = userId;
             return Task.FromResult(new MortgageGuidanceResult("Agent response."));
         }
     }

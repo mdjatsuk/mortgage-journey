@@ -33,6 +33,8 @@ public interface IApplicationToolService
         string ownerUserId,
         PropertyInfoRequest request);
 
+    ApplicationUpdateResult? SelectOffer(Guid applicationId, string ownerUserId, Guid offerId);
+
     ValidationResult? ValidateApplication(Guid applicationId, string ownerUserId);
 
     IReadOnlyList<string>? GetMissingFields(Guid applicationId, string ownerUserId);
@@ -50,7 +52,10 @@ public interface IApplicationToolService
 
     ApplicationSummaryResponse? GetSummary(Guid applicationId, string ownerUserId);
 
-    SubmissionResult? SubmitApplication(Guid applicationId, string ownerUserId);
+    SubmissionResult? SubmitApplication(
+        Guid applicationId,
+        string ownerUserId,
+        SubmitApplicationRequest request);
 
     bool IsOwnedBy(Guid applicationId, string ownerUserId);
 }

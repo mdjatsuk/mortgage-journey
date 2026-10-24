@@ -44,6 +44,7 @@ public sealed class OfferService(
 
             application.Offers = offers.ToList();
             application.Recommendation = null;
+            application.SelectedOfferId = null;
             application.Status = ApplicationStatus.OffersGenerated;
 
             return new OfferGenerationResult(offers, validation);

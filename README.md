@@ -36,9 +36,11 @@ Scalar and the OpenAPI document are exposed in Development. The Development CORS
 2. Update personal information, employment, financial information, and property through the corresponding `PUT` endpoints.
 3. Check missing fields and business validation.
 4. Generate simulated offers with `POST /api/applications/{id}/offers`.
-5. Retrieve offer comparison data and the deterministic recommendation.
+5. Retrieve offer comparison data and optionally view the deterministic recommendation.
 6. Optionally test changes with `POST /api/applications/{id}/simulate`. Simulation applies overrides to temporary scenario data and does not mutate the stored application.
-7. Submit with `POST /api/applications/{id}/submit`. Submission requires valid complete data, generated offers, and a recommendation that references an eligible current offer. This is simulated only.
+7. Select an eligible offer from the current offer set with `PUT /api/applications/{id}/selected-offer`.
+8. Review the current application, offers, selected offer, validation, and advisory document warnings with `GET /api/applications/{id}/review`.
+9. Submit with `POST /api/applications/{id}/submit`, explicitly confirming the action and acknowledging any current document warnings. Submission is simulated only.
 
 ### Application state contract
 
@@ -49,9 +51,9 @@ Create returns `201 Created` with a `Location` header. Create, get, and section-
 - `Draft`: required data is absent or invalid.
 - `ReadyForOffers`: the application is valid, but has no current generated offer set.
 - `OffersGenerated`: offers exist for the current application data; a recommendation may be available.
-- `Submitted`: terminal in this prototype; section updates and offer regeneration return `409 Conflict`.
+- `Submitted`: terminal in this prototype; section updates, offer selection/regeneration, document upload, and document analysis return `409 Conflict`.
 
-`OfferSelected` is intentionally not an active status until an offer-selection operation exists. Updating any section invalidates existing offers and recommendation and recomputes the status.
+Offer selection is stored independently as `selectedOfferId` and `selectedOffer` in application responses; it does not change the application status. A recommendation remains advisory and is never automatically selected. Updating any section invalidates existing offers, the recommendation, and the selected offer. Regenerating offers also clears the selection. The application summary and review expose the selected offer when it belongs to the current offer set.
 
 `currentStep` is a deterministic **navigation hint**, not a saved tab or user cursor. It is derived from validation issues and lifecycle state. Possible values are `personal-info`, `employment`, `financial-info`, `property`, `offers`, `comparison`, `recommendation`, and `review`. Completion percentage counts the 13 required fields that are present and valid; optional invalid values still make the application invalid and direct `currentStep` back to their section. `GET /api/applications/{id}/missing-fields` lists absent fields, while `isComplete` is true only when the full application passes validation.
 
@@ -98,7 +100,11 @@ Location: /api/applications/6fef0f1c-83b2-4f6f-8f39-e63f7062c572
     "downPayment": null
   },
   "offers": [],
-  "recommendation": null
+  "recommendation": null,
+  "loanPeriodYears": null,
+  "selectedOfferId": null,
+  "selectedOffer": null,
+  "submittedAt": null
 }
 ```
 
@@ -133,6 +139,7 @@ Recommendations are deterministic and exclude ineligible offers. Eligible offers
 |---|---|---|
 | `POST` | `/api/applications` | Create a draft application (`201 Created`) |
 | `GET` | `/api/applications/{id}` | Get application state |
+| `GET` | `/api/applications/{id}/review` | Get application readiness, current offer choice, validation, and advisory document warnings |
 | `PUT` | `/api/applications/{id}/personal-info` | Update personal information |
 | `PUT` | `/api/applications/{id}/employment` | Update employment information |
 | `PUT` | `/api/applications/{id}/financial-info` | Update financial information |
@@ -141,10 +148,11 @@ Recommendations are deterministic and exclude ineligible offers. Eligible offers
 | `GET` | `/api/applications/{id}/validation` | Run business validation |
 | `POST` | `/api/applications/{id}/offers` | Generate simulated bank offers |
 | `GET` | `/api/applications/{id}/offers` | Retrieve offers for comparison (`409` until offers exist) |
-| `GET` | `/api/applications/{id}/recommendation` | Retrieve or calculate a deterministic recommendation; read-only after submission |
+| `PUT` | `/api/applications/{id}/selected-offer` | Select an eligible offer from the current generated set |
+| `GET` | `/api/applications/{id}/recommendation` | Retrieve or calculate a deterministic recommendation; after submission only an existing recommendation is returned |
 | `GET` | `/api/applications/{id}/summary` | Retrieve relevant application, offer, and recommendation data |
 | `POST` | `/api/applications/{id}/simulate` | Simulate a scenario without changing stored application data, including after submission |
-| `POST` | `/api/applications/{id}/submit` | Mark a valid application as submitted (simulated) |
+| `POST` | `/api/applications/{id}/submit` | Explicitly confirm a ready application for simulated submission |
 | `POST` | `/api/dev/sample-application` | Create a populated sample; Development only |
 
 ### Error contract
@@ -153,10 +161,10 @@ All API errors use `{ "code": "...", "message": "...", "issues": [...] }`. `issu
 
 | HTTP status | Meaning | Example codes |
 |---|---|---|
-| `400 Bad Request` | Malformed JSON or transport/model-binding error | `INVALID_REQUEST` |
+| `400 Bad Request` | Malformed JSON, transport/model-binding error, missing confirmation, or missing document-warning acknowledgment | `INVALID_REQUEST`, `SUBMISSION_CONFIRMATION_REQUIRED`, `DOCUMENT_WARNINGS_ACKNOWLEDGEMENT_REQUIRED` |
 | `404 Not Found` | Application ID does not exist | `APPLICATION_NOT_FOUND` |
-| `409 Conflict` | Current lifecycle state or prerequisite prevents the operation | `INVALID_SUBMISSION_STATE`, `OFFERS_UNAVAILABLE` |
-| `422 Unprocessable Entity` | Business validation, incomplete data, invalid scenario, or no eligible offers | `VALIDATION_FAILED`, `APPLICATION_INCOMPLETE`, `INVALID_SIMULATION`, `NO_ELIGIBLE_OFFERS` |
+| `409 Conflict` | Current lifecycle state or prerequisite prevents the operation | `INVALID_SUBMISSION_STATE`, `OFFERS_UNAVAILABLE`, `OFFER_SELECTION_REQUIRED` |
+| `422 Unprocessable Entity` | Business validation, incomplete data, invalid scenario, or ineligible offer selection | `VALIDATION_FAILED`, `APPLICATION_INCOMPLETE`, `INVALID_SIMULATION`, `OFFER_NOT_SELECTABLE` |
 
 Example business-validation response:
 
@@ -176,9 +184,79 @@ Example business-validation response:
 
 An update after submission returns `409 Conflict` with code `INVALID_SUBMISSION_STATE`. The state remains unchanged.
 
+### Application review and simulated submission
+
+Review readiness is determined by backend validation. Submission requires a complete and valid application, a current generated offer set, an explicitly selected eligible offer, and `confirmed: true`. Calling the recommendation endpoint is optional and does not select an offer. If review contains document warnings, submission also requires `acknowledgeDocumentWarnings: true`. Document findings remain advisory: they do not block submission, change application data, or constitute bank verification. Review labels analysis as potentially stale when the compared applicant name or income has changed since analysis; stale findings are replaced by a warning to review them manually.
+
+In Scalar, first complete the mock authentication flow described below and authorize with the resulting Bearer token. Create an application, then send these exact example bodies to the corresponding update endpoints (replace `{id}` with the returned application ID):
+
+```json
+{
+  "firstName": "Jane",
+  "lastName": "Doe",
+  "birthDate": "1990-01-01",
+  "email": "jane@example.test",
+  "phone": "55512345",
+  "maritalStatus": "single",
+  "dependants": 0
+}
+```
+
+Use that body with `PUT /api/applications/{id}/personal-info`, then complete the remaining required sections:
+
+```json
+{
+  "employmentType": "Employed",
+  "monthlyNetIncome": 3500,
+  "otherMonthlyIncome": 0
+}
+```
+
+```json
+{
+  "existingLoanPayments": 200,
+  "creditCardLimits": 0
+}
+```
+
+```json
+{
+  "propertyType": "Apartment",
+  "location": "Tallinn",
+  "propertyPrice": 200000,
+  "downPayment": 40000
+}
+```
+
+Then follow this sequence:
+
+1. `POST /api/applications/{id}/offers` to generate indicative simulated offers.
+2. Copy an eligible offer's `id` from the response. Choose the offer explicitly; it may differ from the recommendation.
+3. `PUT /api/applications/{id}/selected-offer`:
+
+   ```json
+   { "offerId": "00000000-0000-0000-0000-000000000000" }
+   ```
+
+4. `GET /api/applications/{id}/review`. Confirm `canSubmit` is true, inspect `blockingIssues`, and review any warnings. This endpoint does not generate offers or calculate a recommendation.
+5. `POST /api/applications/{id}/submit`:
+
+   ```json
+   {
+     "confirmed": true,
+     "acknowledgeDocumentWarnings": false
+   }
+   ```
+
+   Keep `acknowledgeDocumentWarnings` false when review has no document warnings. If there are warnings, inspect them and resend with it set to `true`. A successful response includes the selected simulated offer, `Submitted` status, submission time, and an explicit simulated-submission message.
+
+Submission is not a real bank application, a binding offer, or a loan approval. The process is in-memory and is lost when the API process stops.
+
 ## Mortgage Copilot and guidance
 
-`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and an optional scenario ID. The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and requires an authenticated, server-verified application context. Step 7 establishes authenticated general guidance, but application selection is not implemented, so `application.progress` remains unavailable through the public endpoint. Caller context comes from the validated server principal, never request fields.
+`POST /api/copilot/interactions` accepts a capability name, a message, an optional language, and at most one context ID (`scenarioId` or `applicationId`). The existing `IMortgageCopilotOrchestrator` routes only explicitly allow-listed capabilities and returns a structured response with text, UI actions, and optional application progress. `mortgage.guidance` uses the Mortgage Guidance Agent and the OpenAI Responses API; `knowledge.lookup` remains a deterministic lookup through `IKnowledgeService`. `application.progress` adapts the existing `ICopilotService` placeholder and requires its authenticated, server-verified application context.
+
+Application-specific Mortgage Guidance requires a valid JWT and an `applicationId` owned by the authenticated subject. The ID in the request selects context only; the owner is always derived from the validated JWT. Missing or foreign applications return an opaque `404`, and an unauthenticated request with an application ID returns `401`. Supplying both context IDs is rejected. Without an application context, authenticated general guidance remains available.
 
 The Guidance Agent can call only these server-executed, read-only tools:
 
@@ -186,8 +264,14 @@ The Guidance Agent can call only these server-executed, read-only tools:
 - `get_scenario_offers`
 - `get_affordability_assessments`
 - `search_mortgage_knowledge`
+- `get_application_overview`
+- `get_application_offers`
+- `get_application_review`
+- `get_application_document_analyses`
 
-Scenario details, indicative offers, and affordability assessments come from existing backend services. The model cannot generate offers, change scenario inputs, calculate or score loans, access application data, authorize users, or submit applications. Guest scenario-specific claims require an existing scenario reference. Guest what-if simulation is not implemented; the agent explains this limitation rather than inventing results.
+Tools are context-specific: scenario requests expose the scenario and knowledge tools; application requests expose the application and knowledge tools; general requests expose only knowledge lookup. Scenario details, indicative offers, affordability assessments, application ownership, offers, review readiness, and saved document analyses come from existing backend services and stores. Application tools are read-only, owner-checked again at execution, and take no model-supplied application or document identifiers. Document results are limited to the latest ten saved analyses and omit raw document text and source evidence. Current review warnings identify discrepancies and stale analysis conservatively.
+
+The model cannot generate offers, change scenario or application inputs, calculate or score loans, select an offer, authorize users, or submit applications. Review readiness is a deterministic backend result and means readiness for simulated submission only; it does not imply bank approval. Document Intelligence remains advisory and its extraction is not verified evidence. Guest what-if simulation is not implemented; the agent explains this limitation rather than inventing results.
 
 ### Configure OpenAI
 
@@ -219,6 +303,19 @@ Start the API in Development and open <http://localhost:5044/scalar/v1>. First c
 ```
 
 To ask a general mortgage question without scenario data, omit `scenarioId`; only the mortgage knowledge lookup tool will be available. A valid API key and model access are needed for live guidance responses. Offers and affordability results are indicative simulations, not loan approvals.
+
+For authenticated application guidance, complete the simulated Smart-ID login described below, apply the returned bearer token in Scalar, and create or convert an application owned by that user. Then pass its ID as the sole context:
+
+```json
+{
+  "capability": "mortgage.guidance",
+  "message": "Kas minu laenutaotlus on esitamiseks valmis?",
+  "language": "et",
+  "applicationId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+The response keeps the existing interaction shape (`requestId`, `capability`, `audience`, `message`, `actions`, `missingFields`, and `progress`). The agent grounds application answers in the server's current application overview, simulated offers, deterministic review, and saved document-analysis metadata/findings; it does not modify the application. To ask about a saved document warning, use for example `"Explain the warnings in my saved document analyses."` with the same authenticated application context. Submission still requires the separate review and explicit confirmation endpoints; the Copilot cannot submit on the user's behalf.
 
 ## Simulated Smart-ID authentication and application ownership
 
@@ -302,6 +399,78 @@ The conversion copies only property price, down payment, selected loan period, n
 Applications created from a scenario use that selected loan period when generating application offers and simulations. Applications without a selected term retain the existing bank-adapter default behavior.
 
 The scenario token and conversion state, like scenarios and applications, are held only in process memory. They are lost on restart and are not a substitute for durable storage, a production identity provider, or a production-grade transfer workflow. Authentication in this flow remains simulated and development-only.
+
+## Document intelligence (Step 9)
+
+Document endpoints require the application owner's bearer token. The MVP accepts text-based PDF (`application/pdf`) and UTF-8 TXT (`text/plain`) files in a multipart field named `file`, with a 5 MB file limit. PDF content must have a valid PDF signature and extractable text; scanned/image-only PDFs are rejected because OCR is not implemented. File extensions and client filenames are not used to decide document type or stored as metadata.
+
+Scalar endpoints:
+
+- `POST /api/applications/{applicationId}/documents` — upload and extract text, returning a server-generated `documentId` with `processingStatus: "pending_analysis"`.
+- `GET /api/applications/{applicationId}/documents` — list metadata.
+- `GET /api/applications/{applicationId}/documents/{documentId}` — get metadata and any completed analysis.
+- `POST /api/applications/{applicationId}/documents/{documentId}/analyze` — request structured AI extraction and deterministic comparison.
+
+For upload in Scalar, authorize with a simulated JWT, select `multipart/form-data`, and add a `file` part. Use only synthetic documents in development, for example:
+
+```text
+Payslip
+Employee: Jane Doe
+Employer: Example Research Ltd
+Period: May 2026
+Net income: 3500 EUR monthly
+```
+
+The analysis response has this shape (values/evidence depend on the synthetic document):
+
+```json
+{
+  "documentId": "00000000-0000-0000-0000-000000000000",
+  "documentType": "payslip",
+  "analysisStatus": "completed",
+  "extractedFields": {
+    "employeeName": {
+      "value": "Jane Doe",
+      "sourceEvidence": "Employee: Jane Doe",
+      "isReliable": true
+    },
+    "employerName": {
+      "value": "Example Research Ltd",
+      "sourceEvidence": "Employer: Example Research Ltd",
+      "isReliable": true
+    },
+    "documentPeriod": {
+      "value": "May 2026",
+      "sourceEvidence": "Period: May 2026",
+      "isReliable": true
+    },
+    "netIncome": {
+      "amount": 3500,
+      "currency": "EUR",
+      "period": "monthly",
+      "sourceEvidence": "Net income: 3500 EUR monthly",
+      "isReliable": true
+    }
+  },
+  "comparisonResults": [
+    {
+      "fieldPath": "employmentInfo.monthlyNetIncome",
+      "status": "match",
+      "applicationValue": "3500",
+      "documentValue": "3500",
+      "explanation": "Monthly EUR amounts match."
+    }
+  ],
+  "suggestedChanges": [],
+  "warnings": [
+    "AI-extracted information is not verified evidence and does not represent a bank decision."
+  ]
+}
+```
+
+The Document Intelligence Agent uses the existing `MortgageGuidance:ApiKey`/`OPENAI_API_KEY` and configurable `MORTGAGE_GUIDANCE_MODEL` settings. Provider response storage is disabled. The extracted document text is sent to the configured OpenAI provider for analysis; use synthetic documents only and do not upload real borrower documents or identity data. Analysis is structured and validated server-side; any evidence not found in the extracted text is removed and its field is marked unreliable. Income comparisons are made only for reliable monthly EUR values; weekly and annual amounts are never treated as monthly. Suggestions are informational only. No analysis automatically edits application state; users must review suggestions and use the existing validated application update endpoints themselves.
+
+Documents are tied to one application and all document routes perform server-side ownership checks; another user's document appears as `404 Not Found`. Original file bytes are processed in memory and discarded after text extraction. Extracted text is temporarily retained in memory for at most 15 minutes until analysis; it is cleared after analysis or failure. Only metadata and analysis results remain in the in-memory store. All document state is lost when the API process stops. This academic feature does not verify document authenticity, make lending decisions, use OCR, or provide durable/production document storage. Automated tests use a synthetic fake model client and never call OpenAI.
 
 ## Build and test
 

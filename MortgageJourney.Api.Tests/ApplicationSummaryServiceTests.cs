@@ -50,6 +50,7 @@ public sealed class ApplicationSummaryServiceTests
             stored.PropertyInfo.PropertyPrice = 250000m;
             stored.PropertyInfo.DownPayment = 40000m;
             stored.Offers = [offer];
+            stored.SelectedOfferId = offer.Id;
             stored.Recommendation = recommendation;
             return new object();
         });
@@ -69,6 +70,8 @@ public sealed class ApplicationSummaryServiceTests
         Assert.Equal(250000m, summary.Property.PropertyPrice);
         Assert.Equal(210000m, summary.LoanAmount);
         Assert.Equal(offer.Id, Assert.Single(summary.Offers).Id);
+        Assert.Equal(offer.Id, summary.SelectedOfferId);
+        Assert.Equal(offer.Id, summary.SelectedOffer!.Id);
         Assert.Equal(recommendation.OfferId, summary.Recommendation!.OfferId);
     }
 

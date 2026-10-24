@@ -13,7 +13,12 @@ public sealed record ApplicationSummaryResponse(
     PropertySummary Property,
     decimal? LoanAmount,
     IReadOnlyList<MortgageOfferResponse> Offers,
-    MortgageRecommendationResponse? Recommendation);
+    MortgageRecommendationResponse? Recommendation)
+{
+    public Guid? SelectedOfferId { get; init; }
+
+    public MortgageOfferResponse? SelectedOffer { get; init; }
+}
 
 /// <summary>Summarizes the applicant's personal information.</summary>
 public sealed record ApplicantSummary(

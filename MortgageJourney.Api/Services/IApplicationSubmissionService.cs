@@ -4,5 +4,5 @@ namespace MortgageJourney.Api.Services;
 
 public interface IApplicationSubmissionService
 {
-    SubmissionResult? Submit(Guid applicationId);
+    SubmissionResult? Submit(Guid applicationId, SubmitApplicationRequest request);
 }

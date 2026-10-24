@@ -44,10 +44,22 @@ public sealed record ApplicationResponse(
                 ? null
                 : MortgageRecommendationResponse.From(application.Recommendation))
         {
-            LoanPeriodYears = application.LoanPeriodYears
+            LoanPeriodYears = application.LoanPeriodYears,
+            SelectedOfferId = application.SelectedOfferId,
+            SelectedOffer = application.Offers
+                .Where(offer => offer.Id == application.SelectedOfferId)
+                .Select(MortgageOfferResponse.From)
+                .SingleOrDefault(),
+            SubmittedAt = application.SubmittedAt
         };
 
     public int? LoanPeriodYears { get; init; }
+
+    public Guid? SelectedOfferId { get; init; }
+
+    public MortgageOfferResponse? SelectedOffer { get; init; }
+
+    public DateTimeOffset? SubmittedAt { get; init; }
 }
 
 /// <summary>Personal information returned as part of an application response.</summary>

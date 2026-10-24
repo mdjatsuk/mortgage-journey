@@ -29,6 +29,7 @@ public sealed class CopilotController(
                 ? CopilotAudience.AuthenticatedApplication
                 : CopilotAudience.Guest,
             isAuthenticated ? User.FindFirstValue("sub") : null);
+        caller = caller with { ApplicationId = request.ApplicationId };
 
         var result = await orchestrator.HandleAsync(request, caller, cancellationToken);
         if (result.Response is not null)
@@ -40,6 +41,8 @@ public sealed class CopilotController(
             []);
         return result.HttpStatusCode switch
         {
+            StatusCodes.Status400BadRequest => BadRequest(error),
+            StatusCodes.Status401Unauthorized => Unauthorized(error),
             StatusCodes.Status403Forbidden => StatusCode(StatusCodes.Status403Forbidden, error),
             StatusCodes.Status404NotFound => NotFound(error),
             StatusCodes.Status422UnprocessableEntity => UnprocessableEntity(error),

@@ -51,6 +51,14 @@ public sealed class ApplicationToolService(
             ? applicationService.UpdatePropertyInfo(applicationId, request)
             : null;
 
+    public ApplicationUpdateResult? SelectOffer(
+        Guid applicationId,
+        string ownerUserId,
+        Guid offerId) =>
+        IsOwnedBy(applicationId, ownerUserId)
+            ? applicationService.SelectOffer(applicationId, offerId)
+            : null;
+
     public ValidationResult? ValidateApplication(Guid applicationId, string ownerUserId) =>
         IsOwnedBy(applicationId, ownerUserId)
             ? applicationService.Validate(applicationId)
@@ -89,9 +97,12 @@ public sealed class ApplicationToolService(
             ? summaryService.GetSummary(applicationId)
             : null;
 
-    public SubmissionResult? SubmitApplication(Guid applicationId, string ownerUserId) =>
+    public SubmissionResult? SubmitApplication(
+        Guid applicationId,
+        string ownerUserId,
+        SubmitApplicationRequest request) =>
         IsOwnedBy(applicationId, ownerUserId)
-            ? submissionService.Submit(applicationId)
+            ? submissionService.Submit(applicationId, request)
             : null;
 
     public bool IsOwnedBy(Guid applicationId, string ownerUserId) =>
