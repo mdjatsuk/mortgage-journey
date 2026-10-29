@@ -130,7 +130,6 @@ public static class MortgageServiceCollectionExtensions
             configuration.GetSection(MortgageGuidanceOptions.SectionName).Bind(options);
             options.ApiKey ??= configuration["OPENAI_API_KEY"];
             options.Model = configuration["MORTGAGE_GUIDANCE_MODEL"] ?? options.Model;
-            Console.WriteLine($"API Key loaded: {!string.IsNullOrWhiteSpace(options.ApiKey)}");
         });
         services.AddSingleton<IMortgageGuidanceModelClient, OpenAIResponsesGuidanceClient>();
         services.AddSingleton<IMortgageGuidanceToolExecutor, MortgageGuidanceToolExecutor>();

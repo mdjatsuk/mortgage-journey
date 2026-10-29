@@ -46,6 +46,25 @@ when the public internal API is next versioned.
 - **Infrastructure** composes services and framework integrations. It contains
   no mortgage business rules.
 
+The boundaries are intentionally pragmatic rather than fully isolated:
+
+- `IBankAdapter` accepts both `MortgageApplication` and `MortgageScenario`, so
+  MortgageOffers currently depends on application and scenario models. The
+  adapters also depend on `IMortgageCalculationService` and
+  `MockOfferSettings`.
+- Applications depend on MortgageOffers for offer generation, calculations and
+  recommendations, and on Documents for application-owned document review.
+- Documents currently receives application identity through the document
+  service and its in-memory store rather than through a separate application
+  access abstraction.
+- Copilot capabilities depend on read-only services from Applications,
+  Scenarios, MortgageOffers and Documents. These are service-level couplings,
+  not direct HTTP dependencies.
+
+These couplings are retained deliberately for this MVP; this cleanup does not
+introduce wrappers or duplicate domain models merely to make the folder
+boundaries appear stricter.
+
 ```mermaid
 graph TD
   HTTP[HTTP controllers] --> Apps[Applications]
