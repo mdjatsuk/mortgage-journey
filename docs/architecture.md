@@ -1,0 +1,111 @@
+# Backend architecture
+
+Mortgage Journey is a feature-based modular monolith. It remains one ASP.NET
+Core application and one deployable process; the feature folders provide
+ownership boundaries without introducing distributed-system complexity.
+
+## Structure
+
+```text
+MortgageJourney.Api/
+├── Features/
+│   ├── Authentication/     # Mock Smart-ID, JWT options and auth endpoint
+│   ├── Applications/      # Authenticated application lifecycle and storage
+│   ├── Scenarios/         # Guest scenarios, validation and conversion
+│   ├── MortgageOffers/    # Deterministic calculations, ranking and bank adapters
+│   ├── Documents/         # Upload storage and document intelligence
+│   └── Copilot/           # Orchestration, guidance, capabilities and knowledge
+├── Shared/
+│   ├── Contracts/          # Stable HTTP request/response contracts
+│   └── Services/           # Cross-feature validation service
+└── Infrastructure/
+    └── DependencyInjection/ # Composition-root registration extensions
+```
+
+The current namespaces remain compatible with the existing code and tests while
+files are organized by feature. Namespace migration can be done independently
+when the public internal API is next versioned.
+
+## Responsibilities and dependencies
+
+- **Authentication** owns mock Smart-ID challenges, JWT creation and the
+  authentication controller. It does not own application authorization.
+- **Scenarios** owns anonymous mortgage scenarios and scenario-to-application
+  conversion. A scenario has no user identity.
+- **Applications** owns authenticated application state, ownership checks,
+  validation/progress, offers selected on an application, review and simulated
+  submission.
+- **MortgageOffers** owns all deterministic financial calculations, affordability
+  rules, simulated bank adapters, offer generation and recommendation ranking.
+  It does not depend on Copilot or OpenAI.
+- **Documents** owns application document metadata, extracted text, structured
+  extraction, evidence comparisons and stale-analysis checks.
+- **Copilot** coordinates read-only guidance capabilities and the Mortgage
+  Guidance Agent. The model cannot authorize users or directly mutate financial
+  values.
+- **Infrastructure** composes services and framework integrations. It contains
+  no mortgage business rules.
+
+```mermaid
+graph TD
+  HTTP[HTTP controllers] --> Apps[Applications]
+  HTTP --> Scenarios[Scenarios]
+  HTTP --> Documents[Documents]
+  HTTP --> Copilot[Copilot]
+  Apps --> Offers[MortgageOffers]
+  Apps --> Documents
+  Copilot --> Apps
+  Copilot --> Scenarios
+  Copilot --> Offers
+  Copilot --> Documents
+  Infrastructure[Infrastructure / DI] --> Apps
+  Infrastructure --> Scenarios
+  Infrastructure --> Offers
+  Infrastructure --> Documents
+  Infrastructure --> Copilot
+```
+
+## User journeys
+
+The guest journey validates scenario input, calculates affordability and
+generates indicative simulated offers. Scenario changes create new calculations
+without requiring authentication.
+
+The authenticated journey converts a scenario into an owned application,
+collects the required sections, generates offers, optionally selects an offer,
+uploads documents, reviews readiness and explicitly confirms simulated
+submission. Submitted applications are immutable.
+
+## Document Intelligence
+
+Documents are owned by an application and are checked through application
+ownership services before upload, analysis or retrieval. Text extraction is
+performed locally where supported, then the configured OpenAI client may produce
+structured facts. Evidence, reliability flags, comparison direction and stale
+analysis state are retained so extracted values require user confirmation.
+
+## Mortgage Guidance tool calling
+
+The Copilot controller sends a request to the orchestrator. The orchestrator
+routes guidance requests to the Mortgage Guidance Agent, which may call
+registered read-only tools. Tool arguments are validated, application IDs are
+bound to the authenticated user, and function-call limits are enforced before
+results are returned to the model. The final response is advisory.
+
+## Security and MVP limitations
+
+Authorization and ownership are enforced by backend services, never by the
+model. API keys and document contents are not logged. Bank offers are clearly
+indicative simulations and are not loan approvals.
+
+The stores are in-memory single-process stores. Restarting the API loses data;
+the prototype has no database, queue or background worker. A future production
+implementation can replace stores behind their existing services.
+
+## Nuxt 3 integration
+
+The future Nuxt frontend should use the existing JSON contracts and routes,
+obtain the mock Smart-ID access token in development, send it as a bearer token
+for application/document/Copilot calls, and treat offer values as indicative.
+OpenAPI at `/openapi/v1.json` and Scalar in Development are the source of truth
+for request and response schemas.

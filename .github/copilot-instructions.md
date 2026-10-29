@@ -84,3 +84,14 @@ MortgageApplication:
 - Add tests for new business logic.
 - Explain planned changes before implementing them.
 - Keep the solution realistic for a student MVP.
+
+## Backend structure
+
+The backend is a feature-based modular monolith. Keep related controllers,
+services, models, contracts, and storage together under
+`MortgageJourney.Api/Features/{Authentication,Applications,Scenarios,MortgageOffers,Documents,Copilot}`.
+Place only genuinely cross-feature HTTP contracts or utilities in `Shared`, and
+keep dependency registration in `Infrastructure/DependencyInjection`.
+Preserve the existing API routes, JSON contracts, authorization checks, and
+deterministic mortgage calculations. Document Intelligence belongs to
+`Documents`; Copilot guidance and orchestration belong to `Copilot`.

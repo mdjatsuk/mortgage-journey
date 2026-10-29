@@ -1,17 +1,14 @@
 using Scalar.AspNetCore;
-using MortgageJourney.Api.Services;
 using MortgageJourney.Api.Dtos;
 using Microsoft.AspNetCore.Mvc;
 using System.Text.Json.Serialization;
-using MortgageJourney.Api.BankAdapters;
 using System.Threading.RateLimiting;
-using System.Text;
 using System.IdentityModel.Tokens.Jwt;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.IdentityModel.Tokens;
 using MortgageJourney.Api.Auth;
+using MortgageJourney.Api.Services;
+using MortgageJourney.Api.Infrastructure.DependencyInjection;
 using Microsoft.OpenApi.Models;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -115,108 +112,13 @@ builder.Services.AddRateLimiter(options =>
     };
 });
 builder.Services.AddHttpContextAccessor();
-builder.Services
-    .AddOptions<JwtOptions>()
-    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
-    .Validate(options =>
-            !string.IsNullOrWhiteSpace(options.Issuer) &&
-            !string.IsNullOrWhiteSpace(options.Audience) &&
-            !string.IsNullOrWhiteSpace(options.SigningKey) &&
-            Encoding.UTF8.GetByteCount(options.SigningKey) >= 32 &&
-            options.AccessTokenLifetimeMinutes is >= 1 and <= 60 &&
-            options.LoginChallengeLifetimeMinutes is >= 1 and <= 10,
-        "JWT issuer, audience, a signing key of at least 32 bytes, and valid token/challenge lifetimes are required.")
-    .ValidateOnStart();
-builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<IMockSmartIdAuthService, MockSmartIdAuthService>();
-builder.Services
-    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()
-            ?? new JwtOptions();
-        options.MapInboundClaims = false;
-        options.SaveToken = false;
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = jwt.Issuer,
-            ValidateAudience = true,
-            ValidAudience = jwt.Audience,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(jwt.SigningKey ?? string.Empty)),
-            RequireExpirationTime = true,
-            ValidateLifetime = true,
-            ClockSkew = TimeSpan.Zero,
-            NameClaimType = JwtRegisteredClaimNames.Sub
-        };
-        options.Events = new JwtBearerEvents
-        {
-            OnTokenValidated = context =>
-            {
-                if (string.IsNullOrWhiteSpace(
-                        context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value))
-                {
-                    context.Fail("The access token has no subject.");
-                }
-
-                return Task.CompletedTask;
-            }
-        };
-    });
-builder.Services.AddAuthorization();
-builder.Services.AddSingleton<ApplicationStore>();
-builder.Services.AddSingleton<MortgageScenarioStore>();
-builder.Services.AddSingleton<IValidationService, ValidationService>();
-builder.Services.AddSingleton<IScenarioValidationService, ScenarioValidationService>();
-builder.Services.AddSingleton<IApplicationService, ApplicationService>();
-builder.Services.AddSingleton<IMortgageScenarioService, MortgageScenarioService>();
-builder.Services.AddSingleton<IMortgageAffordabilityService, MortgageAffordabilityService>();
-builder.Services.AddSingleton<IMortgageCalculationService, MortgageCalculationService>();
-builder.Services.AddSingleton<IBankAdapter, BankAAdapter>();
-builder.Services.AddSingleton<IBankAdapter, BankBAdapter>();
-builder.Services.AddSingleton<IBankAdapter, BankCAdapter>();
-builder.Services.AddSingleton<IOfferService, OfferService>();
-builder.Services.AddSingleton<IRecommendationService, RecommendationService>();
-builder.Services.AddSingleton<IApplicationSummaryService, ApplicationSummaryService>();
-builder.Services.AddSingleton<IApplicationReviewService, ApplicationReviewService>();
-builder.Services.AddSingleton<IScenarioSimulationService, ScenarioSimulationService>();
-builder.Services.AddSingleton<IApplicationProgressService, ApplicationProgressService>();
-builder.Services.AddSingleton<IApplicationSubmissionService, ApplicationSubmissionService>();
-builder.Services.AddSingleton<IApplicationToolService, ApplicationToolService>();
-builder.Services.AddSingleton<ApplicationDocumentStore>();
-builder.Services.AddSingleton<DocumentTextExtractor>();
-builder.Services.AddSingleton<IDocumentIntelligenceModelClient, OpenAIDocumentIntelligenceModelClient>();
-builder.Services.AddSingleton<DocumentIntelligenceService>();
-builder.Services.AddSingleton<ICopilotService, PlaceholderCopilotService>();
-builder.Services.AddSingleton<IKnowledgeService, StaticKnowledgeService>();
-builder.Services.Configure<MortgageGuidanceOptions>(options =>
-{
-    builder.Configuration.GetSection(MortgageGuidanceOptions.SectionName).Bind(options);
-    options.ApiKey ??= builder.Configuration["OPENAI_API_KEY"];
-    options.Model = builder.Configuration["MORTGAGE_GUIDANCE_MODEL"] ?? options.Model;
-    Console.WriteLine(
-    $"API Key loaded: {!string.IsNullOrWhiteSpace(options.ApiKey)}"
-);
-});
-
-builder.Services.AddSingleton<IMortgageGuidanceModelClient, OpenAIResponsesGuidanceClient>();
-builder.Services.AddSingleton<IMortgageGuidanceToolExecutor, MortgageGuidanceToolExecutor>();
-builder.Services.AddSingleton<IMortgageGuidanceAgent, MortgageGuidanceAgent>();
-builder.Services.AddSingleton<ICopilotCapability, KnowledgeLookupCopilotCapability>();
-builder.Services.AddSingleton<ICopilotCapability, MortgageGuidanceCopilotCapability>();
-builder.Services.AddSingleton<ICopilotCapability, ApplicationProgressCopilotCapability>();
-builder.Services.AddSingleton<IMortgageCopilotOrchestrator, MortgageCopilotOrchestrator>();
-
-var mockOfferSettings = new MockOfferSettings();
-builder.Configuration.GetSection("MockOffers").Bind(mockOfferSettings);
-builder.Services.AddSingleton(mockOfferSettings);
-
-if (builder.Environment.IsDevelopment())
-{
-    builder.Services.AddSingleton<ISampleApplicationService, SampleApplicationService>();
-}
+builder.Services.AddMortgageAuthentication(builder.Configuration);
+builder.Services.AddMortgageApplications();
+builder.Services.AddMortgageScenarios();
+builder.Services.AddMortgageOffers(builder.Configuration);
+builder.Services.AddDocumentIntelligence();
+builder.Services.AddMortgageCopilot(builder.Configuration);
+builder.Services.AddDevelopmentSampleApplication(builder.Environment);
 
 var frontendOrigins = builder.Configuration
     .GetSection("FrontendCors:AllowedOrigins")

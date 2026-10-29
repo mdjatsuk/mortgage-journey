@@ -6,12 +6,15 @@ A .NET 9 ASP.NET Core prototype for a mortgage application journey. Business rul
 
 ## Architecture
 
-- `MortgageJourney.Api/Controllers` exposes the HTTP API and delegates application operations through `IApplicationToolService`.
-- `MortgageJourney.Api/Services` contains application, validation, progress, offer, calculation, recommendation, summary, simulation, and simulated-submission logic.
-- `MortgageJourney.Api/BankAdapters` contains `IBankAdapter` and three simulated bank implementations. They share the mortgage calculation service instead of duplicating formulas.
-- `MortgageJourney.Api/Models` contains the application, status, offer, recommendation, progress, and UI-action domain models.
-- `MortgageJourney.Api/Dtos` contains API requests, responses, validation issues, and structured errors.
-- `MortgageJourney.Api.Tests` contains the xUnit unit tests.
+The backend is organized as a feature-based modular monolith. Production code
+is grouped under `MortgageJourney.Api/Features` for Authentication,
+Applications, Scenarios, MortgageOffers, Documents, and Copilot. Stable HTTP
+contracts and cross-feature validation are under `MortgageJourney.Api/Shared`,
+while composition is under `MortgageJourney.Api/Infrastructure`.
+
+Tests use the same discoverable module folders under `MortgageJourney.Api.Tests`.
+See [docs/architecture.md](docs/architecture.md) for responsibilities,
+dependencies, security boundaries, and the Nuxt integration model.
 
 `ApplicationStore` is an in-memory store. Data is lost when the API process stops; this prototype does not use a database or persistent storage.
 
