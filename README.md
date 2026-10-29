@@ -478,3 +478,59 @@ Documents are tied to one application and all document routes perform server-sid
 dotnet build .\MortgageJourney.Api\MortgageJourney.Api.csproj
 dotnet test .\MortgageJourney.Api.Tests\MortgageJourney.Api.Tests.csproj
 ```
+
+## Repeatable HTTP end-to-end tests
+
+Use the PowerShell runner to exercise the local Development API with fresh synthetic users and a unique application. It checks the actual JSON/HTTP responses for mock authentication, required application sections, validation, simulated offers and calculations, recommendation, explicit offer selection, review readiness, document upload/ownership, and simulated submission. It does not modify any pre-existing application.
+
+From the repository root:
+
+```powershell
+# Standard mode: deterministic HTTP checks only; no OpenAI key or live model calls.
+.\scripts\run-e2e.ps1
+
+# Start the API only if the Development OpenAPI endpoint is not already available.
+.\scripts\run-e2e.ps1 -StartApi
+
+# Also run the xUnit suite explicitly; this is not enabled by default.
+.\scripts\run-e2e.ps1 -StartApi -RunDotNetTests
+```
+
+The runner first checks `http://localhost:5044/openapi/v1.json`. `-StartApi` launches the API DLL in Development only when the endpoint is unavailable and the port is not already occupied. It never terminates an API it did not start. A bounded startup timeout can be changed with `-StartupTimeoutSeconds`; `-BaseUrl` selects a different local API URL. If startup is not requested, start the API separately with the backend command above.
+
+Standard mode does not call Document Intelligence or Mortgage Guidance because both use the live configured provider in the HTTP API. It still verifies document metadata, ownership, unsupported-format rejection, and that analysis of an unknown document returns 404 before model processing. Live document extraction and all free-form Guidance checks are explicitly reported as `SKIP`.
+
+### Live AI mode (explicit opt-in)
+
+Live mode sends only the synthetic data below to the already configured API provider. It never prompts for or prints a key. The runner checks the usual local configuration sources (`OPENAI_API_KEY`, `MortgageGuidance__ApiKey`, and this project's .NET User Secrets) and skips live checks with a recorded reason if no key is present.
+
+```powershell
+.\scripts\run-e2e.ps1 -LiveAi
+
+# Or let the runner start its own local Development API if needed.
+.\scripts\run-e2e.ps1 -LiveAi -StartApi
+```
+
+The live run makes two bounded document-analysis requests and a small fixed number of Mortgage Guidance interactions. It independently analyzes a synthetic Estonian `PALGATÕEND` salary certificate (expected `employment_confirmation`) and a structured `PALGALEHT` payslip (expected `payslip`) for `Mark Test`, with application income 2500 EUR and document income 2200 EUR. Both document checks retain strict extraction, reliability, comparison, and unchanged-application assertions; a successful payslip check cannot hide a certificate failure. If either document check fails, the runner writes a timestamped sanitized `e2e-document-diagnostics-*.json` artifact containing returned values, reliability flags, comparison statuses, warnings, and evidence-validation booleans, without raw document text or credentials. Reports and API logs use unique timestamped filenames, so Standard runs cannot overwrite Live AI results. The income comparison assertion requires the answer to include both incomes, the backend-computed 300 EUR difference, and wording that the document income is lower. It explicitly rejects the known incorrect 1900 EUR application-income claim. The offer answer must identify the lowest eligible simulated bank and its actual monthly payment. Results that cannot be validated deterministically are marked `NEEDS_REVIEW`, not `PASS`. These checks use lexical and numeric response matching; they can fail on a correct but differently phrased answer and cannot prove general semantic correctness.
+
+### Reports and troubleshooting
+
+Each run writes ignored artifacts to `test-results\`:
+
+- `e2e-report-*.json` — timestamped structured mode, totals, and individual check results.
+- `e2e-report-*.md` — timestamped readable PASS / FAIL / SKIP / NEEDS REVIEW summary.
+- `e2e-document-diagnostics-*.json` — timestamped sanitized Document Intelligence diagnostics, written only when a fixture check fails.
+- `e2e-api-*.stdout.log` and `e2e-api-*.stderr.log` — timestamped logs created only when the runner starts the API.
+
+Authentication tokens and API keys are never included in reports. When a live factual answer fails or needs review, the report includes the response to the synthetic prompt to make the discrepancy reproducible. Exit code is nonzero for `FAIL` or `NEEDS_REVIEW`; standard-mode AI skips do not fail the run.
+
+Common issues:
+
+- **API unavailable:** run the Development launch profile or add `-StartApi`; the runner requires the Development OpenAPI endpoint.
+- **Port already in use but OpenAPI unavailable:** stop or reconfigure the separately managed process yourself; the runner will not start a competing API process.
+- **Mock authentication returns 404:** mock Smart-ID endpoints are available only in Development/Test.
+- **Live tests skipped:** configure the existing OpenAI key with User Secrets or an environment variable; do not place it in source control or command output.
+- **Live extraction fails:** inspect the saved response/report and provider configuration. Do not weaken the expected structured name/income checks to manufacture a pass.
+- **Application state disappeared:** all backend state is in memory. The runner creates a fresh application each time and expects the current API process to retain it for the duration of that run.
+
+The runner is complementary to xUnit, not a replacement. Use `-RunDotNetTests` to include xUnit from the script or run `dotnet test .\MortgageJourney.Api.Tests\MortgageJourney.Api.Tests.csproj` directly.
