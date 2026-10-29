@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MortgageJourney.Api.Dtos;
@@ -224,6 +225,80 @@ public sealed class MortgageGuidanceToolExecutor(
                 var metadata = document.Metadata;
                 var analysis = document.Analysis;
                 var review = reviewDocuments[metadata.DocumentId];
+                var comparisons = analysis is null
+                    ? Array.Empty<object>()
+                    : analysis.ComparisonResults
+                        .Select(comparison =>
+                        {
+                            if (comparison.FieldPath != "employmentInfo.monthlyNetIncome")
+                            {
+                                return (object)new
+                                {
+                                    comparison.FieldPath,
+                                    comparison.Status
+                                };
+                            }
+
+                            var hasApplicationIncome = decimal.TryParse(
+                                comparison.ApplicationValue,
+                                NumberStyles.AllowLeadingSign |
+                                NumberStyles.AllowDecimalPoint,
+                                CultureInfo.InvariantCulture,
+                                out var applicationIncome);
+                            var hasDocumentIncome = decimal.TryParse(
+                                comparison.DocumentValue,
+                                NumberStyles.AllowLeadingSign |
+                                NumberStyles.AllowDecimalPoint,
+                                CultureInfo.InvariantCulture,
+                                out var documentIncome);
+                            var isComparable =
+                                comparison.Status is "match" or "mismatch" &&
+                                analysis.ExtractedFields.NetIncome.IsReliable &&
+                                analysis.ExtractedFields.NetIncome.Amount is not null &&
+                                hasApplicationIncome &&
+                                hasDocumentIncome;
+                            var difference = isComparable
+                                ? Math.Abs(applicationIncome - documentIncome)
+                                : (decimal?)null;
+                            var direction = !isComparable
+                                ? null
+                                : documentIncome < applicationIncome
+                                    ? "document_lower_than_application"
+                                    : documentIncome > applicationIncome
+                                        ? "document_higher_than_application"
+                                        : "equal";
+
+                            return (object)new
+                            {
+                                comparison.FieldPath,
+                                comparison.Status,
+                                analysisIsStale = review.AnalysisIsStale,
+                                valuesAreHistorical = review.AnalysisIsStale,
+                                applicationMonthlyNetIncome = new
+                                {
+                                    amount = hasApplicationIncome
+                                        ? applicationIncome
+                                        : (decimal?)null,
+                                    currency = isComparable ? "EUR" : null,
+                                    period = isComparable ? "monthly" : null,
+                                    isHistorical = review.AnalysisIsStale
+                                },
+                                extractedDocumentIncome = new
+                                {
+                                    analysis.ExtractedFields.NetIncome.Amount,
+                                    analysis.ExtractedFields.NetIncome.Currency,
+                                    analysis.ExtractedFields.NetIncome.Period,
+                                    analysis.ExtractedFields.NetIncome.IsReliable,
+                                    isHistorical = review.AnalysisIsStale
+                                },
+                                normalizedComparableCurrency = isComparable ? "EUR" : null,
+                                normalizedComparablePeriod = isComparable ? "monthly" : null,
+                                isComparable,
+                                absoluteDifference = difference,
+                                direction
+                            };
+                        })
+                        .ToArray();
                 return new
                 {
                     metadata.DocumentId,
@@ -239,13 +314,7 @@ public sealed class MortgageGuidanceToolExecutor(
                             income.IsReliable
                         }
                         : null,
-                    comparisons = analysis?.ComparisonResults
-                        .Select(comparison => new
-                        {
-                            comparison.FieldPath,
-                            comparison.Status
-                        })
-                        .ToArray() ?? [],
+                    comparisons,
                     review.Warnings
                 };
             }).ToArray()

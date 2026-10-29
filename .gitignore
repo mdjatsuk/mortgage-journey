@@ -1,2 +1,15 @@
 **/bin/
 **/obj/
+test-results/
+
+# Nuxt 3 frontend
+node_modules/
+.nuxt/
+.output/
+.env
+.env.*
+!.env.example
+
+# Frontend-generated artifacts
+*.tsbuildinfo
+coverage/
