@@ -31,7 +31,7 @@ export function Landing({ onStart, locale }: { onStart: () => void; locale: Loca
             {copy.subheadline}
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-4">
-            <Button onClick={onStart} className="bg-white px-7 text-base text-ink hover:bg-[#e3eee9]">
+            <Button onClick={onStart} className="border border-white/20 bg-white px-7 text-base !text-[#0d1715] shadow-sm hover:bg-[#e3eee9] hover:!text-[#0d1715]">
               {copy.start} <ArrowRight size={20} />
             </Button>
             <span className="flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm text-white/75 backdrop-blur-sm">

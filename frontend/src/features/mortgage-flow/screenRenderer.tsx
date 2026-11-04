@@ -29,7 +29,7 @@ export type ScreenRenderProps = {
   messages: any[]
 }
 
-export const screenRoutes = ['/', '/landing', '/login', '/intake', '/review', '/status', '/offers', '/decision'] as const
+export const screenRoutes = ['/', '/start', '/landing', '/login', '/intake', '/review', '/status', '/offers', '/decision'] as const
 
 export function renderScreen(props: ScreenRenderProps): ReactNode {
   const {

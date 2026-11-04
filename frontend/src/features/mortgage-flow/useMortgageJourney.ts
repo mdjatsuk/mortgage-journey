@@ -54,7 +54,8 @@ export function useMortgageJourney() {
 
   const screen = useMemo(() => {
     const route = location.pathname.replace('/', '') || 'landing'
-    return (route === 'documents' ? 'intake' : route) as Screen
+    const normalized = route === 'start' ? 'landing' : route === 'documents' ? 'intake' : route
+    return normalized as Screen
   }, [location.pathname])
 
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kl.lang') === 'en' ? 'en' : 'et'))
