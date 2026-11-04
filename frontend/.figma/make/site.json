@@ -1,0 +1,11 @@
+{
+  "title": "Mortgage Journey",
+  "description": "Design intuitive user interfaces effortlessly and export clean, ready-to-use UI code to streamline your project development process.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
