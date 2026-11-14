@@ -140,7 +140,17 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     }
     return value
   }
-  const [chat, setChat] = useState<ChatState>({ msgs: [], expecting: null })
+  const [chat, setChat] = useState<ChatState>(() => {
+    try {
+      const stored = localStorage.getItem('kl.intakeChat')
+      if (!stored) return { msgs: [], expecting: null }
+      const parsed = JSON.parse(stored) as ChatState
+      const msgs = Array.isArray(parsed.msgs) ? parsed.msgs.filter((message) => !('typing' in message && message.typing) && message.text) : []
+      return typeof parsed.expecting !== 'undefined' ? { msgs, expecting: parsed.expecting } : { msgs: [], expecting: null }
+    } catch {
+      return { msgs: [], expecting: null }
+    }
+  })
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState<Status>('Draft')
   const [issues, setIssues] = useState<Issue[]>([])
@@ -157,8 +167,12 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   const f = useLoanFigures(app, euribor.rate)
 
   useEffect(() => {
-    localStorage.removeItem('kl.intakeChat')
-  }, [])
+    const persisted: ChatState = {
+      ...chat,
+      msgs: chat.msgs.filter((message) => !('typing' in message && message.typing) && message.text),
+    }
+    localStorage.setItem('kl.intakeChat', JSON.stringify(persisted))
+  }, [chat])
   useEffect(() => {
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [chat.msgs.length, busy])
@@ -218,6 +232,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   useEffect(() => {
     if (initialized.current) return
     initialized.current = true
+    if (chat.msgs.length > 0) return
     setChat({ msgs: [], expecting: 'kinnisvara_ostu_muugi_hind' })
     const patch: Partial<Application> = {}
     const teada = new Set(app.teada ?? [])

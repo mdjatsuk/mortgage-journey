@@ -49,6 +49,12 @@ function load<T>(key: string, fallback: T): T {
   }
 }
 
+function clearJourneyOnPageLoad() {
+  for (const key of ['kl.screen', 'kl.state', 'kl.app', 'kl.docs', 'kl.banks', 'kl.chosen', 'kl.intakeChat', 'kl.apiId', 'kl.apiToken', 'kl.pendingBanks']) {
+    localStorage.removeItem(key)
+  }
+}
+
 export function useMortgageJourney() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -59,7 +65,11 @@ export function useMortgageJourney() {
     return normalized as Screen
   }, [location.pathname])
 
-  const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kl.lang') === 'en' ? 'en' : 'et'))
+  const [locale, setLocale] = useState<Locale>(() => {
+    clearJourneyOnPageLoad()
+    localStorage.removeItem('kl.lang')
+    return 'et'
+  })
   const [appState, setAppState] = useState<AppState>(() => load('kl.state', 'draft'))
   const [app, setApp] = useState<Application>(() => {
     const stored = load('kl.app', EMPTY_APP)
@@ -76,6 +86,14 @@ export function useMortgageJourney() {
   const euribor = useEuribor()
   const id = useRef(0)
   const introScreen = useRef<Screen | null>(null)
+  const hasJourney = useMemo(() => {
+    try {
+      const chat = JSON.parse(localStorage.getItem('kl.intakeChat') ?? 'null') as { msgs?: unknown[] } | null
+      return Boolean(chat?.msgs?.length || app.teada?.length || appState !== 'draft')
+    } catch {
+      return Boolean(app.teada?.length || appState !== 'draft')
+    }
+  }, [app.teada, appState])
 
   const setScreen = useCallback(
     (next: Screen) => {
@@ -213,6 +231,7 @@ export function useMortgageJourney() {
     showBack,
     stream,
     agent,
+    hasJourney,
     say,
     setAppState,
     ranking: ranked,

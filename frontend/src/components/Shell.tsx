@@ -6,17 +6,17 @@ import { AgentAvatar, Typing } from './ui'
 
 export const STEPS = ['Andmed ja dokumendid', 'Ülevaade', 'Pakkumised', 'Otsus']
 
-export function TopBar({ step, name, progress, locale, onToggleLanguage }: { step: number; name?: string; progress?: number; locale: Locale; onToggleLanguage: () => void }) {
+export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome }: { step: number; name?: string; progress?: number; locale: Locale; onToggleLanguage: () => void; onHome: () => void }) {
   const copy = appCopy[locale]
   return (
     <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-8 px-4 sm:px-8">
-        <div className="flex shrink-0 items-center gap-2">
+        <button type="button" onClick={onHome} className="flex shrink-0 items-center gap-2 text-left" aria-label={copy.appTitle}>
           <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
             <path d="M3 12.5 13 4l10 8.5V22a1 1 0 0 1-1 1h-6v-6h-6v6H4a1 1 0 0 1-1-1z" fill="none" stroke="var(--color-accent)" strokeWidth="2.2" strokeLinejoin="round" />
           </svg>
           <span className="font-display text-[1.35rem] tracking-tight">{copy.appTitle}</span>
-        </div>
+        </button>
 
         {step >= 0 && progress !== undefined && (
           <div className="mx-auto flex max-w-xl flex-1 items-center gap-3" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={locale === 'et' ? 'Taotluse valmidus' : 'Application readiness'}>

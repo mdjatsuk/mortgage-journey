@@ -30,6 +30,7 @@ export default function App() {
     euribor,
     messages,
     setAppState,
+    hasJourney,
   } = useMortgageJourney()
 
   const body = renderScreen({
@@ -51,6 +52,7 @@ export default function App() {
     stream,
     euribor,
     messages,
+    hasJourney,
   })
 
   return (
@@ -58,6 +60,7 @@ export default function App() {
       <TopBar
         locale={locale}
         onToggleLanguage={() => setLocale((current) => (current === 'et' ? 'en' : 'et'))}
+        onHome={() => setScreen('landing')}
         step={STEPPER[screen]}
         name={screen !== 'landing' && getApiToken() ? app.nimi || undefined : undefined}
         progress={progress}

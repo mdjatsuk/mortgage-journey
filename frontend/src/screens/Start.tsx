@@ -6,7 +6,7 @@ import { authenticateWithSmartId } from '../lib/api'
 
 const HERO_IMG = 'https://images.unsplash.com/photo-1772797583328-f83bc3f94f80?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1600'
 
-export function Landing({ onStart, locale }: { onStart: () => void; locale: Locale }) {
+export function Landing({ onStart, locale, hasJourney }: { onStart: () => void; locale: Locale; hasJourney: boolean }) {
   const copy = appCopy[locale]
   const steps = [
     { icon: UserRound, t: copy.steps[0], d: copy.stepDesc[0] },
@@ -32,7 +32,7 @@ export function Landing({ onStart, locale }: { onStart: () => void; locale: Loca
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-4">
             <Button onClick={onStart} className="border border-white/20 bg-white px-7 text-base !text-[#0d1715] shadow-sm hover:bg-[#e3eee9] hover:!text-[#0d1715]">
-              {copy.start} <ArrowRight size={20} />
+              {hasJourney ? copy.resume : copy.start} <ArrowRight size={20} />
             </Button>
             <span className="flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm text-white/75 backdrop-blur-sm">
               <ShieldCheck size={16} className="text-[#bfe0d4]" /> {copy.privacy}

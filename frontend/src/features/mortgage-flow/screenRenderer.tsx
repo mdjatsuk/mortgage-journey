@@ -28,6 +28,7 @@ export type ScreenRenderProps = {
   stream: any
   euribor: { rate: number }
   messages: any[]
+  hasJourney: boolean
 }
 
 export const screenRoutes = ['/', '/start', '/landing', '/login', '/intake', '/review', '/status', '/offers', '/decision'] as const
@@ -51,6 +52,7 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     banks,
     stream,
     euribor,
+    hasJourney,
   } = props
 
   switch (screen) {
@@ -58,11 +60,8 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
       return (
         <Landing
           locale={locale}
+          hasJourney={hasJourney}
           onStart={() => {
-            set({ nimi: '', isikukood: '' })
-            setApiToken(null)
-            localStorage.removeItem('kl.intakeChat')
-            localStorage.removeItem('kl.apiId')
             setScreen('intake')
           }}
         />
