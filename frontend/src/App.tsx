@@ -1,0 +1,90 @@
+import { ArrowLeft } from 'lucide-react'
+import { Route, Routes } from 'react-router-dom'
+import { AgentPanel, TopBar } from './components/Shell'
+import { renderScreen, screenRoutes } from './features/mortgage-flow/screenRenderer'
+import { STEPPER, useMortgageJourney } from './features/mortgage-flow/useMortgageJourney'
+
+export default function App() {
+  const {
+    screen,
+    locale,
+    setLocale,
+    app,
+    docs,
+    set,
+    setDocs,
+    setBanks,
+    setChosen,
+    setScreen,
+    back,
+    showBack,
+    ask,
+    say,
+    loading,
+    agent,
+    progress,
+    chosenOffer,
+    backendOffers,
+    setBackendOffers,
+    banks,
+    stream,
+    euribor,
+    messages,
+    setAppState,
+  } = useMortgageJourney()
+
+  const body = renderScreen({
+    screen,
+    locale,
+    app,
+    docs,
+    set,
+    setDocs,
+    setBanks,
+    setChosen,
+    setScreen,
+    setAppState,
+    ask,
+    say,
+    loading,
+    chosenOffer,
+    backendOffers,
+    setBackendOffers,
+    banks,
+    stream,
+    euribor,
+    messages,
+  })
+
+  return (
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4f9f6_0%,_#eef3f1_30%,_#f5f2ee_100%)] text-ink">
+      <TopBar
+        locale={locale}
+        onToggleLanguage={() => setLocale((current) => (current === 'et' ? 'en' : 'et'))}
+        step={STEPPER[screen]}
+        name={app.nimi || undefined}
+        progress={progress}
+      />
+
+      <div className="mx-auto flex max-w-[1400px] gap-6 px-3 pb-8 pt-4 sm:px-6 lg:px-8">
+        <main className="min-w-0 flex-1">
+          {showBack && (
+            <div className="px-4 pt-6 sm:px-8">
+              <button onClick={back} className="inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 pl-2 text-sm text-muted transition hover:bg-black/5 hover:text-ink">
+                <ArrowLeft size={16} /> {locale === 'et' ? 'Tagasi' : 'Back'}
+              </button>
+            </div>
+          )}
+
+          <Routes>
+            {screenRoutes.map((route) => (
+              <Route key={route} path={route} element={body} />
+            ))}
+          </Routes>
+        </main>
+
+        {screen !== 'intake' && <AgentPanel locale={locale} agent={agent} messages={messages} onAsk={ask} />}
+      </div>
+    </div>
+  )
+}

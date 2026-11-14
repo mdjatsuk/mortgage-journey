@@ -1,0 +1,63 @@
+@import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,600&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Source Sans 3', ui-sans-serif, system-ui, sans-serif;
+  --color-canvas: #f6f4ef;
+  --color-ink: #1c2321;
+  --color-muted: #56615d;
+  --color-line: #e4e0d6;
+  --color-accent: #2f6b5e;
+  --color-accent-soft: #e3eee9;
+  --color-accent-deep: #214c43;
+  --color-warn: #8a510f;
+  --color-warn-soft: #fbf1e1;
+  --color-bad: #a33a2c;
+  --color-bad-soft: #f9e6e2;
+}
+
+html {
+  font-size: 17px;
+}
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+input[type='range'] {
+  accent-color: var(--color-accent);
+  width: 100%;
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.fade-up { animation: fadeUp 0.35s ease-out both; }
+
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #ece8df 0%, #f7f4ee 50%, #ece8df 100%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+
+@keyframes dot {
+  0%, 80%, 100% { opacity: 0.25; }
+  40% { opacity: 1; }
+}
+.typing span { animation: dot 1.2s infinite; }
+.typing span:nth-child(2) { animation-delay: 0.15s; }
+.typing span:nth-child(3) { animation-delay: 0.3s; }
+
+/* Bank-style headings: same sans as body, heavier and tighter */
+.font-display {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
