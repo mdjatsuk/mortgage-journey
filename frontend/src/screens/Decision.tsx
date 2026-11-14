@@ -22,15 +22,13 @@ const bankScript = (bank: string, locale: Locale) =>
         'Once these are ready, I will send you the contract draft for review and reserve a notary appointment. Please ask if anything is unclear!',
       ]
 
-export function Decision({ offer, amount, years, locale, onConfirm }: { offer: Scored; amount: number; years: number; locale: Locale; onConfirm?: () => Promise<void> }) {
+export function Decision({ offer, amount, years, locale }: { offer: Scored; amount: number; years: number; locale: Locale }) {
   const copy = appCopy[locale]
   const key = `kl.decision.${offer.bank}`
   const [phase, setPhase] = useState<Phase>(() => (localStorage.getItem(key) as Phase) || 'review')
   const [agree, setAgree] = useState(false)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [q, setQ] = useState('')
-  const [confirming, setConfirming] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const id = useRef(0)
   const end = useRef<HTMLDivElement>(null)
 
@@ -96,21 +94,8 @@ export function Decision({ offer, amount, years, locale, onConfirm }: { offer: S
             </label>
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setPhase('review')}>{copy.backDecision}</Button>
-              <Button
-                disabled={!agree || confirming}
-                onClick={() => {
-                  setConfirming(true)
-                  setError(null)
-                  void (onConfirm?.() ?? Promise.resolve())
-                    .then(() => setPhase('confirmed'))
-                    .catch((reason) => setError(reason instanceof Error ? reason.message : 'Unable to submit the application.'))
-                    .finally(() => setConfirming(false))
-                }}
-              >
-                {confirming ? (locale === 'et' ? 'Saadan…' : 'Submitting…') : copy.confirm}
-              </Button>
+              <Button disabled={!agree} onClick={() => setPhase('confirmed')}>{copy.confirm}</Button>
             </div>
-            {error && <p className="mt-3 text-sm text-red-700">{error}</p>}
           </div>
         )}
       </Card>

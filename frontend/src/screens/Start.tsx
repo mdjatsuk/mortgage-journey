@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Clock, FileCheck2, Landmark, ShieldCheck, Smartphone, UserRound, Send, Loader2 } from 'lucide-react'
 import { Button, Card, Field, cx, inputCls } from '../components/ui'
 import { appCopy, type Locale } from '../i18n'
-import { authenticateWithMockSmartId } from '../lib/api'
+import { authenticateWithSmartId } from '../lib/api'
 
 const HERO_IMG = 'https://images.unsplash.com/photo-1772797583328-f83bc3f94f80?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1600'
 
-export function Landing({ onStart, locale }: { onStart: () => void; locale: Locale }) {
+export function Landing({ onStart, locale, hasJourney }: { onStart: () => void; locale: Locale; hasJourney: boolean }) {
   const copy = appCopy[locale]
   const steps = [
     { icon: UserRound, t: copy.steps[0], d: copy.stepDesc[0] },
@@ -32,7 +32,7 @@ export function Landing({ onStart, locale }: { onStart: () => void; locale: Loca
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-4">
             <Button onClick={onStart} className="border border-white/20 bg-white px-7 text-base !text-[#0d1715] shadow-sm hover:bg-[#e3eee9] hover:!text-[#0d1715]">
-              {copy.start} <ArrowRight size={20} />
+              {hasJourney ? copy.resume : copy.start} <ArrowRight size={20} />
             </Button>
             <span className="flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm text-white/75 backdrop-blur-sm">
               <ShieldCheck size={16} className="text-[#bfe0d4]" /> {copy.privacy}
@@ -62,7 +62,7 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
   const [phase, setPhase] = useState<'code' | 'verify'>('code')
   const method = 'Smart-ID'
   const [code, setCode] = useState('')
-  const valid = /^[1-6]\d{10}$/.test(code)
+  const valid = code.length > 0
 
   const done = useRef(onDone)
   done.current = onDone
@@ -71,8 +71,8 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
     const t = setTimeout(() => {
       void (async () => {
         try {
-          await authenticateWithMockSmartId(code)
-          done.current('Smart-ID kasutaja', code)
+          const identity = await authenticateWithSmartId(code)
+          done.current(identity.displayName, code)
         } catch {
           setPhase('code')
         }
@@ -88,8 +88,8 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
           <>
             <h1 className="font-display text-3xl">{copy.login}</h1>
             <div className="mt-6">
-              <Field label={copy.personalCode} hint={code && !valid ? (locale === 'et' ? 'Isikukood on 11 numbrit, näiteks 49001010000.' : 'Personal code must contain 11 digits, for example 49001010000.') : undefined}>
-                <input inputMode="numeric" maxLength={11} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="49001010000" className={cx(inputCls, 'tracking-widest')} />
+              <Field label={copy.personalCode}>
+                <input inputMode="numeric" maxLength={11} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className={cx(inputCls, 'tracking-widest')} />
               </Field>
             </div>
             <Button className="mt-6 w-full" disabled={!valid} onClick={() => setPhase('verify')}>

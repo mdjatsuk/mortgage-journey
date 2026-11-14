@@ -56,7 +56,7 @@ export function Status({ banks, statuses, events, onRetry, onViewOffers, onLeave
                 <AgentAvatar id={e.agent} />
                 <div>
                   <p className="text-sm text-muted">
-                    {AGENTS[e.agent].name} · {new Date(e.at).toLocaleTimeString('et-EE', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    {copy.agentNames[e.agent]} · {new Date(e.at).toLocaleTimeString(locale === 'et' ? 'et-EE' : 'en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                   </p>
                   <p className={cx(e.status === 'timeout' && 'text-bad')}>{e.text}</p>
                 </div>
@@ -102,7 +102,7 @@ function BankCard({ bank, status, onRetry }: { bank: Bank; status: BankStatus; o
       </ol>
       {status === 'timeout' && (
         <div className="mt-4 rounded-2xl bg-bad-soft p-3 text-sm text-bad">
-          <p className="flex items-center gap-1.5 font-medium"><Clock size={14} /> Pank ei vastanud õigel ajal</p>
+          <p className="flex items-center gap-1.5 font-medium"><Clock size={14} /> {locale === 'et' ? 'Pank ei vastanud õigel ajal' : 'The bank did not respond in time'}</p>
           <button onClick={onRetry} className="mt-2 flex items-center gap-1.5 font-semibold underline underline-offset-4">
             <RotateCcw size={14} /> Proovi uuesti
           </button>

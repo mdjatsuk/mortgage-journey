@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom'
 import { AgentPanel, TopBar } from './components/Shell'
 import { renderScreen, screenRoutes } from './features/mortgage-flow/screenRenderer'
 import { STEPPER, useMortgageJourney } from './features/mortgage-flow/useMortgageJourney'
+import { getApiToken } from './lib/api'
 
 export default function App() {
   const {
@@ -24,13 +25,12 @@ export default function App() {
     agent,
     progress,
     chosenOffer,
-    backendOffers,
-    setBackendOffers,
     banks,
     stream,
     euribor,
     messages,
     setAppState,
+    hasJourney,
   } = useMortgageJourney()
 
   const body = renderScreen({
@@ -48,21 +48,27 @@ export default function App() {
     say,
     loading,
     chosenOffer,
-    backendOffers,
-    setBackendOffers,
     banks,
     stream,
     euribor,
     messages,
+    hasJourney,
   })
+
+  const toggleLanguage = () => {
+    const scrollY = window.scrollY
+    setLocale((current) => (current === 'et' ? 'en' : 'et'))
+    window.requestAnimationFrame(() => window.scrollTo({ top: scrollY, left: window.scrollX, behavior: 'auto' }))
+  }
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4f9f6_0%,_#eef3f1_30%,_#f5f2ee_100%)] text-ink">
       <TopBar
         locale={locale}
-        onToggleLanguage={() => setLocale((current) => (current === 'et' ? 'en' : 'et'))}
+        onToggleLanguage={toggleLanguage}
+        onHome={() => setScreen('landing')}
         step={STEPPER[screen]}
-        name={app.nimi || undefined}
+        name={screen !== 'landing' && getApiToken() ? app.nimi || undefined : undefined}
         progress={progress}
       />
 

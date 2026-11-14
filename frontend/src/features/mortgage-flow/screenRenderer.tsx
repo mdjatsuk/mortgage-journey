@@ -7,7 +7,7 @@ import { Review } from '../../screens/Review'
 import { Status } from '../../screens/Status'
 import { Landing, Login } from '../../screens/Start'
 import type { Screen } from './useMortgageJourney'
-import { generateApplicationOffers, selectAndSubmitApplication, type ScenarioOffer } from '../../lib/api'
+import { api, createAuthenticatedApplication, setApiToken } from '../../lib/api'
 
 export type ScreenRenderProps = {
   screen: Screen
@@ -28,8 +28,7 @@ export type ScreenRenderProps = {
   stream: any
   euribor: { rate: number }
   messages: any[]
-  backendOffers: ScenarioOffer[]
-  setBackendOffers: (value: ScenarioOffer[]) => void
+  hasJourney: boolean
 }
 
 export const screenRoutes = ['/', '/start', '/landing', '/login', '/intake', '/review', '/status', '/offers', '/decision'] as const
@@ -53,44 +52,50 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     banks,
     stream,
     euribor,
-    backendOffers,
-    setBackendOffers,
+    hasJourney,
   } = props
-
-  const toUiOffer = (offer: ScenarioOffer) => ({
-    offerId: offer.id,
-    bank: offer.bankName.replace(' (Simulated)', '').replace('Bank ', 'Pank ') as any,
-    margin: offer.interestMargin,
-    fixed: false,
-    apr: offer.totalInterestRate,
-    fees: Math.max(0, offer.totalRepayment - offer.loanAmount - offer.totalInterestCost),
-    flexibility: 0.5,
-    conditions: offer.conditions,
-    rate: offer.totalInterestRate,
-    monthly: offer.monthlyPayment,
-  })
 
   switch (screen) {
     case 'landing':
-      return <Landing locale={locale} onStart={() => setScreen('login')} />
+      return (
+        <Landing
+          locale={locale}
+          hasJourney={hasJourney}
+          onStart={() => {
+            setScreen('intake')
+          }}
+        />
+      )
     case 'login':
       return (
         <Login
           locale={locale}
-          onDone={(nimi: string, isikukood: string) => {
+          onDone={async (nimi: string, isikukood: string) => {
             set({ nimi, isikukood })
-            setAppState('collecting_info')
-            localStorage.removeItem('kl.intakeChat')
-            localStorage.removeItem('kl.apiId')
-            setScreen('intake')
+            try {
+              const application = { ...app, nimi, isikukood }
+              const applicationId = await createAuthenticatedApplication(application)
+              const selectedBanks = JSON.parse(localStorage.getItem('kl.pendingBanks') ?? '[]') as string[]
+              const offers = await api.generateOffers(applicationId)
+              if (!selectedBanks.length || !offers.length) throw new Error(locale === 'et' ? 'Pakkumisi ei saanud laadida.' : 'Offers could not be loaded.')
+              localStorage.removeItem('kl.pendingBanks')
+              setBanks(selectedBanks)
+              setAppState('sent_to_banks')
+              setScreen('status')
+              say('analysis', locale === 'et' ? 'Taotlus on saadetud valitud pankadele.' : 'The application was sent to the selected banks.')
+              stream.start()
+            } catch (error) {
+              say('analysis', error instanceof Error ? error.message : (locale === 'et' ? 'Taotluse saatmine ebaõnnestus.' : 'Application submission failed.'))
+              setScreen('review')
+            }
           }}
         />
       )
     case 'intake':
       return (
         <Intake
-          app={app}
           locale={locale}
+          app={app}
           set={set}
           euribor={euribor}
           docs={docs}
@@ -116,25 +121,9 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
           app={app}
           docs={docs}
           onEdit={() => setScreen('intake')}
-          onSend={async (selectedBanks: string[]) => {
-            setBanks(selectedBanks)
-            setAppState('sent_to_banks')
-            setScreen('status')
-            say('analysis', `ApplicationPackage v1 loodud ja saadetud: ${selectedBanks.join(', ')}. Annan teada, kui vastused tulevad.`)
-            try {
-              const applicationId = localStorage.getItem('kl.apiId')
-              if (!applicationId) throw new Error(locale === 'et' ? 'Taotlust ei leitud. Täida intake uuesti.' : 'Application not found. Please complete intake again.')
-              const offers = await generateApplicationOffers(applicationId)
-              const apiOffers = offers
-                .filter((offer) => offer.isEligible && selectedBanks.includes(offer.bankName.replace(' (Simulated)', '').replace('Bank ', 'Pank ')))
-                .map(toUiOffer)
-              if (apiOffers.length === 0) throw new Error('Backend returned no eligible offers for the selected banks.')
-              setBanks(apiOffers.map((offer) => offer.bank))
-              setBackendOffers(offers)
-              stream.start()
-            } catch (error) {
-              say('analysis', error instanceof Error ? error.message : 'Pakkumiste laadimine ebaõnnestus. Proovi uuesti.')
-            }
+          onSend={(selectedBanks: string[]) => {
+            localStorage.setItem('kl.pendingBanks', JSON.stringify(selectedBanks))
+            setScreen('login')
           }}
         />
       )
@@ -161,13 +150,13 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
       return (
         <Offers
           locale={locale}
+          locale={locale}
           banks={banks}
           statuses={stream.statuses}
           euribor={euribor.rate}
           amount={app.laenusumma}
           years={app.laenu_tahtaeg_aastates}
           loading={loading}
-          backendOffers={backendOffers}
           onAsk={ask}
           onChoose={(offer: any) => {
             setChosen(offer.bank)
@@ -177,19 +166,7 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
         />
       )
     case 'decision':
-      return chosenOffer ? (
-        <Decision
-          locale={locale}
-          offer={chosenOffer}
-          amount={app.laenusumma}
-          years={app.laenu_tahtaeg_aastates}
-          onConfirm={async () => {
-            const applicationId = localStorage.getItem('kl.apiId')
-            if (!applicationId || !chosenOffer.offerId) throw new Error('Application offer is unavailable.')
-            await selectAndSubmitApplication(applicationId, chosenOffer.offerId)
-          }}
-        />
-      ) : null
+      return chosenOffer ? <Decision locale={locale} offer={chosenOffer} amount={app.laenusumma} years={app.laenu_tahtaeg_aastates} /> : null
     default:
       return null
   }

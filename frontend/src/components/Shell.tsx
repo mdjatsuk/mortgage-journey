@@ -1,42 +1,66 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronUp, PanelRightClose, PanelRightOpen, Send, X } from 'lucide-react'
-import { AGENTS, type AgentId } from '../data'
+import type { AgentId } from '../data'
 import { appCopy, type Locale } from '../i18n'
-import { AgentAvatar, Typing } from './ui'
+import { AgentAvatar, Typing, cx } from './ui'
 
 export const STEPS = ['Andmed ja dokumendid', 'Ülevaade', 'Pakkumised', 'Otsus']
+const STEP_LABELS = {
+  et: STEPS,
+  en: ['Data and documents', 'Review', 'Offers', 'Decision'],
+} as const
 
-export function TopBar({ step, name, progress, locale, onToggleLanguage }: { step: number; name?: string; progress?: number; locale: Locale; onToggleLanguage: () => void }) {
+export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome }: { step: number; name?: string; progress?: number; locale: Locale; onToggleLanguage: () => void; onHome: () => void }) {
   const copy = appCopy[locale]
   return (
-    <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md">
+    <header className="sticky top-0 z-30 h-16 overflow-anchor-none bg-white/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-8 px-4 sm:px-8">
-        <div className="flex shrink-0 items-center gap-2">
+        <button type="button" onClick={onHome} className="flex shrink-0 items-center gap-2 text-left" aria-label={copy.appTitle}>
           <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
             <path d="M3 12.5 13 4l10 8.5V22a1 1 0 0 1-1 1h-6v-6h-6v6H4a1 1 0 0 1-1-1z" fill="none" stroke="var(--color-accent)" strokeWidth="2.2" strokeLinejoin="round" />
           </svg>
           <span className="font-display text-[1.35rem] tracking-tight">{copy.appTitle}</span>
-        </div>
+        </button>
 
         {step >= 0 && progress !== undefined && (
           <div className="mx-auto flex max-w-xl flex-1 items-center gap-3" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={locale === 'et' ? 'Taotluse valmidus' : 'Application readiness'}>
             <span className="hidden shrink-0 text-sm text-muted sm:inline">{progress === 100 ? copy.complete : copy.progress}</span>
-            <span className="h-2 flex-1 overflow-hidden rounded-full bg-line">
-              <span className="block h-full rounded-full bg-accent transition-[width] duration-700 ease-out" style={{ width: `${progress}%` }} />
-            </span>
+            <div className="relative flex-1">
+              <span className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-line">
+                <span className="block h-full rounded-full bg-accent transition-[width] duration-700 ease-out" style={{ width: `${progress}%` }} />
+              </span>
+              <div className="relative flex justify-between">
+                {STEP_LABELS[locale].map((label, index) => {
+                  const completed = index < step
+                  const active = index === step
+                  return (
+                    <span
+                      key={label}
+                      title={label}
+                      aria-label={label}
+                      className={cx(
+                        'grid size-5 place-items-center rounded-full border-2 bg-white transition-colors duration-500',
+                        completed || active ? 'border-accent' : 'border-line',
+                      )}
+                    >
+                      <span className={cx('size-2 rounded-full transition-colors duration-500', completed ? 'bg-accent' : active ? 'bg-accent/70' : 'bg-line')} />
+                    </span>
+                  )
+                })}
+              </div>
+            </div>
             <span className="w-11 shrink-0 text-right text-sm font-semibold tabular-nums text-accent-deep">{progress}%</span>
           </div>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-2.5 text-sm">
-          <button type="button" onClick={onToggleLanguage} className="rounded-full border border-line bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted transition hover:border-accent hover:text-accent-deep">
+          <button type="button" onClick={onToggleLanguage} className="h-6 w-8 rounded-full border border-line bg-white px-0 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted transition hover:border-accent hover:text-accent-deep">
             {locale === 'et' ? 'EN' : 'ET'}
           </button>
           {name ? (
             <>
               <span className="hidden text-right leading-tight md:block">
                 <span className="block font-medium">{name}</span>
-                <span className="block text-xs text-muted">Smart-ID</span>
               </span>
               <span className="grid size-9 place-items-center rounded-full bg-accent-soft font-semibold text-accent-deep">
                 {name.split(' ').map((p) => p[0]).join('')}
@@ -89,9 +113,9 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
         </div>
         <div className="min-w-0">
           <p className="text-xs uppercase tracking-wider text-muted">{copy.current}</p>
-          <p className="font-semibold">{AGENTS[agent].name}</p>
+          <p className="font-semibold">{copy.agentNames[agent]}</p>
         </div>
-        <button onClick={() => setOpen(false)} className="ml-auto rounded-full p-2 text-muted hover:bg-black/5 lg:hidden" aria-label="Sulge">
+        <button onClick={() => setOpen(false)} className="ml-auto rounded-full p-2 text-muted hover:bg-black/5 lg:hidden" aria-label={copy.close}>
           <X size={20} />
         </button>
         <button onClick={() => setHidden(true)} className="ml-auto hidden items-center gap-1 rounded-full px-3 py-1.5 text-sm text-muted hover:bg-black/5 hover:text-ink lg:flex" aria-label={copy.hideAssistant}>
@@ -108,7 +132,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
             <div key={m.id} className="fade-up flex gap-2.5">
               <AgentAvatar id={m.agent!} size={28} />
               <div className="min-w-0">
-                <p className="mb-1 text-xs font-medium text-muted">{AGENTS[m.agent!].name}</p>
+                <p className="mb-1 text-xs font-medium text-muted">{copy.agentNames[m.agent!]}</p>
                 <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-2.5 leading-relaxed">{m.typing ? <Typing /> : m.text}</div>
               </div>
             </div>
@@ -145,7 +169,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
         <button
           onClick={() => setHidden(false)}
           className="fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-center gap-3 rounded-l-2xl border border-r-0 border-line bg-white px-2 py-4 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.25)] transition hover:pr-3 lg:flex"
-          aria-label="Näita assistenti"
+          aria-label={copy.showAssistant}
         >
           <span className="relative">
             <AgentAvatar id={agent} size={34} />
@@ -164,7 +188,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
           <button onClick={() => setOpen(true)} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
             <AgentAvatar id={agent} size={40} />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">{AGENTS[agent].name}</p>
+              <p className="text-sm font-semibold">{copy.agentNames[agent]}</p>
               <p className="truncate text-sm text-muted">{last?.text ?? copy.chatHint}</p>
             </div>
             <ChevronUp size={20} className="text-muted" />

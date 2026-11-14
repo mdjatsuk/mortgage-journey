@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { type ChatMsg } from '../../components/Shell'
-import { BANKS, DOCS, EMPTY_APP, answer, type AgentId, type AppState, type Application, type Bank, type Doc } from '../../data'
+import { BANKS, DOCS, EMPTY_APP, answer, answerEnglish, type AgentId, type AppState, type Application, type Bank, type Doc } from '../../data'
 import type { Locale } from '../../i18n'
 import { useEuribor } from '../../lib/loan'
-import type { ScenarioOffer } from '../../lib/api'
-import { askCopilot } from '../../lib/api'
 import { REQUIRED, isKnown } from '../../lib/extract'
-import { useMockEventStream, type BankEvent } from '../../lib/events'
+import { localizeBankEvent, useMockEventStream, type BankEvent } from '../../lib/events'
+import { getApiToken } from '../../lib/api'
 import { scoreOffers, type Scored } from '../../screens/Offers'
 
 export type Screen = 'landing' | 'login' | 'intake' | 'review' | 'status' | 'offers' | 'decision'
@@ -35,10 +34,16 @@ export const SCREEN_AGENT: Record<Screen, AgentId> = {
 }
 
 const INTRO: Partial<Record<Screen, [AgentId, string]>> = {
-  landing: ['intake', 'Tere! Olen sinu Andmete assistent. Küsi minult julgelt, kui mõni sõna on võõras.'],
+  landing: ['intake', 'Tere! Olen sinu Andmete assistent.'],
   review: ['intake', 'Peaaegu valmis! Vaata andmed üle ja vali, millistele pankadele need saadame.'],
   offers: ['explainer', 'Järjestasin pakkumised KKM järgi – see näitab laenu tegelikku kogukulu koos tasudega.'],
   decision: ['explainer', 'Hea valik! Siit edasi suhtled otse pangaga – mina olen kõrval, kui midagi vaja selgitada.'],
+}
+
+const INTRO_TRANSLATIONS: Record<string, string> = {
+  'Järjestasin pakkumised KKM järgi – see näitab laenu tegelikku kogukulu koos tasudega.': 'I ranked the offers by APR, which shows the total cost of the loan including fees.',
+  'Hea valik! Siit edasi suhtled otse pangaga – mina olen kõrval, kui midagi vaja selgitada.': 'Good choice! From here you will communicate directly with the bank, and I will be here if you need an explanation.',
+  'Peaaegu valmis! Vaata andmed üle ja vali, millistele pankadele need saadame.': 'Almost ready! Review the details and choose which banks should receive them.',
 }
 
 function load<T>(key: string, fallback: T): T {
@@ -47,6 +52,12 @@ function load<T>(key: string, fallback: T): T {
     return value ? (JSON.parse(value) as T) : fallback
   } catch {
     return fallback
+  }
+}
+
+function clearJourneyOnPageLoad() {
+  for (const key of ['kl.screen', 'kl.state', 'kl.app', 'kl.docs', 'kl.banks', 'kl.chosen', 'kl.intakeChat', 'kl.apiId', 'kl.apiToken', 'kl.pendingBanks']) {
+    localStorage.removeItem(key)
   }
 }
 
@@ -60,17 +71,35 @@ export function useMortgageJourney() {
     return normalized as Screen
   }, [location.pathname])
 
-  const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kl.lang') === 'en' ? 'en' : 'et'))
+  const [locale, setLocale] = useState<Locale>(() => {
+    clearJourneyOnPageLoad()
+    localStorage.removeItem('kl.lang')
+    return 'et'
+  })
   const [appState, setAppState] = useState<AppState>(() => load('kl.state', 'draft'))
-  const [app, setApp] = useState<Application>(() => ({ ...EMPTY_APP, ...load('kl.app', EMPTY_APP) }))
-  const [docs, setDocs] = useState<Doc[]>(() => load('kl.docs', DOCS))
+  const [app, setApp] = useState<Application>(() => {
+    const stored = load('kl.app', EMPTY_APP)
+    return { ...EMPTY_APP, ...stored, ...(getApiToken() ? {} : { nimi: '', isikukood: '' }) }
+  })
+  const [docs, setDocs] = useState<Doc[]>(() => {
+    localStorage.removeItem('kl.docs')
+    return DOCS.map((doc) => ({ ...doc, status: 'missing' as const, fileName: undefined, feedback: undefined, optional: true }))
+  })
   const [banks, setBanks] = useState<Bank[]>(() => load('kl.banks', [...BANKS]))
   const [chosen, setChosen] = useState<Bank | null>(() => load('kl.chosen', null))
-  const [backendOffers, setBackendOffers] = useState<ScenarioOffer[]>(() => load('kl.backendOffers', []))
   const [loading, setLoading] = useState(false)
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const euribor = useEuribor()
   const id = useRef(0)
+  const introScreen = useRef<Screen | null>(null)
+  const hasJourney = useMemo(() => {
+    try {
+      const chat = JSON.parse(localStorage.getItem('kl.intakeChat') ?? 'null') as { msgs?: unknown[] } | null
+      return Boolean(chat?.msgs?.length || app.teada?.length || appState !== 'draft')
+    } catch {
+      return Boolean(app.teada?.length || appState !== 'draft')
+    }
+  }, [app.teada, appState])
 
   const setScreen = useCallback(
     (next: Screen) => {
@@ -81,9 +110,9 @@ export function useMortgageJourney() {
   )
 
   useEffect(() => {
-    const payload: Record<string, unknown> = { screen, state: appState, app, docs, banks, chosen, backendOffers, lang: locale }
+    const payload: Record<string, unknown> = { screen, state: appState, app, docs, banks, chosen, lang: locale }
     Object.entries(payload).forEach(([key, value]) => localStorage.setItem(`kl.${key}`, JSON.stringify(value)))
-  }, [screen, appState, app, docs, banks, chosen, backendOffers, locale])
+  }, [screen, appState, app, docs, banks, chosen, locale])
 
   useEffect(() => {
     document.documentElement.lang = locale
@@ -100,16 +129,17 @@ export function useMortgageJourney() {
   const ask = useCallback(
     (question: string) => {
       setMessages((current) => [...current, { id: ++id.current, from: 'user', text: question }])
-      void askCopilot(question, locale)
-        .then((response) => say('explainer', response.message, 900))
-        .catch(() => say('explainer', answer(question), 900))
+      say('explainer', locale === 'en' ? answerEnglish(question) : answer(question), 900)
     },
     [locale, say],
   )
 
   const onEvent = useCallback(
-    (event: BankEvent) => say(event.agent, event.text, event.agent === 'analysis' && event.status === 'offer' ? 1200 : 600),
-    [say],
+    (event: BankEvent) => {
+      const localized = localizeBankEvent(event, locale)
+      say(localized.agent, localized.text, localized.agent === 'analysis' && localized.status === 'offer' ? 1200 : 600)
+    },
+    [locale, say],
   )
 
   const stream = useMockEventStream(onEvent)
@@ -130,8 +160,14 @@ export function useMortgageJourney() {
 
   useEffect(() => {
     const intro = INTRO[screen]
-    if (intro) {
-      say(intro[0], intro[1], 500)
+    if (intro && introScreen.current !== screen) {
+      introScreen.current = screen
+      say(intro[0], locale === 'et' ? intro[1] : ({
+        landing: 'Hello! I am your Data Assistant.',
+        review: 'Almost ready! Review the details and choose which banks should receive them.',
+        offers: 'I ranked the offers by APR, which shows the total cost of the loan including fees.',
+        decision: 'Good choice! From here you will communicate directly with the bank.',
+      }[screen] ?? intro[1]), 500)
     }
 
     if (screen === 'offers') {
@@ -143,6 +179,15 @@ export function useMortgageJourney() {
     window.scrollTo({ top: 0 })
   }, [screen, say])
 
+  useEffect(() => {
+    if (locale !== 'en') return
+    setMessages((current) => current.map((message) => {
+      if (message.from !== 'agent' || !message.text) return message
+      const eventText = localizeBankEvent({ at: 0, bank: 'Pank A', status: 'processing', agent: message.agent ?? 'explainer', text: message.text }, locale).text
+      return { ...message, text: INTRO_TRANSLATIONS[eventText] ?? eventText }
+    }))
+  }, [locale])
+
   const back = useCallback(() => {
     const currentIndex = SCREEN_ORDER.indexOf(screen)
     const previousScreen = SCREEN_ORDER[Math.max(0, currentIndex - 1)]
@@ -152,7 +197,7 @@ export function useMortgageJourney() {
       offers: 'status',
       status: 'review',
       review: 'intake',
-      intake: 'login',
+      intake: 'landing',
     }
 
     const target = fallbackByScreen[screen] ?? previousScreen
@@ -188,8 +233,6 @@ export function useMortgageJourney() {
     banks,
     chosen,
     chosenOffer,
-    backendOffers,
-    setBackendOffers,
     docs,
     euribor,
     loading,
@@ -206,6 +249,7 @@ export function useMortgageJourney() {
     showBack,
     stream,
     agent,
+    hasJourney,
     say,
     setAppState,
     ranking: ranked,
