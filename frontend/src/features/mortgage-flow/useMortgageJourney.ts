@@ -5,7 +5,7 @@ import { BANKS, DOCS, EMPTY_APP, answer, answerEnglish, type AgentId, type AppSt
 import type { Locale } from '../../i18n'
 import { useEuribor } from '../../lib/loan'
 import { REQUIRED, isKnown } from '../../lib/extract'
-import { useMockEventStream, type BankEvent } from '../../lib/events'
+import { localizeBankEvent, useMockEventStream, type BankEvent } from '../../lib/events'
 import { getApiToken } from '../../lib/api'
 import { scoreOffers, type Scored } from '../../screens/Offers'
 
@@ -38,6 +38,12 @@ const INTRO: Partial<Record<Screen, [AgentId, string]>> = {
   review: ['intake', 'Peaaegu valmis! Vaata andmed üle ja vali, millistele pankadele need saadame.'],
   offers: ['explainer', 'Järjestasin pakkumised KKM järgi – see näitab laenu tegelikku kogukulu koos tasudega.'],
   decision: ['explainer', 'Hea valik! Siit edasi suhtled otse pangaga – mina olen kõrval, kui midagi vaja selgitada.'],
+}
+
+const INTRO_TRANSLATIONS: Record<string, string> = {
+  'Järjestasin pakkumised KKM järgi – see näitab laenu tegelikku kogukulu koos tasudega.': 'I ranked the offers by APR, which shows the total cost of the loan including fees.',
+  'Hea valik! Siit edasi suhtled otse pangaga – mina olen kõrval, kui midagi vaja selgitada.': 'Good choice! From here you will communicate directly with the bank, and I will be here if you need an explanation.',
+  'Peaaegu valmis! Vaata andmed üle ja vali, millistele pankadele need saadame.': 'Almost ready! Review the details and choose which banks should receive them.',
 }
 
 function load<T>(key: string, fallback: T): T {
@@ -129,8 +135,11 @@ export function useMortgageJourney() {
   )
 
   const onEvent = useCallback(
-    (event: BankEvent) => say(event.agent, event.text, event.agent === 'analysis' && event.status === 'offer' ? 1200 : 600),
-    [say],
+    (event: BankEvent) => {
+      const localized = localizeBankEvent(event, locale)
+      say(localized.agent, localized.text, localized.agent === 'analysis' && localized.status === 'offer' ? 1200 : 600)
+    },
+    [locale, say],
   )
 
   const stream = useMockEventStream(onEvent)
@@ -169,6 +178,15 @@ export function useMortgageJourney() {
 
     window.scrollTo({ top: 0 })
   }, [screen, say])
+
+  useEffect(() => {
+    if (locale !== 'en') return
+    setMessages((current) => current.map((message) => {
+      if (message.from !== 'agent' || !message.text) return message
+      const eventText = localizeBankEvent({ at: 0, bank: 'Pank A', status: 'processing', agent: message.agent ?? 'explainer', text: message.text }, locale).text
+      return { ...message, text: INTRO_TRANSLATIONS[eventText] ?? eventText }
+    }))
+  }, [locale])
 
   const back = useCallback(() => {
     const currentIndex = SCREEN_ORDER.indexOf(screen)

@@ -55,11 +55,17 @@ export default function App() {
     hasJourney,
   })
 
+  const toggleLanguage = () => {
+    const scrollY = window.scrollY
+    setLocale((current) => (current === 'et' ? 'en' : 'et'))
+    window.requestAnimationFrame(() => window.scrollTo({ top: scrollY, left: window.scrollX, behavior: 'auto' }))
+  }
+
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4f9f6_0%,_#eef3f1_30%,_#f5f2ee_100%)] text-ink">
       <TopBar
         locale={locale}
-        onToggleLanguage={() => setLocale((current) => (current === 'et' ? 'en' : 'et'))}
+        onToggleLanguage={toggleLanguage}
         onHome={() => setScreen('landing')}
         step={STEPPER[screen]}
         name={screen !== 'landing' && getApiToken() ? app.nimi || undefined : undefined}

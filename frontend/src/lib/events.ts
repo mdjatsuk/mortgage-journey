@@ -1,10 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgentId, Bank } from '../data'
+import type { Locale } from '../i18n'
 
 export type BankStatus = 'sent' | 'processing' | 'offer' | 'declined' | 'timeout'
 
 // Same shape a real SSE / WebSocket backend would push
 export type BankEvent = { at: number; bank: Bank; status: BankStatus; agent: AgentId; text: string }
+
+const EVENT_TRANSLATIONS: Record<string, string> = {
+  'Pank A võttis taotluse menetlusse.': 'Bank A has started processing the application.',
+  'Pank B võttis taotluse menetlusse.': 'Bank B has started processing the application.',
+  'Pank C võttis taotluse menetlusse.': 'Bank C has started processing the application.',
+  'Pank B saatis pakkumise — vaatan üle…': 'Bank B sent an offer — reviewing it…',
+  'Pank B marginaal on madal (1,49%), aga lepingutasu on teistest kõrgem. Arvestan mõlemat.': 'Bank B has a low margin (1.49%), but its contract fee is higher than the others. I am considering both.',
+  'Pank A saatis pakkumise — võrdlen Pank B-ga…': 'Bank A sent an offer — comparing it with Bank B…',
+  'Pank A on keskel: veidi kõrgem intress, aga väiksemad tasud ja paindlikumad tingimused.': 'Bank A is in the middle: a slightly higher interest rate, but lower fees and more flexible terms.',
+  'Pank C ei ole õigel ajal vastanud. Võid oodata või proovida uuesti – kahe pakkumisega saab juba võrrelda.': 'Bank C did not respond in time. You can wait or try again — two offers are already enough for a comparison.',
+  'Saatsin taotluse Pank C-le uuesti.': 'I sent the application to Bank C again.',
+  'Pank C keeldus pakkumisest.': 'Bank C declined to make an offer.',
+  'Pank C põhjendus: soovitud laenusumma ületab nende sisemist piiri sinu staaži juures. See ei mõjuta teiste pankade pakkumisi.': 'Bank C’s reason: the requested loan amount exceeds its internal limit for your employment history. This does not affect the other banks’ offers.',
+}
+
+export function localizeBankEvent(event: BankEvent, locale: Locale): BankEvent {
+  return locale === 'en' ? { ...event, text: EVENT_TRANSLATIONS[event.text] ?? event.text } : event
+}
 
 type Scripted = Omit<BankEvent, 'at'> & { delay: number }
 

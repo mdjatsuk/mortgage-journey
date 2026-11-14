@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronUp, PanelRightClose, PanelRightOpen, Send, X } from 'lucide-react'
 import type { AgentId } from '../data'
 import { appCopy, type Locale } from '../i18n'
-import { AgentAvatar, Typing } from './ui'
+import { AgentAvatar, Typing, cx } from './ui'
 
 export const STEPS = ['Andmed ja dokumendid', 'Ülevaade', 'Pakkumised', 'Otsus']
+const STEP_LABELS = {
+  et: STEPS,
+  en: ['Data and documents', 'Review', 'Offers', 'Decision'],
+} as const
 
 export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome }: { step: number; name?: string; progress?: number; locale: Locale; onToggleLanguage: () => void; onHome: () => void }) {
   const copy = appCopy[locale]
   return (
-    <header className="sticky top-0 z-30 bg-white/85 backdrop-blur-md">
+    <header className="sticky top-0 z-30 h-16 overflow-anchor-none bg-white/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-8 px-4 sm:px-8">
         <button type="button" onClick={onHome} className="flex shrink-0 items-center gap-2 text-left" aria-label={copy.appTitle}>
           <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
@@ -21,15 +25,36 @@ export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome 
         {step >= 0 && progress !== undefined && (
           <div className="mx-auto flex max-w-xl flex-1 items-center gap-3" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={locale === 'et' ? 'Taotluse valmidus' : 'Application readiness'}>
             <span className="hidden shrink-0 text-sm text-muted sm:inline">{progress === 100 ? copy.complete : copy.progress}</span>
-            <span className="h-2 flex-1 overflow-hidden rounded-full bg-line">
-              <span className="block h-full rounded-full bg-accent transition-[width] duration-700 ease-out" style={{ width: `${progress}%` }} />
-            </span>
+            <div className="relative flex-1">
+              <span className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-line">
+                <span className="block h-full rounded-full bg-accent transition-[width] duration-700 ease-out" style={{ width: `${progress}%` }} />
+              </span>
+              <div className="relative flex justify-between">
+                {STEP_LABELS[locale].map((label, index) => {
+                  const completed = index < step
+                  const active = index === step
+                  return (
+                    <span
+                      key={label}
+                      title={label}
+                      aria-label={label}
+                      className={cx(
+                        'grid size-5 place-items-center rounded-full border-2 bg-white transition-colors duration-500',
+                        completed || active ? 'border-accent' : 'border-line',
+                      )}
+                    >
+                      <span className={cx('size-2 rounded-full transition-colors duration-500', completed ? 'bg-accent' : active ? 'bg-accent/70' : 'bg-line')} />
+                    </span>
+                  )
+                })}
+              </div>
+            </div>
             <span className="w-11 shrink-0 text-right text-sm font-semibold tabular-nums text-accent-deep">{progress}%</span>
           </div>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-2.5 text-sm">
-          <button type="button" onClick={onToggleLanguage} className="rounded-full border border-line bg-white px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted transition hover:border-accent hover:text-accent-deep">
+          <button type="button" onClick={onToggleLanguage} className="h-6 w-8 rounded-full border border-line bg-white px-0 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted transition hover:border-accent hover:text-accent-deep">
             {locale === 'et' ? 'EN' : 'ET'}
           </button>
           {name ? (
