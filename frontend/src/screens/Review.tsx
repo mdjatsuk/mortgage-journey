@@ -7,14 +7,17 @@ import { eur } from '../lib/loan'
 
 export function Review({ app, docs, onEdit, onSend, locale }: { app: Application; docs: Doc[]; onEdit: () => void; onSend: (banks: Bank[]) => void; locale: Locale }) {
   const copy = appCopy[locale]
+  const labels = locale === 'et'
+    ? { propertyLoan: 'Vara ja laen', property: 'Vara', price: 'Hind', downPayment: 'Sissemakse', amount: 'Laenusumma', term: 'Periood', workIncome: 'Töö ja sissetulek', employment: 'Töösuhe', income: 'Netosissetulek', otherIncome: 'Muu sissetulek', obligations: 'Kohustused', payments: 'Laenumaksed kuus', cardLimit: 'Krediitkaardi limiit', personal: 'Isiklik', name: 'Nimi', birthDate: 'Sünniaeg', marital: 'Perekonnaseis', dependants: 'Ülalpeetavaid', phone: 'Telefon', email: 'E-post', years: 'aastat', none: 'Puudub', noPayments: 'Puuduvad' }
+    : { propertyLoan: 'Property and loan', property: 'Property', price: 'Price', downPayment: 'Down payment', amount: 'Loan amount', term: 'Term', workIncome: 'Work and income', employment: 'Employment', income: 'Net income', otherIncome: 'Other income', obligations: 'Obligations', payments: 'Monthly loan payments', cardLimit: 'Credit card limit', personal: 'Personal', name: 'Name', birthDate: 'Date of birth', marital: 'Marital status', dependants: 'Dependants', phone: 'Phone', email: 'Email', years: 'years', none: 'None', noPayments: 'None' }
   const [banks, setBanks] = useState<Bank[]>([...BANKS])
   const [agree, setAgree] = useState(false)
 
   const sections: { title: string; rows: [string, string][] }[] = [
-    { title: 'Vara ja laen', rows: [['Vara', [app.kinnisvara_tyyp, app.asukoht].filter(Boolean).join(', ')], ['Hind', eur(app.kinnisvara_ostu_muugi_hind)], ['Sissemakse', eur(app.omafinantseering)], ['Laenusumma', eur(app.laenusumma)], ['Periood', `${app.laenu_tahtaeg_aastates} aastat`]] },
-    { title: 'Töö ja sissetulek', rows: [['Töösuhe', app.toosuhe], ['Netosissetulek', eur(app.igakuine_netosissetulek)], ['Muu sissetulek', app.muu_sissetulek ? eur(app.muu_sissetulek) : 'Puudub']] },
-    { title: 'Kohustused', rows: [['Laenumaksed kuus', app.praegused_laenumaksed ? eur(app.praegused_laenumaksed) : 'Puuduvad'], ['Krediitkaardi limiit', app.krediitkaardi_limiidid ? eur(app.krediitkaardi_limiidid) : 'Puudub']] },
-    { title: 'Isiklik', rows: [['Nimi', app.nimi], ['Sünniaeg', app.synniaeg.split('-').reverse().join('.')], ['Perekonnaseis', app.perekonnaseis], ['Ülalpeetavaid', String(app.ulalpeetavate_arv)], ['Telefon', app.telefon], ['E-post', app.email]] },
+    { title: labels.propertyLoan, rows: [[labels.property, [app.kinnisvara_tyyp, app.asukoht].filter(Boolean).join(', ')], [labels.price, eur(app.kinnisvara_ostu_muugi_hind)], [labels.downPayment, eur(app.omafinantseering)], [labels.amount, eur(app.laenusumma)], [labels.term, `${app.laenu_tahtaeg_aastates} ${labels.years}`]] },
+    { title: labels.workIncome, rows: [[labels.employment, app.toosuhe], [labels.income, eur(app.igakuine_netosissetulek)], [labels.otherIncome, app.muu_sissetulek ? eur(app.muu_sissetulek) : labels.none]] },
+    { title: labels.obligations, rows: [[labels.payments, app.praegused_laenumaksed ? eur(app.praegused_laenumaksed) : labels.noPayments], [labels.cardLimit, app.krediitkaardi_limiidid ? eur(app.krediitkaardi_limiidid) : labels.none]] },
+    { title: labels.personal, rows: [[labels.name, app.nimi], [labels.birthDate, app.synniaeg.split('-').reverse().join('.')], [labels.marital, app.perekonnaseis], [labels.dependants, String(app.ulalpeetavate_arv)], [labels.phone, app.telefon], [labels.email, app.email]] },
   ]
 
   return (

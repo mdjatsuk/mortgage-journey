@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom'
 import { AgentPanel, TopBar } from './components/Shell'
 import { renderScreen, screenRoutes } from './features/mortgage-flow/screenRenderer'
 import { STEPPER, useMortgageJourney } from './features/mortgage-flow/useMortgageJourney'
+import { getApiToken } from './lib/api'
 
 export default function App() {
   const {
@@ -58,7 +59,7 @@ export default function App() {
         locale={locale}
         onToggleLanguage={() => setLocale((current) => (current === 'et' ? 'en' : 'et'))}
         step={STEPPER[screen]}
-        name={app.nimi || undefined}
+        name={screen !== 'landing' && getApiToken() ? app.nimi || undefined : undefined}
         progress={progress}
       />
 
@@ -67,7 +68,7 @@ export default function App() {
           {showBack && (
             <div className="px-4 pt-6 sm:px-8">
               <button onClick={back} className="inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 pl-2 text-sm text-muted transition hover:bg-black/5 hover:text-ink">
-                <ArrowLeft size={16} /> Tagasi
+                <ArrowLeft size={16} /> {locale === 'et' ? 'Tagasi' : 'Back'}
               </button>
             </div>
           )}

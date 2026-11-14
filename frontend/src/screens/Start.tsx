@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Clock, FileCheck2, Landmark, ShieldCheck, Smartphone, UserRound, Send, Loader2 } from 'lucide-react'
 import { Button, Card, Field, cx, inputCls } from '../components/ui'
 import { appCopy, type Locale } from '../i18n'
-import { authenticateWithMockSmartId } from '../lib/api'
+import { authenticateWithSmartId } from '../lib/api'
 
 const HERO_IMG = 'https://images.unsplash.com/photo-1772797583328-f83bc3f94f80?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1600'
 
@@ -62,7 +62,7 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
   const [phase, setPhase] = useState<'code' | 'verify'>('code')
   const method = 'Smart-ID'
   const [code, setCode] = useState('')
-  const valid = /^[1-6]\d{10}$/.test(code)
+  const valid = code.length > 0
 
   const done = useRef(onDone)
   done.current = onDone
@@ -71,11 +71,11 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
     const t = setTimeout(() => {
       void (async () => {
         try {
-          await authenticateWithMockSmartId(code)
+          const identity = await authenticateWithSmartId(code)
+          done.current(identity.displayName, code)
         } catch {
-          // Fall back to the local mock flow if the API is unavailable.
+          setPhase('code')
         }
-        done.current('Mari Tamm', code)
       })()
     }, 3500)
     return () => clearTimeout(t)
@@ -88,16 +88,13 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
           <>
             <h1 className="font-display text-3xl">{copy.login}</h1>
             <div className="mt-6">
-              <Field label={copy.personalCode} hint={code && !valid ? (locale === 'et' ? 'Isikukood on 11 numbrit, näiteks 49001010000.' : 'Personal code must contain 11 digits, for example 49001010000.') : undefined}>
-                <input inputMode="numeric" maxLength={11} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="49001010000" className={cx(inputCls, 'tracking-widest')} />
+              <Field label={copy.personalCode}>
+                <input inputMode="numeric" maxLength={11} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className={cx(inputCls, 'tracking-widest')} />
               </Field>
             </div>
             <Button className="mt-6 w-full" disabled={!valid} onClick={() => setPhase('verify')}>
               {copy.continue}
             </Button>
-            <button className="mt-3 w-full text-sm text-muted underline underline-offset-4" onClick={() => setCode('49001010000')}>
-              {copy.fillDemo}
-            </button>
           </>
         ) : (
           <div className="text-center">

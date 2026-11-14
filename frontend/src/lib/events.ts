@@ -59,7 +59,6 @@ export function useMockEventStream(onEvent: (e: BankEvent) => void) {
 
   const retry = useCallback(() => play(RETRY), [play])
 
-  // Demo helper: jump straight to the end state without waiting
   const finishNow = useCallback(() => {
     timers.current.forEach(clearTimeout)
     const now = Date.now()

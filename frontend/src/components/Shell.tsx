@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronUp, PanelRightClose, PanelRightOpen, Send, X } from 'lucide-react'
-import { AGENTS, type AgentId } from '../data'
+import type { AgentId } from '../data'
 import { appCopy, type Locale } from '../i18n'
 import { AgentAvatar, Typing } from './ui'
 
@@ -36,7 +36,6 @@ export function TopBar({ step, name, progress, locale, onToggleLanguage }: { ste
             <>
               <span className="hidden text-right leading-tight md:block">
                 <span className="block font-medium">{name}</span>
-                <span className="block text-xs text-muted">Smart-ID</span>
               </span>
               <span className="grid size-9 place-items-center rounded-full bg-accent-soft font-semibold text-accent-deep">
                 {name.split(' ').map((p) => p[0]).join('')}
@@ -89,9 +88,9 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
         </div>
         <div className="min-w-0">
           <p className="text-xs uppercase tracking-wider text-muted">{copy.current}</p>
-          <p className="font-semibold">{AGENTS[agent].name}</p>
+          <p className="font-semibold">{copy.agentNames[agent]}</p>
         </div>
-        <button onClick={() => setOpen(false)} className="ml-auto rounded-full p-2 text-muted hover:bg-black/5 lg:hidden" aria-label="Sulge">
+        <button onClick={() => setOpen(false)} className="ml-auto rounded-full p-2 text-muted hover:bg-black/5 lg:hidden" aria-label={copy.close}>
           <X size={20} />
         </button>
         <button onClick={() => setHidden(true)} className="ml-auto hidden items-center gap-1 rounded-full px-3 py-1.5 text-sm text-muted hover:bg-black/5 hover:text-ink lg:flex" aria-label={copy.hideAssistant}>
@@ -108,7 +107,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
             <div key={m.id} className="fade-up flex gap-2.5">
               <AgentAvatar id={m.agent!} size={28} />
               <div className="min-w-0">
-                <p className="mb-1 text-xs font-medium text-muted">{AGENTS[m.agent!].name}</p>
+                <p className="mb-1 text-xs font-medium text-muted">{copy.agentNames[m.agent!]}</p>
                 <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-2.5 leading-relaxed">{m.typing ? <Typing /> : m.text}</div>
               </div>
             </div>
@@ -145,7 +144,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
         <button
           onClick={() => setHidden(false)}
           className="fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-center gap-3 rounded-l-2xl border border-r-0 border-line bg-white px-2 py-4 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.25)] transition hover:pr-3 lg:flex"
-          aria-label="Näita assistenti"
+          aria-label={copy.showAssistant}
         >
           <span className="relative">
             <AgentAvatar id={agent} size={34} />
@@ -164,7 +163,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
           <button onClick={() => setOpen(true)} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
             <AgentAvatar id={agent} size={40} />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">{AGENTS[agent].name}</p>
+              <p className="text-sm font-semibold">{copy.agentNames[agent]}</p>
               <p className="truncate text-sm text-muted">{last?.text ?? copy.chatHint}</p>
             </div>
             <ChevronUp size={20} className="text-muted" />

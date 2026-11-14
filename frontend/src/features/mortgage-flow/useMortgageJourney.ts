@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { type ChatMsg } from '../../components/Shell'
-import { BANKS, DOCS, EMPTY_APP, answer, type AgentId, type AppState, type Application, type Bank, type Doc } from '../../data'
+import { BANKS, DOCS, EMPTY_APP, answer, answerEnglish, type AgentId, type AppState, type Application, type Bank, type Doc } from '../../data'
 import type { Locale } from '../../i18n'
 import { useEuribor } from '../../lib/loan'
 import { REQUIRED, isKnown } from '../../lib/extract'
 import { useMockEventStream, type BankEvent } from '../../lib/events'
+import { getApiToken } from '../../lib/api'
 import { scoreOffers, type Scored } from '../../screens/Offers'
 
 export type Screen = 'landing' | 'login' | 'intake' | 'review' | 'status' | 'offers' | 'decision'
@@ -33,7 +34,7 @@ export const SCREEN_AGENT: Record<Screen, AgentId> = {
 }
 
 const INTRO: Partial<Record<Screen, [AgentId, string]>> = {
-  landing: ['intake', 'Tere! Olen sinu Andmete assistent. Küsi minult julgelt, kui mõni sõna on võõras.'],
+  landing: ['intake', 'Tere! Olen sinu Andmete assistent.'],
   review: ['intake', 'Peaaegu valmis! Vaata andmed üle ja vali, millistele pankadele need saadame.'],
   offers: ['explainer', 'Järjestasin pakkumised KKM järgi – see näitab laenu tegelikku kogukulu koos tasudega.'],
   decision: ['explainer', 'Hea valik! Siit edasi suhtled otse pangaga – mina olen kõrval, kui midagi vaja selgitada.'],
@@ -60,14 +61,21 @@ export function useMortgageJourney() {
 
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kl.lang') === 'en' ? 'en' : 'et'))
   const [appState, setAppState] = useState<AppState>(() => load('kl.state', 'draft'))
-  const [app, setApp] = useState<Application>(() => ({ ...EMPTY_APP, ...load('kl.app', EMPTY_APP) }))
-  const [docs, setDocs] = useState<Doc[]>(() => load('kl.docs', DOCS))
+  const [app, setApp] = useState<Application>(() => {
+    const stored = load('kl.app', EMPTY_APP)
+    return { ...EMPTY_APP, ...stored, ...(getApiToken() ? {} : { nimi: '', isikukood: '' }) }
+  })
+  const [docs, setDocs] = useState<Doc[]>(() => {
+    localStorage.removeItem('kl.docs')
+    return DOCS.map((doc) => ({ ...doc, status: 'missing' as const, fileName: undefined, feedback: undefined, optional: true }))
+  })
   const [banks, setBanks] = useState<Bank[]>(() => load('kl.banks', [...BANKS]))
   const [chosen, setChosen] = useState<Bank | null>(() => load('kl.chosen', null))
   const [loading, setLoading] = useState(false)
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const euribor = useEuribor()
   const id = useRef(0)
+  const introScreen = useRef<Screen | null>(null)
 
   const setScreen = useCallback(
     (next: Screen) => {
@@ -97,9 +105,9 @@ export function useMortgageJourney() {
   const ask = useCallback(
     (question: string) => {
       setMessages((current) => [...current, { id: ++id.current, from: 'user', text: question }])
-      say('explainer', answer(question), 900)
+      say('explainer', locale === 'en' ? answerEnglish(question) : answer(question), 900)
     },
-    [say],
+    [locale, say],
   )
 
   const onEvent = useCallback(
@@ -125,8 +133,14 @@ export function useMortgageJourney() {
 
   useEffect(() => {
     const intro = INTRO[screen]
-    if (intro) {
-      say(intro[0], intro[1], 500)
+    if (intro && introScreen.current !== screen) {
+      introScreen.current = screen
+      say(intro[0], locale === 'et' ? intro[1] : ({
+        landing: 'Hello! I am your Data Assistant.',
+        review: 'Almost ready! Review the details and choose which banks should receive them.',
+        offers: 'I ranked the offers by APR, which shows the total cost of the loan including fees.',
+        decision: 'Good choice! From here you will communicate directly with the bank.',
+      }[screen] ?? intro[1]), 500)
     }
 
     if (screen === 'offers') {
@@ -147,7 +161,7 @@ export function useMortgageJourney() {
       offers: 'status',
       status: 'review',
       review: 'intake',
-      intake: 'login',
+      intake: 'landing',
     }
 
     const target = fallbackByScreen[screen] ?? previousScreen

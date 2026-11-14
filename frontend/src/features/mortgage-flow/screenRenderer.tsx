@@ -7,6 +7,7 @@ import { Review } from '../../screens/Review'
 import { Status } from '../../screens/Status'
 import { Landing, Login } from '../../screens/Start'
 import type { Screen } from './useMortgageJourney'
+import { api, createAuthenticatedApplication, setApiToken } from '../../lib/api'
 
 export type ScreenRenderProps = {
   screen: Screen
@@ -54,23 +55,47 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
 
   switch (screen) {
     case 'landing':
-      return <Landing locale={locale} onStart={() => setScreen('login')} />
-    case 'login':
       return (
-        <Login
+        <Landing
           locale={locale}
-          onDone={(nimi: string, isikukood: string) => {
-            set({ nimi, isikukood })
-            setAppState('collecting_info')
+          onStart={() => {
+            set({ nimi: '', isikukood: '' })
+            setApiToken(null)
             localStorage.removeItem('kl.intakeChat')
             localStorage.removeItem('kl.apiId')
             setScreen('intake')
           }}
         />
       )
+    case 'login':
+      return (
+        <Login
+          locale={locale}
+          onDone={async (nimi: string, isikukood: string) => {
+            set({ nimi, isikukood })
+            try {
+              const application = { ...app, nimi, isikukood }
+              const applicationId = await createAuthenticatedApplication(application)
+              const selectedBanks = JSON.parse(localStorage.getItem('kl.pendingBanks') ?? '[]') as string[]
+              const offers = await api.generateOffers(applicationId)
+              if (!selectedBanks.length || !offers.length) throw new Error(locale === 'et' ? 'Pakkumisi ei saanud laadida.' : 'Offers could not be loaded.')
+              localStorage.removeItem('kl.pendingBanks')
+              setBanks(selectedBanks)
+              setAppState('sent_to_banks')
+              setScreen('status')
+              say('analysis', locale === 'et' ? 'Taotlus on saadetud valitud pankadele.' : 'The application was sent to the selected banks.')
+              stream.start()
+            } catch (error) {
+              say('analysis', error instanceof Error ? error.message : (locale === 'et' ? 'Taotluse saatmine ebaõnnestus.' : 'Application submission failed.'))
+              setScreen('review')
+            }
+          }}
+        />
+      )
     case 'intake':
       return (
         <Intake
+          locale={locale}
           app={app}
           set={set}
           euribor={euribor}
@@ -98,11 +123,8 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
           docs={docs}
           onEdit={() => setScreen('intake')}
           onSend={(selectedBanks: string[]) => {
-            setBanks(selectedBanks)
-            setAppState('sent_to_banks')
-            setScreen('status')
-            say('analysis', `ApplicationPackage v1 loodud ja saadetud: ${selectedBanks.join(', ')}. Annan teada, kui vastused tulevad.`)
-            stream.start()
+            localStorage.setItem('kl.pendingBanks', JSON.stringify(selectedBanks))
+            setScreen('login')
           }}
         />
       )
@@ -128,6 +150,7 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     case 'offers':
       return (
         <Offers
+          locale={locale}
           locale={locale}
           banks={banks}
           statuses={stream.statuses}

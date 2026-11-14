@@ -122,34 +122,6 @@ export const EMPTY_APP: Application = {
   teada: [],
 }
 
-// Demo values so later screens can be opened directly from the demo menu
-export const DEMO_APP: Application = {
-  ...EMPTY_APP,
-  nimi: 'Mari Tamm',
-  isikukood: '49001010000',
-  vara_uksikasjad: '2-toaline korter, Tartu mnt 52, Tallinn. 54 m², 2019. aasta uusarendus.',
-  haridus: 'Kõrgem haridus',
-  ametikoha_liik: 'Spetsialist/Kontoritöötaja',
-  ametinimetus: 'Analüütik',
-  tootatud_aeg_ametikohal: 'kuni 3 aastat',
-  tooandja_nimi: 'Näidis OÜ',
-  tooandja_tegevusvaldkond: 'Infotehnoloogia',
-  telefon: '+372 5555 1234',
-  email: 'mari.tamm@näide.ee',
-  aadress: 'Pärnu mnt 10, Tallinn',
-  perekonnaseis: 'Vallaline',
-  leibkond: 'Üks sissetuleku saaja',
-  igakuine_netosissetulek: 2999.84,
-  kinnisvara_ostu_muugi_hind: 180000,
-  omafinantseering: 27000,
-  laenusumma: 153000,
-  synniaeg: '1990-01-01',
-  toosuhe: 'Tähtajatu tööleping',
-  kinnisvara_tyyp: 'Korter',
-  asukoht: 'Tallinn',
-  teada: ['eesnimi', 'perenimi', 'synniaeg', 'email', 'telefon', 'perekonnaseis', 'ulalpeetavate_arv', 'toosuhe', 'igakuine_netosissetulek', 'muu_sissetulek', 'praegused_laenumaksed', 'krediitkaardi_limiidid', 'kinnisvara_tyyp', 'asukoht', 'kinnisvara_ostu_muugi_hind', 'omafinantseering', 'laenu_tahtaeg_aastates'],
-}
-
 export type DocStatus = 'missing' | 'checking' | 'uploaded' | 'verified' | 'invalid'
 export type Doc = {
   id: string
@@ -163,8 +135,8 @@ export type Doc = {
 }
 
 export const DOCS: Doc[] = [
-  { id: 'statement', title: 'Pangaväljavõte (6 kuud)', description: 'Kõigi kontode liikumised viimase 6 kuu kohta.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing' },
-  { id: 'employment', title: 'Tööleping', description: 'Kehtiv tööleping, kust on näha ametikoht ja töötasu.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing' },
+  { id: 'statement', title: 'Pangaväljavõte (6 kuud)', description: 'Kõigi kontode liikumised viimase 6 kuu kohta.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
+  { id: 'employment', title: 'Tööleping', description: 'Kehtiv tööleping, kust on näha ametikoht ja töötasu.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
   { id: 'contract', title: 'Müügileping või broneerimisleping', description: 'Dokument, mis näitab vara hinda ja müüjat.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
   { id: 'valuation', title: 'Kinnisvara hindamisakt', description: 'Litsentseeritud hindaja hinnang vara väärtusele.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
 ]
@@ -213,5 +185,17 @@ export function answer(q: string): string {
   if (s.includes('fiks') || s.includes('ujuv')) return GLOSSARY.fikseeritud
   if (s.includes('kuumaks')) return GLOSSARY.kuumakse
   if (s.includes('40') || s.includes('maksevõime') || s.includes('palju')) return GLOSSARY.dsti
-  return 'Hea küsimus! Selles demos oskan selgitada mõisteid nagu marginaal, Euribor, KKM, LTV, sissemakse ja fikseeritud intress.'
+  return 'Saan selgitada marginaali, Euribori, KKM-i, LTV-d, sissemakset ja fikseeritud intressi.'
+}
+
+export function answerEnglish(q: string): string {
+  const s = q.toLowerCase()
+  if (s.includes('margin')) return 'The margin is the bank’s addition to the interest rate. It remains the same for the duration of the loan. Your interest rate equals Euribor plus the margin.'
+  if (s.includes('euribor')) return 'Euribor is the interest rate at which European banks lend to one another. It changes over time, and your monthly payment changes with it.'
+  if (s.includes('apr') || s.includes('cost')) return 'APR shows the total annual cost of the loan, including fees. It helps you compare offers fairly.'
+  if (s.includes('ltv')) return 'LTV shows how much of the property price is covered by the loan. For example, 85% LTV means you pay 15% yourself.'
+  if (s.includes('down payment')) return 'The down payment is the part of the property price you pay from your own funds. It is usually at least 15%.'
+  if (s.includes('fixed') || s.includes('variable')) return 'A fixed interest rate stays the same for the agreed period. A variable rate changes with Euribor.'
+  if (s.includes('monthly payment')) return 'The monthly payment is the amount you pay the bank each month, including both principal and interest.'
+  return 'I can explain margin, Euribor, APR, LTV, down payments, and fixed or variable interest rates.'
 }

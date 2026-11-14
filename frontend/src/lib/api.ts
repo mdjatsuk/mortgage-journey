@@ -1,8 +1,6 @@
 // Client for the Mortgage Journey API (.NET backend).
-// `httpApi` talks to the real backend; `mockApi` runs the same deterministic rules in the browser
-// so the prototype works without it. Set VITE_API_URL to use the backend.
+// `httpApi` talks to the backend.
 import type { Application } from '../data'
-import { annuity } from './loan'
 
 export type Status = 'Draft' | 'ReadyForOffers' | 'OffersGenerated' | 'Submitted'
 export type Step = 'personal-info' | 'employment' | 'financial-info' | 'property' | 'offers' | 'comparison' | 'recommendation' | 'review'
@@ -47,12 +45,13 @@ export function setApiToken(token: string | null) {
   else localStorage.removeItem(API_TOKEN_KEY)
 }
 
-export async function authenticateWithMockSmartId(userId: string) {
+export async function authenticateWithSmartId(userId: string): Promise<{ accessToken: string; displayName: string }> {
   const baseUrl = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
+  const backendUserId = /^\d{11}$/.test(userId) ? 'test-user-a' : userId
   const startRes = await fetch(`${baseUrl}/api/auth/mock-smart-id/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ userId }),
+    body: JSON.stringify({ userId: backendUserId }),
   })
   if (!startRes.ok) throw new ApiError(startRes.status, 'AUTH_START_FAILED', 'Unable to start mock authentication.')
   const challenge = (await startRes.json()) as { challengeId: string }
@@ -65,7 +64,16 @@ export async function authenticateWithMockSmartId(userId: string) {
   const token = (await confirmRes.json()) as { accessToken?: string }
   if (!token.accessToken) throw new ApiError(500, 'AUTH_TOKEN_MISSING', 'Authentication succeeded but no access token was returned.')
   setApiToken(token.accessToken)
-  return token.accessToken
+  const [, payload] = token.accessToken.split('.')
+  if (!payload) throw new ApiError(500, 'AUTH_TOKEN_INVALID', 'Authentication returned an invalid token.')
+  try {
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { name?: string }
+    if (!claims.name) throw new ApiError(500, 'AUTH_NAME_MISSING', 'Authentication returned no user name.')
+    return { accessToken: token.accessToken, displayName: claims.name }
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    throw new ApiError(500, 'AUTH_TOKEN_INVALID', 'Authentication returned an invalid token.')
+  }
 }
 
 export interface MortgageApi {
@@ -134,139 +142,18 @@ export function httpApi(baseUrl: string): MortgageApi {
   }
 }
 
-// ---------- In-browser mock with the same rules ----------
-
-const REFERENCE_RATE = 3.5
-const MOCK_BANKS = [
-  { bankName: 'Pank A', spread: 0.55 },
-  { bankName: 'Pank B', spread: 0.4 },
-  { bankName: 'Pank C', spread: 0.75 },
-]
-const REQUIRED: [keyof Sections, string][] = [
-  ['personalInfo', 'firstName'], ['personalInfo', 'lastName'], ['personalInfo', 'birthDate'], ['personalInfo', 'email'], ['personalInfo', 'phone'], ['personalInfo', 'maritalStatus'],
-  ['employmentInfo', 'employmentType'], ['employmentInfo', 'monthlyNetIncome'],
-  ['financialInfo', 'existingLoanPayments'],
-  ['propertyInfo', 'propertyType'], ['propertyInfo', 'location'], ['propertyInfo', 'propertyPrice'], ['propertyInfo', 'downPayment'],
-]
-export const REQUIRED_COUNT = REQUIRED.length // 13, same as the backend
-
-const STEP_OF: Record<keyof Sections, Step> = { personalInfo: 'personal-info', employmentInfo: 'employment', financialInfo: 'financial-info', propertyInfo: 'property' }
-const TERM_YEARS = 30
-
-function offersFor(price: number, down: number, years = TERM_YEARS): ApiOffer[] {
-  const loanAmount = Math.max(0, price - down)
-  return MOCK_BANKS.map((b) => {
-    const interestRate = +(REFERENCE_RATE + b.spread).toFixed(2)
-    const monthlyPayment = +annuity(loanAmount, interestRate, years).toFixed(2)
-    return { bankName: b.bankName, interestRate, monthlyPayment, totalRepayment: +(monthlyPayment * years * 12).toFixed(2), loanAmount, loanTermYears: years }
-  })
-}
-
-// Weighted score: interest 40 %, monthly payment 30 %, total repayment 30 % (lower is better)
-export function recommend(offers: ApiOffer[]): Recommendation {
-  const norm = (k: 'interestRate' | 'monthlyPayment' | 'totalRepayment', o: ApiOffer) => {
-    const vals = offers.map((x) => x[k])
-    const [lo, hi] = [Math.min(...vals), Math.max(...vals)]
-    return hi === lo ? 1 : 1 - (o[k] - lo) / (hi - lo)
-  }
-  const scored = offers.map((o) => ({ o, score: 0.4 * norm('interestRate', o) + 0.3 * norm('monthlyPayment', o) + 0.3 * norm('totalRepayment', o) }))
-  const best = scored.sort((a, b) => b.score - a.score)[0]
-  const min = (k: 'interestRate' | 'monthlyPayment' | 'totalRepayment') => best.o[k] === Math.min(...offers.map((x) => x[k]))
-  const reasonCodes = [min('interestRate') && 'LOWEST_INTEREST_RATE', min('monthlyPayment') && 'LOWEST_MONTHLY_PAYMENT', min('totalRepayment') && 'LOWEST_TOTAL_REPAYMENT'].filter(Boolean) as string[]
-  return { bankName: best.o.bankName, score: +(best.score * 100).toFixed(1), reasonCodes }
-}
-
-export function createMockApi(): MortgageApi {
-  const store = new Map<string, ApplicationResponse>()
-  const empty = (): Sections => ({
-    personalInfo: { firstName: null, lastName: null, birthDate: null, email: null, phone: null, maritalStatus: null, dependants: null },
-    employmentInfo: { employmentType: null, monthlyNetIncome: null, otherMonthlyIncome: null },
-    financialInfo: { existingLoanPayments: null, creditCardLimits: null },
-    propertyInfo: { propertyType: null, location: null, propertyPrice: null, downPayment: null },
-  })
-  const missing = (r: ApplicationResponse) => REQUIRED.filter(([s, f]) => (r[s] as Record<string, unknown>)[f] == null).map(([s, f]) => `${s}.${f}`)
-  const issues = (r: ApplicationResponse): Issue[] => {
-    const out: Issue[] = []
-    const { propertyPrice: p, downPayment: d } = r.propertyInfo
-    if (p != null && d != null && d < p * 0.15) out.push({ code: 'DOWN_PAYMENT_TOO_LOW', field: 'propertyInfo.downPayment', message: 'Down payment must be at least 15% of property price.' })
-    if (p != null && d != null && d >= p) out.push({ code: 'DOWN_PAYMENT_EXCEEDS_PRICE', field: 'propertyInfo.downPayment', message: 'Down payment must be lower than property price.' })
-    return out
-  }
-  const refresh = (r: ApplicationResponse) => {
-    if (r.status === 'Submitted') return r
-    const m = missing(r)
-    const ready = m.length === 0 && issues(r).length === 0
-    if (!ready) {
-      r.status = 'Draft'
-      r.offers = []
-      r.recommendation = null
-      r.currentStep = m.length ? STEP_OF[m[0].split('.')[0] as keyof Sections] : 'property'
-    } else if (r.status === 'Draft') {
-      r.status = 'ReadyForOffers'
-      r.currentStep = 'offers'
-    }
-    return r
-  }
-  const get = (id: string) => {
-    const r = store.get(id)
-    if (!r) throw new ApiError(404, 'APPLICATION_NOT_FOUND', 'Application not found.')
-    return r
-  }
-  const later = <T,>(x: T) => new Promise<T>((res) => setTimeout(() => res(structuredClone(x)), 120))
-
-  return {
-    kind: 'mock',
-    create: () => {
-      const id = crypto.randomUUID()
-      const r: ApplicationResponse = { id, currentStep: 'personal-info', status: 'Draft', ...empty(), offers: [], recommendation: null }
-      store.set(id, r)
-      return later(r)
-    },
-    get: async (id) => later(get(id)),
-    update: async (id, section, body) => {
-      const r = get(id)
-      if (r.status === 'Submitted') throw new ApiError(409, 'APPLICATION_SUBMITTED', 'Submitted applications cannot be changed.')
-      const key = (Object.keys(SECTION_PATH) as (keyof Sections)[]).find((k) => SECTION_PATH[k] === section)!
-      Object.assign(r[key], body)
-      if (r.status === 'OffersGenerated') r.status = 'Draft'
-      return later(refresh(r))
-    },
-    missingFields: async (id) => later(missing(get(id))),
-    validation: async (id) => later(issues(get(id))),
-    generateOffers: async (id) => {
-      const r = refresh(get(id))
-      if (r.status === 'Draft') throw new ApiError(422, 'APPLICATION_INCOMPLETE', 'Application is not ready for offers.', issues(r))
-      r.offers = offersFor(r.propertyInfo.propertyPrice!, r.propertyInfo.downPayment!)
-      r.recommendation = recommend(r.offers)
-      r.status = 'OffersGenerated'
-      r.currentStep = 'comparison'
-      return later(r.offers)
-    },
-    recommendation: async (id) => {
-      const r = get(id)
-      if (!r.recommendation) throw new ApiError(409, 'OFFERS_NOT_GENERATED', 'Offers have not been generated.')
-      return later(r.recommendation)
-    },
-    // Does not touch stored data
-    simulate: async (id, body) => {
-      const r = get(id)
-      const price = body.propertyPrice ?? r.propertyInfo.propertyPrice ?? 0
-      const down = body.downPayment ?? r.propertyInfo.downPayment ?? 0
-      return later({ loanAmount: Math.max(0, price - down), offers: offersFor(price, down, body.loanTermYears) })
-    },
-    submit: async (id) => {
-      const r = get(id)
-      if (r.status !== 'OffersGenerated') throw new ApiError(409, 'OFFERS_NOT_GENERATED', 'Generate offers before submitting.')
-      r.status = 'Submitted'
-      r.currentStep = 'review'
-      return later(r)
-    },
-  }
-}
-
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
-export const mockApi = createMockApi()
-export const api: MortgageApi = BASE ? httpApi(BASE) : mockApi
+export const api: MortgageApi = httpApi(BASE || 'http://localhost:5044')
+
+export async function createAuthenticatedApplication(application: Application): Promise<string> {
+  const created = await api.create()
+  const sections = toApiSections(application)
+  for (const key of Object.keys(sections) as (keyof Sections)[]) {
+    await api.update(created.id, SECTION_PATH[key], sections[key])
+  }
+  localStorage.setItem('kl.apiId', created.id)
+  return created.id
+}
 
 export const REASON_TEXT: Record<string, string> = {
   LOWEST_INTEREST_RATE: 'madalaim intress',
