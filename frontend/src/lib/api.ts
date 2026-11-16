@@ -11,7 +11,7 @@ export type FinancialInfo = { existingLoanPayments: number | null; creditCardLim
 export type PropertyInfo = { propertyType: string | null; location: string | null; propertyPrice: number | null; downPayment: number | null }
 
 export function displayBankName(name: string): string {
-  const match = /^Bank ([ABC])(?: \\(Simulated\\))?$/i.exec(name)
+  const match = /^Bank ([ABC])(?: \(Simulated\))?$/i.exec(name)
   return match ? `Pank ${match[1].toUpperCase()}` : name
 }
 
