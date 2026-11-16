@@ -11,7 +11,7 @@ public sealed class BankCAdapter(
 
     protected override decimal InterestMargin => 1.80m;
 
-    protected override int MaximumLoanPeriodYears => 25;
+    protected override int MaximumLoanPeriodYears => 30;
 
     protected override decimal MinimumDownPaymentRatio => 0.15m;
 }
