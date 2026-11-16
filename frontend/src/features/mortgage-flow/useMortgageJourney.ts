@@ -167,12 +167,13 @@ export function useMortgageJourney() {
     const intro = INTRO[screen]
     if (intro && introScreen.current !== screen) {
       introScreen.current = screen
-      say(intro[0], locale === 'et' ? intro[1] : ({
+      const englishIntro: Partial<Record<Screen, string>> = {
         landing: 'Hello! I am your Data Assistant.',
         review: 'Almost ready! Review the details and choose which banks should receive them.',
         offers: 'I ranked the offers by APR, which shows the total cost of the loan including fees.',
         decision: 'Good choice! From here you will communicate directly with the bank.',
-      }[screen] ?? intro[1]), 500)
+      }
+      say(intro[0], locale === 'et' ? intro[1] : (englishIntro[screen] ?? intro[1]), 500)
     }
 
     if (screen === 'offers') {
