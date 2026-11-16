@@ -91,6 +91,41 @@ public sealed class MortgageIntakeAgentTests
         Assert.Equal("0", update.Value);
     }
 
+    [Fact]
+    public async Task GrossSalaryAsNetIncomeIsRejectedBeforeModelIsCalled()
+    {
+        var model = new FakeModel("""{"intent":"provide_data","reply":"","requiresConfirmation":false,"updates":[{"field":"igakuine_netosissetulek","value":"3500"}]}""");
+        var controller = new MortgageIntakeAgentController(
+            model, NullLogger<MortgageIntakeAgentController>.Instance);
+        var result = await controller.Interpret(new MortgageIntakeRequest
+        {
+            Language = "et",
+            Message = "Eelmisel aastal mul oli 3000. Nüüd on 3500 brutto."
+        }, CancellationToken.None);
+        var response = Assert.IsType<MortgageIntakeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("unclear", response.Intent);
+        Assert.Empty(response.Updates);
+        Assert.Contains("netopalk", response.Reply);
+        Assert.Empty(model.Calls);
+    }
+
+    [Fact]
+    public async Task HypotheticalProducesReadOnlyProposals()
+    {
+        var model = new FakeModel("""{"intent":"hypothetical","reply":"","requiresConfirmation":false,"updates":[{"field":"laenu_tahtaeg_aastates","value":"30"}]}""");
+        var controller = new MortgageIntakeAgentController(
+            model, NullLogger<MortgageIntakeAgentController>.Instance);
+        var result = await controller.Interpret(new MortgageIntakeRequest
+        {
+            Language = "en",
+            Message = "What if I took the same loan for 30 years?"
+        }, CancellationToken.None);
+        var response = Assert.IsType<MortgageIntakeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("hypothetical", response.Intent);
+        Assert.Single(response.Updates);
+        Assert.False(response.RequiresConfirmation);
+    }
+
     private sealed class FakeModel(string arguments) : IMortgageGuidanceModelClient
     {
         public List<(IReadOnlyList<MortgageGuidanceInputItem> Input,

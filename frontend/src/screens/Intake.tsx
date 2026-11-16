@@ -7,7 +7,7 @@ import { interpretIntakeMessage, structuredUpdatesToPatch, askMortgageGuidance }
 import type { Extraction } from '../lib/extract'
 import { calculate, eur, pct, type EuriborState } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
-import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
+import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, simulateGuestScenario, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
 import { appCopy, type Locale } from '../i18n'
 
 type Props = {
@@ -23,6 +23,23 @@ type Props = {
 }
 
 const GUEST_REQUIRED: FieldKey[] = scenarioFields
+
+const asksLoanTermAdvice = (text: string) => {
+  const twentyFive = /(?:^|\D)25(?=\D|$)/.test(text)
+  const thirty = /(?:^|\D)30(?=\D|$)/.test(text)
+  const asking = /(?:^|[\s,.?])(parem|better|mis|which|või|voi|or|ei tea|not sure|voib olla)(?:[\s,.?]|$)/i.test(text)
+  const loanTerm = /aast|years?|laenuperiood|loan term/i.test(text)
+  return (twentyFive || thirty) && asking && (loanTerm || (twentyFive && thirty))
+}
+const termAdvice = (locale: Locale) => locale === 'et'
+  ? '25 aasta puhul on tavaliselt kuumakse suurem, aga kogu intressikulu väiksem. 30 aasta puhul on kuumakse väiksem, kuid maksad intressi kauem. Saan mõlemad variandid sinu andmetega võrrelda, kui kõik finantsandmed on olemas. Kumba perioodi soovid esialgu kasutada?'
+  : 'A 25-year term usually means a higher monthly payment but less total interest. A 30-year term usually lowers the monthly payment but increases total interest. We can compare both using your details. Which term should we start with?'
+const needsNetClarification = (text: string) =>
+  /\b(brutto|gross)\b/i.test(text) && /(palk|income|salary|sissetulek|teenin|earn|\d)/i.test(text)
+const netClarification = (locale: Locale) => locale === 'et'
+  ? 'Brutopalk ja netopalk ei ole sama. Kodulaenu arvutuseks vajan sinu praegust netosissetulekut ehk summat, mis pärast makse kontole laekub. Kui suur see on?'
+  : 'Gross and net salary are different. I need your current monthly take-home pay after taxes. How much is it?'
+
 
 export function useLoanFigures(app: Application, euribor: number) {
   const tulud_kokku = app.igakuine_netosissetulek + (app.muud_sissetulekud_olemas ? app.renditulu + app.sotsiaaltoetused + app.muu_sissetulek : app.muu_sissetulek)
@@ -47,7 +64,7 @@ export function useLoanFigures(app: Application, euribor: number) {
   return { ...c, tulud_kokku, kohustused_kokku, kuumakse, maksevoime, ltv }
 }
 
-type BotMsg = { id: number; from: 'bot'; text: string; typing?: boolean; found?: FieldKey[]; offers?: { list: ApiOffer[]; rec: Recommendation; final?: boolean }; sim?: { result: Simulation; base: number }; action?: 'offers' | 'review' | 'send'; ask?: string }
+type BotMsg = { id: number; from: 'bot'; text: string; typing?: boolean; found?: FieldKey[]; offers?: { list: ApiOffer[]; rec: Recommendation; final?: boolean }; sim?: { result: Simulation; base: number }; guestSim?: GuestSimulation; action?: 'offers' | 'review' | 'send'; ask?: string }
 type Msg = { id: number; from: 'user'; text: string; file?: string } | BotMsg
 type ChatState = { msgs: Msg[]; expecting: FieldKey | null }
 
@@ -119,7 +136,7 @@ const EN_ISSUE_TEXT: Record<string, string> = {
   DOWN_PAYMENT_EXCEEDS_PRICE: 'The down payment cannot be higher than the home price.',
 }
 
-export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDocsStage, onChoose }: Props) {
+export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, onChoose }: Props) {
   const copy = appCopy[locale]
   const fieldLabel = (key: FieldKey) => locale === 'en' ? (EN_FIELD_LABELS[key] ?? field(key).label) : field(key).label
   const questionText = (key: FieldKey) => locale === 'en' ? (EN_QUESTIONS[key] ?? field(key).question) : field(key).question
@@ -171,7 +188,6 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   appRef.current = app
   const end = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const f = useLoanFigures(app, euribor.rate)
 
   useEffect(() => {
     const persisted: ChatState = {
@@ -247,23 +263,42 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     set({ ...patch, teada: next.teada })
     sync(app, next).catch(() => {})
     say({ text: copy.intake.greeting }, 500)
+    const firstMessage = sessionStorage.getItem('kl.startMessage')
+    if (firstMessage) {
+      sessionStorage.removeItem('kl.startMessage')
+      window.setTimeout(() => { void send(firstMessage, 'kinnisvara_ostu_muugi_hind') }, 700)
+    }
     // The intake chat is initialized once; changing language must not erase its history.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const describe = (a: Application, keys: FieldKey[]) => keys.map((k) => `${field(k).label.toLowerCase()} ${field(k).show(a)}`).join(', ')
 
   const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction) => {
     const before = appRef.current
     const { patch, found } = proposal ?? extract(text, before, expecting ?? undefined)
 
-    // "Mis siis kui sissemakse oleks 40 000?" → /simulate, stored data untouched
-    if (/mis siis kui|kui .{0,30}oleks/i.test(text) && found.length) {
-      const aid = await ensureId(before)
-      const result = await apiRef.current.simulate(aid, { propertyPrice: patch.kinnisvara_ostu_muugi_hind, downPayment: patch.omafinantseering, loanTermYears: patch.laenu_tahtaeg_aastates })
-      await say({ text: locale === 'en'
-        ? `I ran the calculation without changing your data. If ${describe({ ...before, ...patch }, found)}:`
-        : `Arvutasin läbi – sinu andmeid ma ei muutnud. Kui ${describe({ ...before, ...patch }, found)}:`, sim: { result, base: f.kuumakse } })
+    // Same read-only guest simulation for the deterministic fallback.
+    if (/mis siis kui|kui .{0,30}oleks|what if/i.test(text) && found.length) {
+      if (localStorage.getItem('kl.scenarioId')) {
+        try {
+          const result = await simulateGuestScenario({
+            propertyPrice: patch.kinnisvara_ostu_muugi_hind,
+            downPayment: patch.omafinantseering,
+            loanTermYears: patch.laenu_tahtaeg_aastates,
+          })
+          await say({ text: locale === 'et'
+            ? 'Võrdlesin variante; sinu andmed jäid samaks.'
+            : 'I compared the alternatives without changing your details.', guestSim: result })
+        } catch {
+          await say({ text: locale === 'et'
+            ? 'Võrdlemine ebaõnnestus. Kontrolli summasid ja proovi uuesti.'
+            : 'Could not compare the scenarios. Check the figures and try again.' })
+        }
+      } else {
+        await say({ text: locale === 'et'
+          ? 'What-if arvutuse jaoks arvuta esmalt eelpakkumised.'
+          : 'Please calculate your first offers before trying a what-if scenario.' })
+      }
       return
     }
 
@@ -297,24 +332,14 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
         return locale === 'et' ? 'muu sissetulek puudub' : 'you have no other income'
       return `${fieldLabel(key).toLowerCase()} ${localizedValue(key, field(key).show(after))}`
     }).join(', ')
-    const parts = [`${copy.intake.understood}: ${description}.`]
-    const c = calculate({ kinnisvara_maksumus: after.kinnisvara_ostu_muugi_hind, sissemakse_summa: after.omafinantseering, laenu_tahtaeg_aastates: after.laenu_tahtaeg_aastates, laenusaajate_arv: after.kaastaotleja ? 2 : 1, netosissetulek_kuus: after.igakuine_netosissetulek + after.muu_sissetulek, praegused_laenukohustused_kuus: after.praegused_laenumaksed, ulalpeetavate_arv: after.ulalpeetavate_arv, kasutaja_intress: null }, euribor.rate)
-    if (isKnown(after, 'kinnisvara_ostu_muugi_hind') && isKnown(after, 'omafinantseering') && (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering')))
-      parts.push(isKnown(after, 'laenu_tahtaeg_aastates')
-        ? `${copy.intake.loanEstimate} ${eur(after.laenusumma)}, ${copy.intake.monthlyPayment} ${eur(c.kuumakse)}.`
-        : `${copy.intake.loanEstimate} ${eur(after.laenusumma)}. ${locale === 'et' ? 'Kuumakse arvutan pärast laenuperioodi valimist.' : 'I will calculate the monthly payment after you choose a loan term.'}`)
-    const readyForAffordability = ['kinnisvara_ostu_muugi_hind', 'omafinantseering',
-      'laenu_tahtaeg_aastates', 'igakuine_netosissetulek', 'praegused_laenumaksed']
-      .every((key) => isKnown(after, key as FieldKey))
-    if (readyForAffordability && after.laenusumma > c.maksimaalne_laenusumma && found.some((key) =>
-      ['igakuine_netosissetulek', 'kinnisvara_ostu_muugi_hind', 'omafinantseering', 'praegused_laenumaksed', 'laenu_tahtaeg_aastates'].includes(key))) {
-      parts.push(c.maksimaalne_laenusumma > 0
-        ? (locale === 'et'
-          ? `Esialgse maksevõime hinnangu järgi võiks laenusumma olla kuni ${eur(c.maksimaalne_laenusumma)}. See ei ole panga otsus.`
-          : `Based on a preliminary affordability estimate, the loan might be up to ${eur(c.maksimaalne_laenusumma)}. This is not a bank decision.`)
-        : (locale === 'et'
-          ? 'Sisestatud sissetuleku ja kohustuste põhjal ei jää praegu laenumakseks piisavalt vaba raha.'
-          : 'Based on the reported income and obligations, there is not enough free income for a monthly loan payment.'))
+    const parts = [`${locale === 'et' ? 'Panin kirja' : 'Recorded'}: ${description}.`]
+    // Bank-specific monthly payments, affordability and DSTI come from the backend.
+    if (isKnown(after, 'kinnisvara_ostu_muugi_hind') &&
+        isKnown(after, 'omafinantseering') &&
+        (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering'))) {
+      parts.push(`${copy.intake.loanEstimate} ${eur(after.laenusumma)}. ${locale === 'et'
+        ? 'Kuumakse ja maksevõime kontrollin pärast kõigi finantsandmete sisestamist.'
+        : 'I will check monthly payments and affordability after all financial details are entered.'}`)
     }
     res?.issues.forEach((i) => parts.push(issueText(i)))
 
@@ -371,6 +396,68 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: t }] }))
     setBusy(true)
     try {
+      const bankQuestion = /\b(seb|luminor|swedbank)\b/i.exec(t)
+      const asksAboutBank = /miks|why|sob|eligible|tingimus|qualify|recommend|soovit/i.test(t)
+      if (bankQuestion && asksAboutBank) {
+        const latestOffers = [...chat.msgs].reverse().find((message): message is BotMsg =>
+          message.from === 'bot' && Boolean(message.offers))?.offers
+        const selected = latestOffers?.list.find((offer) =>
+          offer.bankName.toLowerCase() === bankQuestion[1].toLowerCase())
+        if (selected && latestOffers) {
+          const passes = offerPassesChecks(selected)
+          const reason = !passes
+            ? translateAffordabilityReasons(selected, locale).join(' ')
+            : selected.bankName === latestOffers.rec.bankName
+              ? (locale === 'et'
+                ? 'See pakkumine on esialgselt sobiv ja selle kogutagasimakse on sobivate variantide väikseim.'
+                : 'This offer passes the preliminary checks and has the lowest total repayment among eligible options.')
+              : (locale === 'et'
+                ? 'See pakkumine läbib esialgse kontrolli, kuid teisel sobival pakkumisel on väiksem kogutagasimakse.'
+                : 'This offer passes the preliminary checks, but another eligible offer has a lower total repayment.')
+          await say({ text: (passes ? '' : (locale === 'et'
+            ? 'Pakkumine ei läbi kõiki esialgseid tingimusi. '
+            : 'This offer does not pass all preliminary checks. ')) + reason }, 160)
+          return
+        }
+      }
+      if (needsNetClarification(t)) {
+        await say({ text: netClarification(locale) }, 160)
+        return
+      }
+      if (asksLoanTermAdvice(t)) {
+        await say({ text: termAdvice(locale) }, 160)
+        return
+      }
+      // Explicit what-if requests must never be treated as committed data edits,
+      // regardless of AI availability. The guest simulation is read-only.
+      if (/mis siis kui|what if|kui .{0,40}oleks/i.test(t)) {
+        const proposal = extract(t, appRef.current, expecting ?? undefined)
+        if (!proposal.found.length) {
+          await say({ text: locale === 'et'
+            ? 'Millist hinda, sissemakset või laenuperioodi soovid võrdluseks muuta?'
+            : 'Which home price, down payment or loan term would you like to compare?' }, 160)
+        } else if (!localStorage.getItem('kl.scenarioId')) {
+          await say({ text: locale === 'et'
+            ? 'What-if arvutuse jaoks arvuta esmalt eelpakkumised.'
+            : 'Calculate the first offers before trying a what-if scenario.' }, 160)
+        } else {
+          try {
+            const comparison = await simulateGuestScenario({
+              propertyPrice: proposal.patch.kinnisvara_ostu_muugi_hind,
+              downPayment: proposal.patch.omafinantseering,
+              loanTermYears: proposal.patch.laenu_tahtaeg_aastates,
+            })
+            await say({ text: locale === 'et'
+              ? 'Võrdlesin varianti; sinu andmeid ei muudetud.'
+              : 'I compared the alternative without changing your details.', guestSim: comparison }, 160)
+          } catch {
+            await say({ text: locale === 'et'
+              ? 'Võrdlus ebaõnnestus. Kontrolli sisestatud summasid.'
+              : 'Unable to compare scenarios. Check the entered amounts.' }, 160)
+          }
+        }
+        return
+      }
       if (!agentAvailable) {
         await applyAnswer(t, expecting)
         return
@@ -397,9 +484,34 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
         return
       }
       if (interpretation.intent === 'hypothetical') {
-        await say({ text: interpretation.reply || (locale === 'et'
-          ? 'Võid muuta lähteandmeid ja arvutada uusi pakkumisi. Ma ei muutnud sinu praegust taotlust.'
-          : 'You can change the inputs and recalculate offers. I have not changed your current application.') }, 160)
+        const proposal = structuredUpdatesToPatch(interpretation.updates, appRef.current)
+        const overridden = proposal?.patch
+        const overrides = overridden && {
+          propertyPrice: overridden.kinnisvara_ostu_muugi_hind,
+          downPayment: overridden.omafinantseering,
+          loanTermYears: overridden.laenu_tahtaeg_aastates,
+        }
+        if (overrides && Object.values(overrides).some((value) => value !== undefined) &&
+            localStorage.getItem('kl.scenarioId')) {
+          try {
+            const comparison = await simulateGuestScenario(overrides)
+            await say({
+              text: locale === 'et'
+                ? 'Võrdlesin muudatust olemasoleva stsenaariumiga. Sinu salvestatud andmed ei muutunud.'
+                : 'I compared the new scenario with your current one. Your saved details remain unchanged.',
+              guestSim: comparison,
+            }, 160)
+            return
+          } catch {
+            await say({ text: locale === 'et'
+              ? 'Selle variandi arvutamine ei õnnestunud. Kontrolli summasid või arvuta kõigepealt eelpakkumised.'
+              : 'The comparison could not be calculated. Check the amounts or calculate indicative offers first.' }, 160)
+            return
+          }
+        }
+        await say({ text: locale === 'et'
+          ? 'Saan alternatiivset varianti arvutada pärast eelpakkumiste koostamist. Sinu andmeid ei muudetud.'
+          : 'I can calculate an alternative after the initial offers are ready. No details were changed.' }, 160)
         return
       }
       if (interpretation.intent === 'unclear') {
@@ -424,8 +536,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
       }
       if (changesExisting || interpretation.requiresConfirmation) {
         setPending({ text: t, expected: expecting, parsed })
-        await say({ text: (interpretation.reply || (locale === 'et'
-          ? 'Kontrollin muudatuse enne salvestamist.' : 'Please review these details before saving.')) +
+        await say({ text: (locale === 'et' ? 'Palun kinnita järgmised andmed:' : 'Please confirm these details:') +
           '\n\n' + parsed.found.map((key) =>
             fieldLabel(key) + ': ' + localizedValue(key, field(key).show(candidate))).join('\n') }, 160)
         return
@@ -448,9 +559,14 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     try {
       const all = await apiRef.current.previewOffers(appRef.current)
       const list = all.filter((offer) => selectedBanks.includes(offer.bankName as Bank))
-      const eligible = list.filter((offer) => offer.isEligible !== false)
+      const eligible = list.filter(offerPassesChecks)
       if (!eligible.length) {
-        await say({ text: locale === 'et' ? 'Praegu ei leitud sobivaid pakkumisi. Kontrolli sisestatud andmeid.' : 'No eligible offers were found. Please review your details.' })
+        await say({
+          text: locale === 'et'
+            ? 'Ükski näitlik pakkumine ei läbi praegu maksevõime või panga tingimuste kontrolli. Vaata iga pakkumise juures põhjust ja muuda vajaduse korral lähteandmeid.'
+            : 'None of the indicative offers currently passes the affordability or simulated bank conditions. Check the reason shown for each offer and adjust your inputs if needed.',
+          offers: { list, rec: { bankName: '', score: 0, reasonCodes: [] }, final: true },
+        })
         return
       }
       const best = [...eligible].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
@@ -471,66 +587,24 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   }
 
   const lastBot = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot')
+  const latestOfferMessage = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot' && Boolean(m.offers))
+  const latestOfferResult = latestOfferMessage?.offers
+  const assessedOffer = latestOfferResult?.list.find((offer) => offer.bankName === latestOfferResult.rec.bankName)
+    ?? latestOfferResult?.list[0]
   const hasStarted = chat.msgs.some((message) => message.from === 'user')
   const chips = !busy && lastBot && !lastBot.typing && chat.expecting ? fieldChips(chat.expecting) : undefined
 
   return (
     <div className="mx-auto grid max-w-6xl min-w-0 gap-5 px-3 py-5 pb-24 sm:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:py-6 lg:pb-10">
-      <div className="relative overflow-hidden rounded-[2rem] border border-accent/15 bg-gradient-to-br from-[#e5f0eb] via-[#f6faf7] to-white px-6 py-7 shadow-[0_16px_45px_-35px_rgba(14,76,59,0.42)] sm:px-9 sm:py-8 lg:col-span-2">
-        <div className="pointer-events-none absolute -right-20 -top-28 size-80 rounded-full border-[48px] border-accent/5" aria-hidden="true" />
-        <div className="relative grid gap-7 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-center">
-          <div className="min-w-0">
-            <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-accent/15 bg-white/80 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.13em] text-accent-deep">
-              <Sparkles size={14} /> {locale === 'et' ? 'Sinu kodu, sinu valik' : 'Your home, your choice'}
-            </p>
-            <h1 className="max-w-2xl font-display text-3xl font-semibold leading-[1.12] tracking-tight sm:text-[2.65rem]">
-              {locale === 'et' ? 'Leia sobiv kodulaen' : 'Find the right home loan'}
-            </h1>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
-              {locale === 'et'
-                ? 'Kirjelda oma koduostu plaani. Assistent küsib ainult puuduvaid andmeid, näitab võrreldavaid eelpakkumisi ja aitab taotlust täita.'
-                : 'Tell us about your home plans. Your assistant gathers only the missing details, compares indicative offers and helps you apply.'}
-            </p>
-            {!hasStarted && (
-              <div className="mt-5 space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-accent-deep">
-                  {locale === 'et' ? 'Alusta näiteks nii' : 'Try one of these'}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {(locale === 'et'
-                    ? ['Soovin osta korteri Tallinnas 200 000 € eest', 'Mul on sissemakseks 40 000 €', 'Kuidas kodulaen toimib?']
-                    : ['I want to buy a €200,000 apartment in Tallinn', 'I have €40,000 for a down payment', 'How does a mortgage work?']
-                  ).map((sample) => (
-                    <button key={sample} type="button" disabled={busy}
-                      onClick={() => void send(sample)}
-                      className="max-w-full rounded-full border border-accent/20 bg-white px-3.5 py-2 text-left text-xs font-medium text-accent-deep shadow-sm transition hover:-translate-y-0.5 hover:border-accent hover:shadow-md disabled:opacity-50 sm:text-sm">
-                      {sample} <ArrowRight size={13} className="ml-1 inline" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-          <div className="rounded-3xl border border-white/80 bg-white/80 p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">
-              {locale === 'et' ? 'Kuidas see käib?' : 'How it works'}
-            </p>
-            <ol className="mt-4 space-y-4">
-              {(locale === 'et'
-                ? ['Räägi oma plaanist', 'Võrdle eelpakkumisi', 'Vali pank ja täida taotlus']
-                : ['Describe your plans', 'Compare indicative offers', 'Choose a bank and apply']
-              ).map((item, index) => (
-                <li key={item} className="flex items-center gap-3 text-sm font-medium">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent-deep">{index + 1}</span>
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ol>
-            <p className="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-muted">
-              {locale === 'et' ? 'Esialgne võrdlus ei vaja sisselogimist.' : 'You can compare options before signing in.'}
-            </p>
-          </div>
+      <div className="lg:col-span-2 flex flex-wrap items-center justify-between gap-3 px-1">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent-deep">{locale === 'et' ? 'Sinu kodulaenu teekond' : 'Your mortgage journey'}</p>
+          <h1 className="mt-1 font-display text-2xl font-semibold">{locale === 'et' ? 'Räägi oma plaanist' : 'Tell us your plans'}</h1>
+          <p className="mt-1 text-sm text-muted">{locale === 'et' ? 'Assistent kogub andmed, selgitab tingimusi ja aitab pakkumisi võrrelda.' : 'Your assistant gathers the details, explains conditions and compares options.'}</p>
         </div>
+        <span className="rounded-full border border-accent/15 bg-white px-3 py-2 text-xs text-accent-deep">
+          {locale === 'et' ? 'Küsi vabalt ET või EN' : 'Ask freely in ET or EN'}
+        </span>
       </div>
       {/* Mobile progress */}
       <div className="sticky top-16 z-10 -mx-4 flex items-center gap-3 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur lg:hidden">
@@ -587,7 +661,8 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
                     </div>
                   )}
                   {m.sim && <SimCard {...m.sim} locale={locale} />}
-                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final && m.id === lastBot?.id ? onChoose : undefined} />}
+                   {m.guestSim && <GuestSimCard {...m.guestSim} locale={locale} />}
+                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final && m.id === latestOfferMessage?.id && Boolean(localStorage.getItem('kl.conversionToken')) ? onChoose : undefined} />}
                   {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
                   {m.action === 'offers' && m.id === lastBot?.id && (
                     <Button variant="soft" disabled={busy} onClick={() => void genOffers()}>
@@ -680,9 +755,12 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           {isKnown(app, 'kinnisvara_ostu_muugi_hind') && isKnown(app, 'omafinantseering') && (
             <div className="fade-up mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-line">
               <Mini k={locale === 'et' ? 'Laenusumma' : 'Loan amount'} v={eur(app.laenusumma)} />
-              <Mini k={locale === 'et' ? 'Kuumakse ~' : 'Monthly payment ~'} v={isKnown(app, 'laenu_tahtaeg_aastates') ? eur(f.kuumakse) : '—'} />
-              <Mini k={locale === 'et' ? 'Max laen' : 'Max loan'} v={isKnown(app, 'igakuine_netosissetulek') && isKnown(app, 'laenu_tahtaeg_aastates') ? eur(f.maksimaalne_laenusumma) : '—'} warn={isKnown(app, 'igakuine_netosissetulek') && app.laenusumma > f.maksimaalne_laenusumma} />
-              <Mini k={locale === 'et' ? 'Intress' : 'Interest'} v={pct(f.efektiivne_intress, 2)} />
+              <Mini k={locale === 'et' ? 'Kuumakse' : 'Monthly payment'} v={assessedOffer ? eur(assessedOffer.monthlyPayment) : '—'} />
+              <Mini k={locale === 'et' ? 'DSTI stressitest' : 'Stress-test DSTI'}
+                v={assessedOffer?.affordability?.dstiPercentage == null ? '—' : assessedOffer.affordability.dstiPercentage.toFixed(1) + '%'}
+                warn={assessedOffer?.affordability?.isWithinThresholds === false} />
+              <Mini k={locale === 'et' ? 'Hinnanguline LTV' : 'Estimated LTV'}
+                v={assessedOffer?.affordability?.estimatedLtvPercentage == null ? '—' : assessedOffer.affordability.estimatedLtvPercentage.toFixed(1) + '%'} />
             </div>
           )}
         </div>
@@ -834,10 +912,21 @@ function SendCard({ locale, onSend, onReview }: { locale: Locale; onSend: (b: Ba
 }
 
 function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, locale: Locale) {
+  if (!offerPassesChecks(o)) {
+    return {
+      good: [],
+      bad: [],
+      summary: locale === 'et'
+        ? 'See pakkumine ei läbi esialgset sobivuskontrolli. Vaata allpool backend-arvutuse põhjuseid.'
+        : 'This offer does not pass the preliminary checks. See the backend assessment reasons below.',
+    }
+  }
   const others = list.filter((x) => x !== o)
-  const minRate = Math.min(...list.map((x) => x.interestRate))
-  const minMonthly = Math.min(...list.map((x) => x.monthlyPayment))
-  const minTotal = Math.min(...list.map((x) => x.totalRepayment))
+  const compared = list.filter(offerPassesChecks)
+  const peers = compared.length ? compared : list
+  const minRate = Math.min(...peers.map((x) => x.interestRate))
+  const minMonthly = Math.min(...peers.map((x) => x.monthlyPayment))
+  const minTotal = Math.min(...peers.map((x) => x.totalRepayment))
   const good: string[] = []
   const bad: string[] = []
   if (o.interestRate === minRate) good.push(locale === 'en' ? `Lowest interest rate (${pct(o.interestRate, 2)}) – less of your monthly payment goes to interest.` : `Madalaim intress (${pct(o.interestRate, 2)}) – iga kuu läheb vähem raha intressiks.`)
@@ -847,7 +936,9 @@ function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, local
   if (o.totalRepayment === minTotal) good.push(locale === 'en' ? `You repay the least over the full loan term: ${eur(o.totalRepayment)}.` : `Kogu laenuperioodi peale maksad kõige vähem tagasi: ${eur(o.totalRepayment)}.`)
   else bad.push(locale === 'en' ? `Over ${o.loanTermYears} years, you repay ${eur(o.totalRepayment - minTotal)} more.` : `${o.loanTermYears} aasta jooksul maksad ${eur(o.totalRepayment - minTotal)} rohkem tagasi.`)
   if (!others.length) good.push(locale === 'en' ? 'This is the only offer received, so there is nothing else to compare.' : 'Ainus saabunud pakkumine, nii et võrdlust teistega pole.')
-  const summary = recommended
+  const summary = !offerPassesChecks(o)
+    ? (locale === 'et' ? 'See pakkumine ei läbi esialgset maksevõime või panga tingimuste kontrolli.' : 'This offer does not pass the preliminary affordability or bank conditions checks.')
+    : recommended
     ? (locale === 'en' ? 'This offer has the lowest total repayment over the loan term.' : 'Selle pakkumise kogutagasimakse on laenuperioodi jooksul kõige väiksem.')
     : bad.length > good.length
       ? (locale === 'en' ? 'With this offer, you would pay more for the same loan.' : 'Selle pakkumisega maksaksid sama laenu eest rohkem.')
@@ -879,7 +970,8 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">{eur(o.monthlyPayment)}</p>
+              {!offerPassesChecks(o) && <p className="mt-1 text-xs font-semibold text-bad">{locale === 'et' ? 'Ei vasta eelhindamise tingimustele' : 'Does not meet preliminary checks'}</p>}
+               <p className="mt-1 text-2xl font-semibold tabular-nums">{eur(o.monthlyPayment)}</p>
               <p className="text-sm text-muted">{locale === 'en' ? 'per month' : 'kuus'}</p>
               <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
                 <div className="flex justify-between gap-2">
@@ -891,13 +983,20 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
                   <dd className="font-semibold tabular-nums">{eur(o.totalRepayment)}</dd>
                 </div>
               </dl>
+              {o.affordability?.dstiPercentage != null && (
+                <div className="mt-3 border-t border-line pt-2 text-xs text-muted">
+                  <span>DSTI: {o.affordability.dstiPercentage.toFixed(1)}% / {o.affordability.dstiLimitPercentage}%</span>
+                  <span className="mx-2">·</span>
+                  <span>LTV: {o.affordability.estimatedLtvPercentage?.toFixed(1) ?? '—'}%</span>
+                </div>
+              )}
               <div className="mt-auto flex flex-col gap-2 pt-4">
                 <button onClick={() => setOpen(open === o.bankName ? null : o.bankName)} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-sm font-semibold text-accent-deep transition hover:border-accent" aria-expanded={open === o.bankName}>
                   <Sparkles size={14} /> {open === o.bankName ? appCopy[locale].hideExplanation : appCopy[locale].why}
                 </button>
                 {onChoose && (
-                  <Button variant={top ? 'primary' : 'soft'} disabled={o.isEligible === false} className="min-h-11 w-full py-2! text-sm" onClick={() => onChoose(o.bankName as Bank)}>
-                    {o.isEligible === false ? (locale === 'et' ? 'Ei sobi tingimustele' : 'Not eligible') : (locale === 'en' ? 'Choose ' : 'Vali ') + o.bankName}
+                  <Button variant={top ? 'primary' : 'soft'} disabled={!offerPassesChecks(o)} className="min-h-11 w-full py-2! text-sm" onClick={() => onChoose(o.bankName as Bank)}>
+                    {!offerPassesChecks(o) ? (locale === 'et' ? 'Ei sobi tingimustele' : 'Not eligible') : (locale === 'en' ? 'Choose ' : 'Vali ') + o.bankName}
                   </Button>
                 )}
               </div>
@@ -909,6 +1008,11 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
         <div className="fade-up rounded-2xl border border-line bg-white p-4 text-sm">
           <p className="font-semibold">{locale === 'en' ? `Why ${openOffer.bankName}?` : `Miks ${openOffer.bankName}?`}</p>
           <p className="mt-1 text-muted">{ex.summary}</p>
+          {!offerPassesChecks(openOffer) && (
+            <ul className="mt-3 space-y-1.5 text-bad">
+              {translateAffordabilityReasons(openOffer, locale).map((reason) => <li key={reason}>{reason}</li>)}
+            </ul>
+          )}
           <ul className="mt-3 space-y-1.5">
             {ex.good.map((g) => (
               <li key={g} className="flex gap-2"><Check size={16} className="mt-0.5 shrink-0 text-accent" strokeWidth={3} />{g}</li>
@@ -919,6 +1023,28 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
           </ul>
         </div>
       )}
+    </div>
+  )
+}
+
+function GuestSimCard({ baseline, simulated, locale }: GuestSimulation & { locale: Locale }) {
+  return (
+    <div className="rounded-2xl border border-accent/30 bg-accent-soft/40 p-4 text-sm">
+      <p className="font-semibold">{locale === 'et' ? 'Mis siis, kui? Võrdlus (andmeid ei muudetud)' : 'What-if comparison (inputs unchanged)'}</p>
+      <div className="mt-3 space-y-2">
+        {simulated.map((newOffer) => {
+          const old = baseline.find((o) => o.bankName === newOffer.bankName)
+          if (!old) return null
+          const delta = Math.round(newOffer.monthlyPayment - old.monthlyPayment)
+          return <div key={newOffer.bankName} className="rounded-xl bg-white p-3">
+            <div className="flex items-center justify-between gap-2"><strong>{newOffer.bankName}</strong>
+              <span className="tabular-nums">{eur(old.monthlyPayment)} → {eur(newOffer.monthlyPayment)}</span>
+            </div>
+            <p className="text-xs text-muted">{locale === 'et' ? 'Kuumakse muutus' : 'Monthly change'}: {delta >= 0 ? '+' : '−'}{eur(Math.abs(delta))}</p>
+            {!offerPassesChecks(newOffer) && <p className="mt-1 text-xs text-bad">{translateAffordabilityReasons(newOffer, locale).join(' ')}</p>}
+          </div>
+        })}
+      </div>
     </div>
   )
 }

@@ -3,7 +3,7 @@ import type { Doc } from '../../data'
 import type { EuriborState } from '../../lib/loan'
 import { FinalApplication } from '../../screens/FinalApplication'
 import { Intake } from '../../screens/Intake'
-import { Login } from '../../screens/Start'
+import { Landing, Login } from '../../screens/Start'
 import type { Screen } from './useMortgageJourney'
 import { createAuthenticatedApplication } from '../../lib/api'
 
@@ -52,6 +52,11 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
 
   switch (screen) {
     case 'landing':
+      return <Landing locale={locale} hasJourney={Boolean(app.teada?.length)}
+        onStart={(message) => {
+          if (message) sessionStorage.setItem('kl.startMessage', message)
+          setScreen('intake')
+        }} />
     case 'intake':
       return (
         <Intake
