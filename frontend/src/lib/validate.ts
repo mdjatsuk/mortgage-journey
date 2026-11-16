@@ -30,34 +30,45 @@ export function validateScenario(app: Application, known: readonly string[], loc
   return null
 }
 
-export function validateContactDetails(input: {
+export type ApplicantDetails = {
   firstName: string; lastName: string; birthDate: string; email: string;
   phone: string; dependants: number; maritalStatus: string; employmentType: string;
-}, locale: Locale): string | null {
+}
+export type ApplicantField = keyof ApplicantDetails
+
+/** Per-field messages for inline, accessible validation. No backend validation is bypassed. */
+export function validateContactDetailsFields(input: ApplicantDetails, locale: Locale): Partial<Record<ApplicantField, string>> {
   const en = locale === 'en'
-  if (![input.firstName, input.lastName].every((s) => /^[\p{L}\p{M}' -]{2,80}$/u.test(s.trim()))) {
-    return en ? 'Enter a valid first and last name.' : 'Sisesta korrektne ees- ja perekonnanimi.'
-  }
+  const errors: Partial<Record<ApplicantField, string>> = {}
+  const namePattern = /^[\p{L}\p{M}' -]{2,80}$/u
+  if (!namePattern.test(input.firstName.trim()))
+    errors.firstName = en ? 'Enter a valid first name (at least 2 letters).' : 'Sisesta korrektne eesnimi (vähemalt 2 tähte).'
+  if (!namePattern.test(input.lastName.trim()))
+    errors.lastName = en ? 'Enter a valid last name (at least 2 letters).' : 'Sisesta korrektne perekonnanimi (vähemalt 2 tähte).'
+
   const birth = new Date(input.birthDate + 'T12:00:00Z')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.birthDate) || !Number.isFinite(birth.getTime()) ||
-    birth.toISOString().slice(0, 10) !== input.birthDate) {
-    return en ? 'Enter a valid date of birth.' : 'Sisesta korrektne sünniaeg.'
+      birth.toISOString().slice(0, 10) !== input.birthDate) {
+    errors.birthDate = en ? 'Enter a valid date of birth.' : 'Sisesta korrektne sünniaeg.'
+  } else {
+    const today = new Date()
+    const age = today.getUTCFullYear() - birth.getUTCFullYear() -
+      (today.getUTCMonth() < birth.getUTCMonth() || (today.getUTCMonth() === birth.getUTCMonth() &&
+        today.getUTCDate() < birth.getUTCDate()) ? 1 : 0)
+    if (age < 18 || age > 100)
+      errors.birthDate = en ? 'The applicant must be aged 18–100.' : 'Taotleja vanus peab olema 18–100 aastat.'
   }
-  const today = new Date()
-  const age = today.getUTCFullYear() - birth.getUTCFullYear() -
-    (today.getUTCMonth() < birth.getUTCMonth() || (today.getUTCMonth() === birth.getUTCMonth() &&
-      today.getUTCDate() < birth.getUTCDate()) ? 1 : 0)
-  if (age < 18 || age > 100) return en ? 'The applicant must be aged 18–100.' : 'Taotleja vanus peab olema 18–100 aastat.'
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) {
-    return en ? 'Enter a valid email address.' : 'Sisesta korrektne e-posti aadress.'
-  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()))
+    errors.email = en ? 'Enter a valid email address.' : 'Sisesta korrektne e-posti aadress.'
   if (!/^\+?[\d\s()-]{7,20}$/.test(input.phone.trim()) ||
-    input.phone.replace(/\D/g, '').length < 7) {
-    return en ? 'Enter a valid phone number.' : 'Sisesta korrektne telefoninumber.'
-  }
-  if (!Number.isInteger(input.dependants) || input.dependants < 0 || input.dependants > 20) {
-    return en ? 'Dependants must be between 0 and 20.' : 'Ülalpeetavate arv peab olema 0–20.'
-  }
-  if (!input.maritalStatus || !input.employmentType) return en ? 'Complete all mandatory fields.' : 'Täida kõik kohustuslikud väljad.'
-  return null
+      input.phone.replace(/\D/g, '').length < 7)
+    errors.phone = en ? 'Enter a valid phone number.' : 'Sisesta korrektne telefoninumber.'
+  if (!Number.isInteger(input.dependants) || input.dependants < 0 || input.dependants > 20)
+    errors.dependants = en ? 'Enter a number from 0 to 20.' : 'Sisesta arv vahemikus 0–20.'
+  if (!input.maritalStatus) errors.maritalStatus = en ? 'Select your marital status.' : 'Vali perekonnaseis.'
+  if (!input.employmentType) errors.employmentType = en ? 'Select your employment type.' : 'Vali töösuhte liik.'
+  return errors
+}
+export function validateContactDetails(input: ApplicantDetails, locale: Locale): string | null {
+  return Object.values(validateContactDetailsFields(input, locale))[0] ?? null
 }

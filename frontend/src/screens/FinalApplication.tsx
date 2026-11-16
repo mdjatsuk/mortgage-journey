@@ -3,7 +3,7 @@ import { CheckCircle2, FileUp, Loader2, ShieldCheck } from 'lucide-react'
 import { Button, Card } from '../components/ui'
 import type { Application, Doc } from '../data'
 import type { Locale } from '../i18n'
-import { validateContactDetails } from '../lib/validate'
+import { validateContactDetailsFields, type ApplicantField } from '../lib/validate'
 import { api, displayBankName, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
 
 type DocumentResult = { documentId: string }
@@ -75,6 +75,8 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const [consent, setConsent] = useState(false)
   const [warningConsent, setWarningConsent] = useState(false)
   const [error, setError] = useState('')
+  const [attemptedSave, setAttemptedSave] = useState(false)
+  const [touched, setTouched] = useState<Partial<Record<ApplicantField, boolean>>>({})
   const [analyses, setAnalyses] = useState<Record<string, DocumentAnalysis>>({})
   const [uploadedIds, setUploadedIds] = useState<Record<string, string>>({})
   const [pendingAnalysis, setPendingAnalysis] = useState<Record<string, boolean>>({})
@@ -88,6 +90,10 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     dependants: app.ulalpeetavate_arv || 0,
     employmentType: app.toosuhe || 'Tähtajatu tööleping',
   }))
+  const fieldErrors = validateContactDetailsFields(details, locale)
+  const showError = (key: ApplicantField) => attemptedSave || touched[key] ? fieldErrors[key] : undefined
+  const errorClass = (key: ApplicantField) => showError(key) ? '!border-red-500 !ring-red-200/60 focus:!ring-2' : ''
+  const markTouched = (key: ApplicantField) => setTouched((current) => ({ ...current, [key]: true }))
   const id = localStorage.getItem('kl.apiId') ?? ''
   const selectedBank = localStorage.getItem('kl.preferredBank') ?? ''
   const unreviewedDocuments = docs.some((doc) => doc.status === 'uploaded' && !analyses[doc.id])
@@ -115,14 +121,18 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     setDetails((previous) => ({ ...previous, ...patch }))
     setSaved(false)
     setReview(null)
+    setError('')
   }
 
   const saveDetails = async () => {
     if (!id || !getApiToken() || busy) return
     setError('')
-    const invalid = validateContactDetails(details, locale)
+    setAttemptedSave(true)
+    const invalid = Object.values(fieldErrors)[0]
     if (invalid) {
-      setError(invalid)
+      // Move keyboard focus to the first invalid field, with its own error text.
+      const firstField = Object.keys(fieldErrors)[0]
+      requestAnimationFrame(() => document.getElementById('app-' + firstField)?.focus())
       return
     }
     setBusy(true)
@@ -282,11 +292,19 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     } finally { setBusy(false) }
   }
 
-  const field = (label: string, value: string, onChange: (value: string) => void, type = 'text') => (
+  const field = (key: 'firstName' | 'lastName' | 'birthDate' | 'email' | 'phone', label: string, type = 'text') => (
     <label className="block min-w-0 text-sm font-medium">
       <span className="mb-1.5 block">{label}</span>
-      <input className={inputClass} type={type} value={value} required
-        onChange={(event) => onChange(event.target.value)} />
+      <input
+        id={'app-' + key}
+        aria-invalid={Boolean(showError(key))}
+        aria-describedby={showError(key) ? `${key}-error` : undefined}
+        className={`${inputClass} ${errorClass(key)}`}
+        type={type} value={details[key]} required
+        onBlur={() => markTouched(key)}
+        onChange={(event) => change({ [key]: event.target.value })}
+      />
+      {showError(key) && <span id={`${key}-error`} role="alert" className="mt-1.5 block text-xs font-medium text-red-700">{showError(key)}</span>}
     </label>
   )
 
@@ -322,29 +340,37 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         <h2 className="text-xl font-semibold">{en ? 'Personal and employment details' : 'Isiku- ja tööandmed'}</h2>
         <p className="mt-2 text-sm text-muted">{en ? 'Complete these details to continue.' : 'Jätkamiseks täida järgmised andmed.'}</p>
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          {field(en ? 'First name' : 'Eesnimi', details.firstName, (value) => change({ firstName: value }))}
-          {field(en ? 'Last name' : 'Perekonnanimi', details.lastName, (value) => change({ lastName: value }))}
-          {field(en ? 'Date of birth' : 'Sünniaeg', details.birthDate, (value) => change({ birthDate: value }), 'date')}
-          {field(en ? 'Phone' : 'Telefon', details.phone, (value) => change({ phone: value }), 'tel')}
-          {field(en ? 'Email' : 'E-post', details.email, (value) => change({ email: value }), 'email')}
+          {field('firstName', en ? 'First name' : 'Eesnimi')}
+          {field('lastName', en ? 'Last name' : 'Perekonnanimi')}
+          {field('birthDate', en ? 'Date of birth' : 'Sünniaeg', 'date')}
+          {field('phone', en ? 'Phone' : 'Telefon', 'tel')}
+          {field('email', en ? 'Email' : 'E-post', 'email')}
           <label className="block text-sm font-medium">
             <span className="mb-1.5 block">{en ? 'Marital status' : 'Perekonnaseis'}</span>
-            <select value={details.maritalStatus} className={inputClass}
+            <select value={details.maritalStatus} className={`${inputClass} ${errorClass('maritalStatus')}`}
+              aria-invalid={Boolean(showError('maritalStatus'))}
+              onBlur={() => markTouched('maritalStatus')}
               onChange={(event) => change({ maritalStatus: event.target.value })}>
               {maritalChoices.map(([value, label]) => <option key={value} value={value}>{en ? label : value}</option>)}
             </select>
+            {showError('maritalStatus') && <span role="alert" className="mt-1 block text-xs text-red-700">{showError('maritalStatus')}</span>}
           </label>
           <label className="block text-sm font-medium">
             <span className="mb-1.5 block">{en ? 'Employment' : 'Töösuhe'}</span>
-            <select value={details.employmentType} className={inputClass}
+            <select value={details.employmentType} className={`${inputClass} ${errorClass('employmentType')}`}
+              aria-invalid={Boolean(showError('employmentType'))}
+              onBlur={() => markTouched('employmentType')}
               onChange={(event) => change({ employmentType: event.target.value })}>
               {employmentChoices.map(([value, label]) => <option key={value} value={value}>{en ? label : value}</option>)}
             </select>
+            {showError('employmentType') && <span role="alert" className="mt-1 block text-xs text-red-700">{showError('employmentType')}</span>}
           </label>
           <label className="block text-sm font-medium">
             <span className="mb-1.5 block">{en ? 'Dependants' : 'Ülalpeetavaid'}</span>
-            <input className={inputClass} type="number" min={0} max={20} value={details.dependants}
+            <input className={`${inputClass} ${errorClass('dependants')}`} type="number" min={0} max={20}
+              aria-invalid={Boolean(showError('dependants'))} onBlur={() => markTouched('dependants')} value={details.dependants}
               onChange={(event) => change({ dependants: Number(event.target.value) })}/>
+            {showError('dependants') && <span role="alert" className="mt-1 block text-xs text-red-700">{showError('dependants')}</span>}
           </label>
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -355,16 +381,23 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           {saved && <span className="inline-flex items-center gap-1.5 text-sm text-accent-deep">
             <CheckCircle2 size={17}/>{en ? 'Details saved' : 'Andmed salvestatud'}
           </span>}
+          {error && <p role="alert" className="w-full rounded-xl border border-red-400 p-3 text-sm text-red-700">{error}</p>}
         </div>
       </Card>
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
         <p className="mt-2 text-sm text-muted">{en ? 'Text-based PDF or TXT · up to 5 MB' : 'Tekstipõhine PDF või TXT · kuni 5 MB'}</p>
+        <p className="mt-2 text-sm text-muted">{en
+          ? 'AI can analyze payslips and employer income confirmations. Bank statements, purchase contracts and valuation reports are accepted as attachments but are not automatically verified.'
+          : 'AI analüüsib palgalehti ja tööandja palgatõendeid. Konto väljavõtted, ostulepingud ja hindamisaktid saab lisada, kuid neid automaatselt ei kontrollita.'}</p>
         <div className="mt-4 space-y-3">
           {docs.map((doc) => <label key={doc.id}
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 transition hover:border-accent/50">
             <span className="min-w-0">
               <strong>{docLabels[doc.id]?.[locale] ?? doc.title}</strong>
+              <span className="block text-xs text-muted">{doc.id === 'employment'
+                ? (en ? 'AI review for payslips and salary confirmations' : 'AI-kontroll palgalehtedele ja palgatõenditele')
+                : (en ? 'Attachment only · manual review' : 'Lisa · vajalik käsitsi kontroll')}</span>
               <span className="block text-sm text-muted">{doc.fileName || (en ? 'No file selected' : 'Fail valimata')}</span>
               {doc.feedback && <span className="block text-xs text-muted">{doc.feedback}</span>}
             </span>
@@ -378,13 +411,15 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         </div>
         {Object.entries(analyses).map(([key, analysis]) => <section key={key} className="mt-4 rounded-2xl border border-line bg-canvas p-4" aria-label={en ? 'Document analysis' : 'Dokumendianalüüs'}>
           <h3 className="font-semibold">{en ? 'AI document review' : 'AI dokumendikontroll'} · {docLabels[key]?.[locale] ?? key}</h3>
-          <p className="mt-1 text-sm text-muted">{en ? 'Document type' : 'Dokumendi tüüp'}: {analysis.documentType}</p>
-          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+          <p className="mt-1 text-sm text-muted">{en ? 'Document type' : 'Dokumendi tüüp'}: {analysis.documentType === 'payslip' ? (en ? 'Payslip' : 'Palgaleht')
+              : analysis.documentType === 'employment_confirmation' ? (en ? 'Employer income confirmation' : 'Tööandja palgatõend')
+              : (en ? 'Not automatically supported' : 'Automaatne analüüs pole toetatud')}</p>
+          {['payslip', 'employment_confirmation'].includes(analysis.documentType) && <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
             <div><dt className="text-muted">{en ? 'Employee' : 'Töötaja'}</dt><dd>{analysis.extractedFields.employeeName.value ?? '—'}</dd></div>
             <div><dt className="text-muted">{en ? 'Employer' : 'Tööandja'}</dt><dd>{analysis.extractedFields.employerName.value ?? '—'}</dd></div>
             <div><dt className="text-muted">{en ? 'Period' : 'Periood'}</dt><dd>{analysis.extractedFields.documentPeriod.value ?? '—'}</dd></div>
             <div><dt className="text-muted">{en ? 'Net income' : 'Netosissetulek'}</dt><dd>{analysis.extractedFields.netIncome.amount == null ? '—' : `${analysis.extractedFields.netIncome.amount} ${analysis.extractedFields.netIncome.currency ?? ''} / ${analysis.extractedFields.netIncome.period ?? ''}`}</dd></div>
-          </dl>
+          </dl>}
           {analysis.comparisonResults.length > 0 && <div className="mt-3 space-y-2 border-t border-line pt-3">
             {analysis.comparisonResults.map((comparison) => <p key={comparison.fieldPath} className="text-sm">
               <strong>{comparison.status === 'match' ? '✓' : '!'}</strong> {comparison.explanation}
@@ -430,6 +465,5 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         </Button>
       </Card>
     </>}
-    {error && <p role="alert" className="rounded-xl border border-bad p-3 text-bad">{error}</p>}
   </div>
 }

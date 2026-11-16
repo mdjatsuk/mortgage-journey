@@ -286,14 +286,32 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     setTimeout(() => setFlash([]), 1800)
 
     const res = await sync(before, after).catch(() => null)
-    const parts = [`${copy.intake.understood}: ${found.map((key) => `${fieldLabel(key).toLowerCase()} ${localizedValue(key, field(key).show(after))}`).join(', ')}.`]
+    const description = found.map((key) => {
+      if (key === 'praegused_laenumaksed' && after.praegused_laenumaksed === 0)
+        return locale === 'et' ? 'sul ei ole praegu laenumakseid' : 'you have no existing loan payments'
+      if (key === 'muu_sissetulek' && after.muu_sissetulek === 0)
+        return locale === 'et' ? 'muu sissetulek puudub' : 'you have no other income'
+      return `${fieldLabel(key).toLowerCase()} ${localizedValue(key, field(key).show(after))}`
+    }).join(', ')
+    const parts = [`${copy.intake.understood}: ${description}.`]
     const c = calculate({ kinnisvara_maksumus: after.kinnisvara_ostu_muugi_hind, sissemakse_summa: after.omafinantseering, laenu_tahtaeg_aastates: after.laenu_tahtaeg_aastates, laenusaajate_arv: after.kaastaotleja ? 2 : 1, netosissetulek_kuus: after.igakuine_netosissetulek + after.muu_sissetulek, praegused_laenukohustused_kuus: after.praegused_laenumaksed, ulalpeetavate_arv: after.ulalpeetavate_arv, kasutaja_intress: null }, euribor.rate)
     if (isKnown(after, 'kinnisvara_ostu_muugi_hind') && isKnown(after, 'omafinantseering') && (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering')))
       parts.push(isKnown(after, 'laenu_tahtaeg_aastates')
         ? `${copy.intake.loanEstimate} ${eur(after.laenusumma)}, ${copy.intake.monthlyPayment} ${eur(c.kuumakse)}.`
         : `${copy.intake.loanEstimate} ${eur(after.laenusumma)}. ${locale === 'et' ? 'Kuumakse arvutan pärast laenuperioodi valimist.' : 'I will calculate the monthly payment after you choose a loan term.'}`)
-    if (isKnown(after, 'igakuine_netosissetulek') && after.laenusumma > 0 && after.laenusumma > c.maksimaalne_laenusumma && found.some((k) => ['igakuine_netosissetulek', 'kinnisvara_ostu_muugi_hind', 'omafinantseering', 'praegused_laenumaksed'].includes(k)))
-      parts.push(`${copy.intake.realisticLoan} ~${eur(c.maksimaalne_laenusumma)}.`)
+    const readyForAffordability = ['kinnisvara_ostu_muugi_hind', 'omafinantseering',
+      'laenu_tahtaeg_aastates', 'igakuine_netosissetulek', 'praegused_laenumaksed']
+      .every((key) => isKnown(after, key as FieldKey))
+    if (readyForAffordability && after.laenusumma > c.maksimaalne_laenusumma && found.some((key) =>
+      ['igakuine_netosissetulek', 'kinnisvara_ostu_muugi_hind', 'omafinantseering', 'praegused_laenumaksed', 'laenu_tahtaeg_aastates'].includes(key))) {
+      parts.push(c.maksimaalne_laenusumma > 0
+        ? (locale === 'et'
+          ? `Esialgse maksevõime hinnangu järgi võiks laenusumma olla kuni ${eur(c.maksimaalne_laenusumma)}. See ei ole panga otsus.`
+          : `Based on a preliminary affordability estimate, the loan might be up to ${eur(c.maksimaalne_laenusumma)}. This is not a bank decision.`)
+        : (locale === 'et'
+          ? 'Sisestatud sissetuleku ja kohustuste põhjal ei jää praegu laenumakseks piisavalt vaba raha.'
+          : 'Based on the reported income and obligations, there is not enough free income for a monthly loan payment.'))
+    }
     res?.issues.forEach((i) => parts.push(issueText(i)))
 
     const nextKey = GUEST_REQUIRED.find((key) => !isKnown(after, key))
@@ -693,7 +711,7 @@ function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, local
   if (o.interestRate === minRate) good.push(locale === 'en' ? `Lowest interest rate (${pct(o.interestRate, 2)}) – less of your monthly payment goes to interest.` : `Madalaim intress (${pct(o.interestRate, 2)}) – iga kuu läheb vähem raha intressiks.`)
   else bad.push(locale === 'en' ? `The interest rate is ${pct(o.interestRate - minRate, 2)} higher than the best offer.` : `Intress on ${pct(o.interestRate - minRate, 2)} kõrgem kui parimal pakkumisel.`)
   if (o.monthlyPayment === minMonthly) good.push(locale === 'en' ? `Lowest monthly payment – ${eur(o.monthlyPayment)} leaves the most room in your budget.` : `Väikseim kuumakse – ${eur(o.monthlyPayment)} jätab eelarvesse kõige rohkem ruumi.`)
-  else bad.push(locale === 'en' ? `The monthly payment is ${eur(o.monthlyPayment - minMonthly)} higher than the lowest.` : `Kuumakse on ${eur(o.monthlyPayment - minMonthly)} võrra suurem kui odavaimal.`)
+  else bad.push(locale === 'en' ? `The monthly payment is ${eur(o.monthlyPayment - minMonthly)} higher than the lowest.` : `Kuumakse on ${eur(o.monthlyPayment - minMonthly)} võrra suurem kui väikseima kuumaksega pakkumisel.`)
   if (o.totalRepayment === minTotal) good.push(locale === 'en' ? `You repay the least over the full loan term: ${eur(o.totalRepayment)}.` : `Kogu laenuperioodi peale maksad kõige vähem tagasi: ${eur(o.totalRepayment)}.`)
   else bad.push(locale === 'en' ? `Over ${o.loanTermYears} years, you repay ${eur(o.totalRepayment - minTotal)} more.` : `${o.loanTermYears} aasta jooksul maksad ${eur(o.totalRepayment - minTotal)} rohkem tagasi.`)
   if (!others.length) good.push(locale === 'en' ? 'This is the only offer received, so there is nothing else to compare.' : 'Ainus saabunud pakkumine, nii et võrdlust teistega pole.')
@@ -719,7 +737,7 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
           return (
             <div key={o.bankName} className={cx('flex min-w-0 flex-col rounded-2xl border p-4', top ? 'border-accent bg-accent-soft/50' : 'border-line bg-white', open === o.bankName && 'ring-4 ring-accent/15')}>
               <div className="flex items-center gap-2">
-                <span className="grid size-8 place-items-center rounded-lg bg-ink text-sm font-semibold text-white">{o.bankName.slice(-1)}</span>
+                <span className="grid size-8 place-items-center rounded-lg bg-ink text-sm font-semibold text-white">{o.bankName.charAt(0).toUpperCase()}</span>
                 <span className="font-semibold">{o.bankName}</span>
               </div>
               <div className="mt-2 h-6">
