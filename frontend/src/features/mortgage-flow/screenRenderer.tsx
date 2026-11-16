@@ -96,7 +96,7 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     case 'decision':
       return <p className="mx-auto max-w-xl px-4 py-16 text-center text-muted">{locale === 'et' ? 'Jätkamiseks ava avaleht.' : 'Return to the home page to continue.'}</p>
     case 'application':
-      return <FinalApplication locale={locale} app={app} set={set} docs={docs} setDocs={setDocs} onEdit={() => setScreen('intake')} onComplete={() => setAppState('sent_to_banks')} />
+      return <FinalApplication locale={locale} app={app} set={set} docs={docs} setDocs={setDocs} onEdit={() => setScreen('intake')} onComplete={() => setAppState('submitted')} />
     default:
       return null
   }
