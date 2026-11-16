@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using MortgageJourney.Api.BankAdapters;
 using MortgageJourney.Api.Dtos;
 using MortgageJourney.Api.Models;
@@ -17,6 +18,7 @@ public sealed class GuestScenarioSimulationController(
     IMortgageAffordabilityService affordability) : ControllerBase
 {
     [HttpPost]
+    [EnableRateLimiting("copilot")]
     public ActionResult<GuestScenarioSimulationResponse> Simulate(
         Guid scenarioId, ScenarioSimulationRequest request)
     {

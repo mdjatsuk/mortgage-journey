@@ -129,12 +129,12 @@ public sealed class MortgageIntakeAgentController(
         if ((message.Contains("brutto") || message.Contains("gross")) &&
             (message.Contains("palk") || message.Contains("sissetulek") ||
              message.Contains("salary") || message.Contains("income") ||
-             message.Contains("eelmisel") || message.Contains("net")))
+             message.Contains("eelmisel") || message.Contains("net") || message.Any(char.IsDigit)))
         {
             return Ok(new MortgageIntakeResponse(
                 "unclear",
                 request.Language == "et"
-                    ? "3500 € brutopalk ei ole netosissetulek. Kui suur on sinu praegune kuine netopalk ehk summa, mille pärast makse kätte saad?"
+                    ? "Brutopalk ei ole netosissetulek. Kui suur on sinu praegune kuine netopalk ehk summa, mille pärast makse kätte saad?"
                     : "Gross salary is not net income. What is your current monthly take-home pay after taxes?",
                 [],
                 false));

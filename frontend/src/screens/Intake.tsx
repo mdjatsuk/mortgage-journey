@@ -24,14 +24,18 @@ type Props = {
 
 const GUEST_REQUIRED: FieldKey[] = scenarioFields
 
-const asksLoanTermAdvice = (text: string) =>
-  /(25|30)/.test(text) && /(parem|better|mis|which|või|or|ei tea|not sure|voib olla)/i.test(text) &&
-  /(aast|year|25|30)/i.test(text)
+const asksLoanTermAdvice = (text: string) => {
+  const twentyFive = /(?:^|\D)25(?=\D|$)/.test(text)
+  const thirty = /(?:^|\D)30(?=\D|$)/.test(text)
+  const asking = /(?:^|[\s,.?])(parem|better|mis|which|või|voi|or|ei tea|not sure|voib olla)(?:[\s,.?]|$)/i.test(text)
+  const loanTerm = /aast|years?|laenuperiood|loan term/i.test(text)
+  return (twentyFive || thirty) && asking && (loanTerm || (twentyFive && thirty))
+}
 const termAdvice = (locale: Locale) => locale === 'et'
   ? '25 aasta puhul on tavaliselt kuumakse suurem, aga kogu intressikulu väiksem. 30 aasta puhul on kuumakse väiksem, kuid maksad intressi kauem. Saan mõlemad variandid sinu andmetega võrrelda, kui kõik finantsandmed on olemas. Kumba perioodi soovid esialgu kasutada?'
   : 'A 25-year term usually means a higher monthly payment but less total interest. A 30-year term usually lowers the monthly payment but increases total interest. We can compare both using your details. Which term should we start with?'
 const needsNetClarification = (text: string) =>
-  /\b(brutto|gross)\b/i.test(text) && /(palk|income|salary|sissetulek|teenin|ear[n]?)/i.test(text)
+  /\b(brutto|gross)\b/i.test(text) && /(palk|income|salary|sissetulek|teenin|earn|\d)/i.test(text)
 const netClarification = (locale: Locale) => locale === 'et'
   ? 'Brutopalk ja netopalk ei ole sama. Kodulaenu arvutuseks vajan sinu praegust netosissetulekut ehk summat, mis pärast makse kontole laekub. Kui suur see on?'
   : 'Gross and net salary are different. I need your current monthly take-home pay after taxes. How much is it?'
@@ -389,6 +393,30 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: t }] }))
     setBusy(true)
     try {
+      const bankQuestion = /\b(seb|luminor|swedbank)\b/i.exec(t)
+      const asksAboutBank = /miks|why|sob|eligible|tingimus|qualify|recommend|soovit/i.test(t)
+      if (bankQuestion && asksAboutBank) {
+        const latestOffers = [...chat.msgs].reverse().find((message): message is BotMsg =>
+          message.from === 'bot' && Boolean(message.offers))?.offers
+        const selected = latestOffers?.list.find((offer) =>
+          offer.bankName.toLowerCase() === bankQuestion[1].toLowerCase())
+        if (selected && latestOffers) {
+          const passes = offerPassesChecks(selected)
+          const reason = !passes
+            ? translateAffordabilityReasons(selected, locale).join(' ')
+            : selected.bankName === latestOffers.rec.bankName
+              ? (locale === 'et'
+                ? 'See pakkumine on esialgselt sobiv ja selle kogutagasimakse on sobivate variantide väikseim.'
+                : 'This offer passes the preliminary checks and has the lowest total repayment among eligible options.')
+              : (locale === 'et'
+                ? 'See pakkumine läbib esialgse kontrolli, kuid teisel sobival pakkumisel on väiksem kogutagasimakse.'
+                : 'This offer passes the preliminary checks, but another eligible offer has a lower total repayment.')
+          await say({ text: (passes ? '' : (locale === 'et'
+            ? 'Pakkumine ei läbi kõiki esialgseid tingimusi. '
+            : 'This offer does not pass all preliminary checks. ')) + reason }, 160)
+          return
+        }
+      }
       if (!agentAvailable) {
         if (needsNetClarification(t)) {
           await say({ text: netClarification(locale) }, 160)
