@@ -24,6 +24,10 @@ type Props = {
 
 const GUEST_REQUIRED: FieldKey[] = scenarioFields
 
+const nextOfferEstimateNeeded = (a: Application) =>
+  GUEST_REQUIRED.some((key) => !isKnown(a,key))
+
+
 function validateIncomeInput(text: string, locale: Locale): string | null {
   const t = text.toLowerCase().trim()
   if (/\$|\busd\b|\bdollar/.test(t))
@@ -218,6 +222,16 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   }, [chat.msgs.length, busy])
 
   const known = GUEST_REQUIRED.filter((key) => isKnown(app, key)).length
+  const progressGroups = [
+    { label: locale === 'et' ? 'Kodu ja laen' : 'Home & loan',
+      fields: GUEST_REQUIRED.filter(key => ['kinnisvara_ostu_muugi_hind','omafinantseering','kinnisvara_tyyp','asukoht','laenu_tahtaeg_aastates'].includes(key)) },
+    { label: locale === 'et' ? 'Sissetulek ja kohustused' : 'Income & obligations',
+      fields: GUEST_REQUIRED.filter(key => ['igakuine_netosissetulek','praegused_laenumaksed'].includes(key)) },
+  ]
+  const missingInputs = GUEST_REQUIRED.filter(key => !isKnown(app,key))
+  const progressPercent = Math.round((known / GUEST_REQUIRED.length) * 100)
+  const offersReady = Boolean(localStorage.getItem('kl.scenarioId')) &&
+    chat.msgs.some(msg => msg.from === 'bot' && Boolean(msg.offers))
   const fieldsDone = known === GUEST_REQUIRED.length && !validateScenario(app, app.teada, locale) && issues.length === 0
   const reqDocs: Doc[] = []
   const docsDone = reqDocs.every((d) => d.status === 'verified')
@@ -263,8 +277,12 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     if (!st) st = (await apiRef.current.get(aid)).status
     const [missing, iss] = await Promise.all([apiRef.current.missingFields(aid), apiRef.current.validation(aid)])
     setStatus(st)
-    setIssues(iss)
-    return { aid, missing, issues: iss, status: st }
+    // In intake we display only scenario issues. Personal identity / contact details
+    // belong to the authenticated application wizard, never the guest chat.
+    const guestIssues = iss.filter(issue => scenarioFields.some((key) =>
+      issue.field.toLowerCase().endsWith(field(key).api.toLowerCase())))
+    setIssues(guestIssues)
+    return { aid, missing, issues: guestIssues, status: st }
   }
 
   // ---- First visit greeting ----
@@ -331,17 +349,32 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       await say({ text: invalid + (expecting ? '\n\n' + questionText(expecting) : '') })
       return
     }
-    if (status === 'OffersGenerated') {
+    // Any changed scenario input invalidates the old bank calculations, including
+    // when the user returned from the authenticated application screen.
+    const scenarioChanged = found.some((key) => scenarioFields.includes(key) &&
+      String(before[key as keyof Application]) !== String(after[key as keyof Application]))
+    // Persist authenticated changes before claiming they were saved.
+    // Returning from Application must never leave a local-only mortgage price.
+    let res: Awaited<ReturnType<typeof sync>>
+    try {
+      res = await sync(before, after)
+    } catch {
+      await say({ text: locale === 'et'
+        ? 'Muudatust ei õnnestunud serverisse salvestada. Sinu varasemad andmed jäid alles. Proovi uuesti.'
+        : 'Unable to save the change to the server. Your previous values remain unchanged. Please retry.' }, 150)
+      return
+    }
+    if (scenarioChanged) {
       localStorage.removeItem('kl.scenarioId')
       localStorage.removeItem('kl.conversionToken')
-      setStatus('Draft')
-      setChat((current) => ({ ...current, msgs: current.msgs.filter((m) => !('offers' in m && m.offers)) }))
+      setStatus('Draft') // Old offers are invalid after a price/term/income change.
+      setIssues([])
+      setChat((current) => ({ ...current,
+        msgs: current.msgs.filter((m) => !('offers' in m && m.offers)) }))
     }
     set({ ...patch, teada: after.teada })
     setFlash(found)
     setTimeout(() => setFlash([]), 1800)
-
-    const res = await sync(before, after).catch(() => null)
     const description = found.map((key) => {
       if (key === 'praegused_laenumaksed' && after.praegused_laenumaksed === 0)
         return locale === 'et' ? 'sul ei ole praegu laenumakseid' : 'you have no existing loan payments'
@@ -355,9 +388,11 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     if (isKnown(after, 'kinnisvara_ostu_muugi_hind') &&
         isKnown(after, 'omafinantseering') &&
         (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering'))) {
-      parts.push(`${copy.intake.loanEstimate} ${eur(after.laenusumma)}. ${locale === 'et'
-        ? 'Kuumakse ja maksevõime kontrollin pärast kõigi finantsandmete sisestamist.'
-        : 'I will check monthly payments and affordability after all financial details are entered.'}`)
+      parts.push(`${copy.intake.loanEstimate} ${eur(after.laenusumma)}.`)
+      if (nextOfferEstimateNeeded(after))
+        parts.push(locale === 'et'
+          ? 'Kuumakse ja maksevõime kontrollin pärast kõigi finantsandmete sisestamist.'
+          : 'I will check monthly payments and affordability after all financial details are entered.')
     }
     res?.issues.forEach((i) => parts.push(issueText(i)))
 
@@ -477,6 +512,16 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           ? 'AI-assistent pole praegu saadaval. Jätkan põhiküsimustega; saad sisestada summad ja andmed tavapäraselt.'
           : 'The AI assistant is currently unavailable. You can still enter amounts and details using the guided questions.' }, 120)
         await applyAnswer(t, expecting)
+        return
+      }
+      // If the model asks for confirmation but no structured change is pending,
+      // respond with the precise missing question rather than another loop.
+      if (/^(ja|jah|jaa|yes|y|kinnitan)$/i.test(t) &&
+          interpretation.intent === 'clarify' && !pending) {
+        const next = GUEST_REQUIRED.find((key) => !isKnown(appRef.current,key))
+        await say({ text: locale === 'et'
+          ? 'Selge. ' + (next ? questionText(next) : 'Kõik vajalikud laenuandmed on olemas.')
+          : 'Understood. ' + (next ? questionText(next) : 'All required mortgage details are complete.') },150)
         return
       }
       if (interpretation.intent === 'question' || interpretation.intent === 'clarify') {
@@ -630,9 +675,18 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       {/* Mobile progress */}
       <div className="sticky top-16 z-10 -mx-4 flex items-center gap-3 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur lg:hidden">
         <Ring value={known} total={GUEST_REQUIRED.length} size={36} />
-        <span className="text-sm">
-          <b>{known}/{GUEST_REQUIRED.length}</b> {locale === 'en' ? 'required fields known' : 'kohustuslikku teada'}
-        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">{locale === 'et' ? 'Eelhindamise andmed' : 'Pre-assessment details'} · {progressPercent}%</p>
+          <p className="truncate text-xs text-muted">{missingInputs.length
+            ? (locale === 'et' ? 'Järgmisena: ' : 'Next: ') + fieldLabel(missingInputs[0])
+            : offersReady ? (locale === 'et' ? 'Pakkumised arvutatud' : 'Offers calculated')
+              : (locale === 'et' ? 'Valmis pakkumisi arvutama' : 'Ready to calculate offers')}</p>
+          <div role="progressbar" aria-label={locale === 'et' ? 'Andmete sisestamise edenemine' : 'Mortgage details progress'}
+            aria-valuenow={known} aria-valuemin={0} aria-valuemax={GUEST_REQUIRED.length}
+            className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line">
+            <div className="h-full rounded-full bg-accent transition-all" style={{width: progressPercent + '%'}}/>
+          </div>
+        </div>
         {complete && (
           <Button className="ml-auto px-4! py-2! text-sm" onClick={() => void genOffers()}>
           {copy.intake.continue} <ArrowRight size={16} />
@@ -767,13 +821,47 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         <div className="rounded-3xl border border-line bg-white p-5">
           <div className="flex items-center gap-4">
             <Ring value={known} total={GUEST_REQUIRED.length} size={56} />
-            <div>
-              <p className="font-display text-xl">{locale === 'et' ? 'Mida me juba teame' : 'What we know so far'}</p>
-              <p className="text-sm text-muted">
-                {known}/{GUEST_REQUIRED.length} {locale === 'et' ? 'kohustuslikku' : 'required'} · {status === 'Draft' ? (locale === 'et' ? 'kogume andmeid' : 'collecting data') : status === 'ReadyForOffers' ? (locale === 'et' ? 'valmis pakkumisteks' : 'ready for offers') : (locale === 'et' ? 'pakkumised arvutatud' : 'offers calculated')}
-              </p>
+            <div className="min-w-0">
+              <p className="font-display text-xl">{locale === 'et' ? 'Sinu edusammud' : 'Your progress'}</p>
+              <p className="text-sm text-muted">{known}/{GUEST_REQUIRED.length} · {progressPercent}%
+                {locale === 'et' ? ' andmetest sisestatud' : ' details completed'}</p>
             </div>
           </div>
+          <div role="progressbar" aria-label={locale === 'et' ? 'Andmete sisestamise edenemine' : 'Mortgage details progress'}
+            aria-valuenow={known} aria-valuemin={0} aria-valuemax={GUEST_REQUIRED.length}
+            className="mt-4 h-2.5 overflow-hidden rounded-full bg-line">
+            <div className="h-full rounded-full bg-accent transition-all duration-300"
+              style={{width: progressPercent + '%'}}/>
+          </div>
+          <ol className="mt-4 space-y-2.5">
+            {progressGroups.map((group,index) => {
+              const done = group.fields.filter(key => isKnown(app,key)).length
+              const ready = done === group.fields.length
+              return <li key={group.label} className="flex items-center gap-3 rounded-xl bg-canvas/70 px-3 py-2">
+                <span className={cx('grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold',
+                  ready ? 'bg-accent text-white' : 'bg-white text-accent-deep')}>
+                  {ready ? <Check size={16}/> : index+1}
+                </span>
+                <span className="min-w-0 flex-1 text-sm font-medium">{group.label}</span>
+                <span className="text-xs tabular-nums text-muted">{done}/{group.fields.length}</span>
+              </li>
+            })}
+            <li className="flex items-center gap-3 rounded-xl bg-canvas/70 px-3 py-2">
+              <span className={cx('grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold',
+                offersReady ? 'bg-accent text-white' : 'bg-white text-accent-deep')}>
+                {offersReady ? <Check size={16}/> : '3'}
+              </span>
+              <span className="flex-1 text-sm font-medium">{locale === 'et' ? 'Pankade eelpakkumised' : 'Indicative bank offers'}</span>
+              <span className="text-xs text-muted">{offersReady ? (locale === 'et' ? 'Valmis' : 'Ready') :
+                missingInputs.length ? (locale === 'et' ? 'Ootel' : 'Pending') : (locale === 'et' ? 'Arvuta' : 'Calculate')}</span>
+            </li>
+          </ol>
+          <p className="mt-4 rounded-xl border border-line px-3 py-2 text-xs leading-relaxed text-muted">
+            {missingInputs.length
+              ? (locale === 'et' ? 'Järgmine vajalik vastus: ' : 'Next missing detail: ') + fieldLabel(missingInputs[0])
+              : offersReady ? (locale === 'et' ? 'Võid võrrelda pakkumisi ja muuta tingimusi.' : 'You can compare offers and explore alternatives.')
+                : (locale === 'et' ? 'Kõik andmed olemas. Arvuta nüüd eelpakkumised.' : 'All details collected. Calculate indicative offers now.')}
+          </p>
           {isKnown(app, 'kinnisvara_ostu_muugi_hind') && isKnown(app, 'omafinantseering') && (
             <div className="fade-up mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-line">
               <Mini k={locale === 'et' ? 'Laenusumma' : 'Loan amount'} v={eur(app.laenusumma)} />

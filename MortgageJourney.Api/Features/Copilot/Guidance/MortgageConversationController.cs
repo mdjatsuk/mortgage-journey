@@ -113,6 +113,11 @@ public sealed class MortgageConversationController(
         The latest message is part of the prior conversation; understand ET/EN, typos and short follow-ups.
         Use the dialogue history, confirmed scenario values and pendingWhatIfField.
         A question is not a confirmed change; hypothetical values must NEVER update the stored application.
+        An explicit correction such as "ei, minu kodu maksab 100k" is a REAL change,
+        not a what-if simulation. Follow the named financial field, not stale pending context.
+        A reply "4k" to the net-income question means EUR 4000, not an ambiguity.
+        Reply "jah"/"ja" must not generate repeated confirmation questions.
+        "600000k" means 600000000; never discard the k suffix or shrink it to 600000.
         If user says "what if I paid more down", set intent=clarify,
         pendingField=omafinantseering and ask ONLY the missing amount; keep that intent
         on the next turn when they say "60000" or "60 tuhat". Then return intent=what_if.
@@ -172,6 +177,88 @@ public sealed class MortgageConversationController(
                     var explicitlyIncome = Regex.IsMatch(message,
                         @"\b(netopalk|netosissetulek|monthly net income|net income)\b");
                     ConversationTurnResponse? restriction = null;
+                    // Money suffixes are parsed deterministically before LLM intent routing.
+                    // 600000k means 600 million, never 600000.
+                    var exactAmount = Regex.Match(message,
+                        @"^\s*(?<value>\d{1,9}(?:[.,]\d{1,2})?)\s*(?<unit>k|tuhat|miljonit|miljon)?\s*(?:€|eur|eurot?)?\s*[.!]?\s*$",
+                        RegexOptions.IgnoreCase);
+                    decimal? enteredAmount = null;
+                    if (exactAmount.Success && decimal.TryParse(
+                        exactAmount.Groups["value"].Value.Replace(',','.'),
+                        NumberStyles.Number,CultureInfo.InvariantCulture,out var parsedAmount))
+                    {
+                        var unit = exactAmount.Groups["unit"].Value;
+                        enteredAmount = parsedAmount * (unit is "k" or "tuhat" ? 1000m :
+                            unit.StartsWith("miljon",StringComparison.Ordinal) ? 1000000m : 1m);
+                    }
+                    // Explicit large-scale shorthand remains literal. Never drop the
+                    // multiplier (e.g. 600000k = 600,000,000 euros) or ask the model
+                    // to reinterpret it as a smaller valid amount.
+                    if (enteredAmount is decimal shorthand &&
+                        exactAmount.Groups["unit"].Value is "k" or "tuhat" or "miljonit" or "miljon" &&
+                        shorthand > 10000000m)
+                        restriction = new("clarify",request.Language == "et"
+                            ? $"Kirjutasid summa {shorthand.ToString("N0",CultureInfo.GetCultureInfo("et-EE"))} €. See ületab meie näitliku kinnisvara hinna ülempiiri 10 000 000 €. Palun kontrolli summat."
+                            : $"You entered €{shorthand.ToString("N0",CultureInfo.InvariantCulture)}. This exceeds the €10,000,000 property-price limit. Check the amount.",
+                            [],false);
+                    // Once all initial fields are known, a bare amount is ambiguous.
+                    // Ask which value to change; do not invent a mortgage what-if.
+                    if (restriction is null && pending is null && enteredAmount is not null &&
+                        request.ExpectedField is null &&
+                        request.CurrentFields?.ContainsKey("kinnisvara_ostu_muugi_hind") == true &&
+                        request.CurrentFields?.ContainsKey("omafinantseering") == true &&
+                        request.CurrentFields?.ContainsKey("igakuine_netosissetulek") == true)
+                        restriction = new("clarify",request.Language == "et"
+                            ? "Kas soovid muuta kodu hinda, sissemakset või muud summat? Kirjuta näiteks „kodu hind on 100 000 €”."
+                            : "Do you want to change the home price, down payment or another amount? For example: 'home price is €100,000'.",
+                            [],false);
+                    // An unambiguous short reply to a question uses that field.
+                    // The agent must not ask whether "4k" means the salary it just requested.
+                    if (restriction is null && enteredAmount is decimal numeric &&
+                        request.ExpectedField is "igakuine_netosissetulek" or
+                            "kinnisvara_ostu_muugi_hind" or "omafinantseering")
+                    {
+                        var key = request.ExpectedField!;
+                        var previous = request.CurrentFields?.GetValueOrDefault(key);
+                        if (!ValidValue(key,numeric.ToString(CultureInfo.InvariantCulture)))
+                            restriction = new("clarify",request.Language=="et"
+                                ? key == "igakuine_netosissetulek"
+                                    ? "Igakuine netosissetulek peab olema suurem kui 0 € ja kuni 100 000 €."
+                                    : key == "omafinantseering"
+                                        ? "Sissemakse ei vasta lubatud vahemikule. Kontrolli summat."
+                                        : "Kinnisvara hind peab olema vähemalt 15 000 € ja kuni 10 000 000 €."
+                                : "The amount is outside the accepted range. Please check it.",
+                                [],false);
+                        else restriction = new("provide_data","",
+                            [new MortgageIntakeUpdate(key,numeric.ToString(CultureInfo.InvariantCulture))],
+                            previous is not null && previous != numeric.ToString(CultureInfo.InvariantCulture));
+                    }
+                    // An explicit amount with a declared target takes precedence over
+                    // stale pending what-if context or whichever question came last.
+                    var namedPrice = Regex.Match(message,
+                        @"\b(?:kinnisvara\s+ostu[- ]müügi\s+hind|kinnisvara\s+hind|koduhind|kodu\s+hind|home\s+price|property\s+price|my\s+home\s+costs|minu\s+kodu\s+maksab)\b.{0,25}?(?<value>\d{1,9}(?:[.,]\d{1,2})?)\s*(?<unit>k|tuhat|miljonit|miljon)?\b",
+                        RegexOptions.IgnoreCase);
+                    if (restriction is null && namedPrice.Success &&
+                        decimal.TryParse(namedPrice.Groups["value"].Value.Replace(',','.'),
+                            NumberStyles.Number,CultureInfo.InvariantCulture,out var namedValue))
+                    {
+                        var unit = namedPrice.Groups["unit"].Value;
+                        var priceAmount = namedValue * (unit is "k" or "tuhat" ? 1000m :
+                            unit.StartsWith("miljon",StringComparison.Ordinal) ? 1000000m : 1m);
+                        if (!ValidValue("kinnisvara_ostu_muugi_hind",priceAmount.ToString(CultureInfo.InvariantCulture)))
+                            restriction = new("clarify",request.Language=="et"
+                                ? "Kodu hind peab olema vähemalt 15 000 € ja kuni 10 000 000 €. Kontrolli palun summat."
+                                : "Home price must be between €15,000 and €10,000,000. Check the amount.",
+                                [],false);
+                        else
+                        {
+                            var priceString = priceAmount.ToString(CultureInfo.InvariantCulture);
+                            var previous = request.CurrentFields?.GetValueOrDefault("kinnisvara_ostu_muugi_hind");
+                            restriction = new("provide_data","",
+                                [new MortgageIntakeUpdate("kinnisvara_ostu_muugi_hind",priceString)],
+                                previous is not null && previous != priceString);
+                        }
+                    }
                     // A legal property type is a closed enum. When the user clearly states
                     // "maja", "korter", etc., accept it without another LLM confirmation loop.
                     // An existing type correction still requires explicit UI confirmation.
@@ -359,7 +446,7 @@ public sealed class MortgageConversationController(
                     if (restriction is not null)
                     {
                         memory.Append(request.SessionId,request.Message,restriction.Reply);
-                        return (restriction,pending);
+                        return (restriction,(string?)null);
                     }
                     var context = JsonSerializer.Serialize(new {
                         language = request.Language,
@@ -445,11 +532,15 @@ public sealed class MortgageConversationController(
 
                     // A short numeric follow-up in a pending what-if retains that intention,
                     // even when the model labels it as a regular field update.
-                    if (pending is not null &&
+                    if (pending is not null && !Regex.IsMatch(message,
+                        @"\b(ei|minu|koduhind|hind|maksab|sissetulek|palk|tahan|muudan|change|price|income)\b",
+                        RegexOptions.IgnoreCase) &&
                         proposed.Any(x => x.Field == pending) &&
                         intent is "provide_data" or "clarify")
                         intent = "what_if";
-                    if (pending is not null && intent is "what_if" or "provide_data" or "clarify")
+                    if (pending is not null && !Regex.IsMatch(message,
+                        @"\b(ei|minu|koduhind|hind|maksab|sissetulek|palk|tahan|muudan|change|price|income)\b",
+                        RegexOptions.IgnoreCase) && intent is "what_if" or "provide_data" or "clarify")
                     {
                         var number = Regex.Match(request.Message,
                             @"^\s*(\d{1,9}(?:[.,]\d{1,2})?)\s*(k|tuhat|€|eur|eurot?)?\s*$",

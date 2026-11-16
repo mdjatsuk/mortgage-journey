@@ -239,10 +239,15 @@ export function useMortgageJourney() {
   const requiredDocuments = docs.filter((document) => !document.optional)
   const guestFields = ['kinnisvara_ostu_muugi_hind', 'omafinantseering', 'kinnisvara_tyyp', 'asukoht', 'laenu_tahtaeg_aastates', 'igakuine_netosissetulek', 'praegused_laenumaksed'] as const
   const givenRequirements = guestFields.filter((field) => isKnown(app, field)).length + requiredDocuments.filter((document) => document.status === 'verified').length
-  const progress = (screen === 'intake' || screen === 'landing')
-    ? Math.round((givenRequirements / (guestFields.length + requiredDocuments.length)) * 60)
-    : screen === 'login' ? 65
-      : appState === 'submitted' ? 100 : 85
+  // Three actual milestones: scenario completed (first third), offer selection
+  // and identity (second third), authenticated application (final third).
+  // Avoid presenting a made-up 85% "application readiness" before submission.
+  const progress = appState === 'submitted' ? 100
+    : screen === 'landing' ? 0
+      : screen === 'intake' ? Math.round(
+          givenRequirements / (guestFields.length + requiredDocuments.length) * 33)
+        : screen === 'login' ? 60
+          : screen === 'application' ? 67 : screen === 'offers' ? 45 : 33
 
   return {
     app,
