@@ -64,7 +64,7 @@ export default function App() {
       <TopBar
         locale={locale}
         onToggleLanguage={toggleLanguage}
-        onHome={() => setScreen('landing')}
+        onHome={() => window.location.assign('/')}
         step={STEPPER[screen]}
         name={screen !== 'landing' && getApiToken() ? app.nimi || undefined : undefined}
         progress={progress}
@@ -87,7 +87,7 @@ export default function App() {
           </Routes>
         </main>
 
-        {screen !== 'intake' && <AgentPanel locale={locale} agent={agent} messages={messages} onAsk={ask} />}
+        {screen !== 'intake' && screen !== 'landing' && <AgentPanel locale={locale} agent={agent} messages={messages} onAsk={ask} />}
       </div>
     </div>
   )
