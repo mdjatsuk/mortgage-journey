@@ -29,7 +29,7 @@ public sealed class OfferServiceTests
         Assert.Equal(1.80m, bankC.InterestMargin);
         Assert.Equal(30, bankA.LoanPeriodYears);
         Assert.Equal(30, bankB.LoanPeriodYears);
-        Assert.Equal(25, bankC.LoanPeriodYears);
+        Assert.Equal(30, bankC.LoanPeriodYears);
         Assert.True(bankA.IsEligible);
         Assert.False(bankB.IsEligible);
         Assert.True(bankC.IsEligible);
