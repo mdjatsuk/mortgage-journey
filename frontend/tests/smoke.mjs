@@ -31,6 +31,10 @@ try {
   await page.screenshot({ path: 'smoke-02-offers-desktop.png', fullPage: true })
   await page.getByRole('button', { name: /Vali Pank [ABC]/ }).first().click()
   await page.waitForURL('**/login')
+  await page.getByRole('button', { name: 'Tagasi' }).click()
+  await page.waitForURL('**/intake')
+  await page.getByRole('button', { name: /Vali Pank [ABC]/ }).first().click()
+  await page.waitForURL('**/login')
   await page.locator('input[inputmode=numeric]').fill('48901010001')
   await page.getByRole('button', { name: 'Jätka', exact: true }).click()
 
