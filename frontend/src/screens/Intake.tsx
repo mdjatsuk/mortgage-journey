@@ -440,6 +440,36 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         await say({ text: termAdvice(locale) }, 160)
         return
       }
+      // Explicit what-if requests must never be treated as committed data edits,
+      // regardless of AI availability. The guest simulation is read-only.
+      if (/mis siis kui|what if|kui .{0,40}oleks/i.test(t)) {
+        const proposal = extract(t, appRef.current, expecting ?? undefined)
+        if (!proposal.found.length) {
+          await say({ text: locale === 'et'
+            ? 'Millist hinda, sissemakset või laenuperioodi soovid võrdluseks muuta?'
+            : 'Which home price, down payment or loan term would you like to compare?' }, 160)
+        } else if (!localStorage.getItem('kl.scenarioId')) {
+          await say({ text: locale === 'et'
+            ? 'What-if arvutuse jaoks arvuta esmalt eelpakkumised.'
+            : 'Calculate the first offers before trying a what-if scenario.' }, 160)
+        } else {
+          try {
+            const comparison = await simulateGuestScenario({
+              propertyPrice: proposal.patch.kinnisvara_ostu_muugi_hind,
+              downPayment: proposal.patch.omafinantseering,
+              loanTermYears: proposal.patch.laenu_tahtaeg_aastates,
+            })
+            await say({ text: locale === 'et'
+              ? 'Võrdlesin varianti; sinu andmeid ei muudetud.'
+              : 'I compared the alternative without changing your details.', guestSim: comparison }, 160)
+          } catch {
+            await say({ text: locale === 'et'
+              ? 'Võrdlus ebaõnnestus. Kontrolli sisestatud summasid.'
+              : 'Unable to compare scenarios. Check the entered amounts.' }, 160)
+          }
+        }
+        return
+      }
       let interpretation
       try {
         interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current)
