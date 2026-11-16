@@ -31,6 +31,7 @@ try {
 
   await page.getByRole('button', { name: 'Arvuta eelpakkumised' }).first().click()
   await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 12000 })
+  assert.equal(await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).count(), 3)
   await page.screenshot({ path: 'smoke-02-offers-desktop.png', fullPage: true })
   await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().click()
   await page.waitForURL('**/login')
