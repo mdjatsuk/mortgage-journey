@@ -420,18 +420,6 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           return
         }
       }
-      if (!agentAvailable) {
-        if (needsNetClarification(t)) {
-          await say({ text: netClarification(locale) }, 160)
-          return
-        }
-        if (asksLoanTermAdvice(t)) {
-          await say({ text: termAdvice(locale) }, 160)
-          return
-        }
-        await applyAnswer(t, expecting)
-        return
-      }
       if (needsNetClarification(t)) {
         await say({ text: netClarification(locale) }, 160)
         return
@@ -468,6 +456,10 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
               : 'Unable to compare scenarios. Check the entered amounts.' }, 160)
           }
         }
+        return
+      }
+      if (!agentAvailable) {
+        await applyAnswer(t, expecting)
         return
       }
       let interpretation
