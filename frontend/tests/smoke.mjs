@@ -18,6 +18,8 @@ async function send(text) {
 try {
   await page.goto('http://localhost:8443/', { waitUntil: 'networkidle' })
   await page.getByRole('heading', { name: 'Leia sobiv kodulaen' }).waitFor()
+  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+  assert.ok(widths[0] <= widths[1] + 2, 'Desktop should not horizontally overflow')
   await page.screenshot({ path: 'smoke-01-home-desktop.png', fullPage: true })
 
   await send('Soovin osta korterit Tallinnas, hind 200000 eurot.')
@@ -66,6 +68,8 @@ try {
   await page.reload()
   await page.getByText('Hello! Tell me in your own words', { exact: false }).waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
+  const mobileWidths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+  assert.ok(mobileWidths[0] <= mobileWidths[1] + 2, 'Mobile should not horizontally overflow')
   await page.screenshot({ path: 'smoke-05-home-mobile-en.png', fullPage: true })
 
   assert.deepEqual(errors, [])
