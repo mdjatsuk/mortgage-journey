@@ -84,6 +84,7 @@ export interface MortgageApi {
   missingFields(id: string): Promise<string[]>
   validation(id: string): Promise<Issue[]>
   generateOffers(id: string): Promise<ApiOffer[]>
+  previewOffers(application: Application): Promise<ApiOffer[]>
   recommendation(id: string): Promise<Recommendation>
   simulate(id: string, body: { propertyPrice?: number; downPayment?: number; loanTermYears?: number }): Promise<Simulation>
   selectOffer(id: string, offerId: string): Promise<ApplicationResponse>
@@ -137,6 +138,39 @@ export function httpApi(baseUrl: string): MortgageApi {
     missingFields: async (id) => list<string>(await call('GET', `/${id}/missing-fields`), 'missingFields'),
     validation: async (id) => list<Issue>(await call('GET', `/${id}/validation`), 'issues'),
     generateOffers: async (id) => list<ApiOffer>(await call('POST', `/${id}/offers`), 'offers'),
+    previewOffers: async (application) => {
+      const request = {
+        propertyPrice: application.kinnisvara_ostu_muugi_hind,
+        downPayment: application.omafinantseering,
+        loanPeriodYears: application.laenu_tahtaeg_aastates,
+        monthlyNetIncome: application.igakuine_netosissetulek,
+        existingLoanPayments: application.praegused_laenumaksed,
+        otherMonthlyIncome: application.muu_sissetulek,
+      }
+      const endpoint = baseUrl + '/api/scenarios'
+      const create = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) })
+      if (!create.ok) {
+        const error = await create.json().catch(() => ({}))
+        throw new ApiError(create.status, error.code ?? 'SCENARIO_FAILED', error.message ?? 'Unable to calculate offers.', error.issues ?? [])
+      }
+      const scenario = await create.json() as { id: string; conversionToken?: string }
+      if (scenario.conversionToken) {
+        localStorage.setItem('kl.scenarioId', scenario.id)
+        localStorage.setItem('kl.conversionToken', scenario.conversionToken)
+      }
+      const response = await fetch(`${endpoint}/${scenario.id}/offers`, { method: 'POST' })
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}))
+        throw new ApiError(response.status, error.code ?? 'OFFER_FAILED', error.message ?? 'Unable to load offers.', error.issues ?? [])
+      }
+      const offers = await response.json() as { offers: Array<{ bankName: string; id: string; totalInterestRate: number; monthlyPayment: number; totalRepayment: number; loanAmount: number; loanPeriodYears: number; isEligible: boolean }> }
+      return offers.offers.map((offer) => ({
+        id: offer.id, bankName: offer.bankName,
+        interestRate: offer.totalInterestRate, monthlyPayment: offer.monthlyPayment,
+        totalRepayment: offer.totalRepayment, loanAmount: offer.loanAmount,
+        loanTermYears: offer.loanPeriodYears, isEligible: offer.isEligible,
+      }))
+    },
     recommendation: (id) => call('GET', `/${id}/recommendation`),
     simulate: (id, body) => call('POST', `/${id}/simulate`, body),
     selectOffer: (id, offerId) => call('PUT', `/${id}/selected-offer`, { offerId }),
