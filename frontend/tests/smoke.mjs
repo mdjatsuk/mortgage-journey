@@ -71,6 +71,19 @@ try {
   const mobileWidths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
   assert.ok(mobileWidths[0] <= mobileWidths[1] + 2, 'Mobile should not horizontally overflow')
   await page.screenshot({ path: 'smoke-05-home-mobile-en.png', fullPage: true })
+  for (const message of [
+    'An apartment in Tallinn costs 180000 euros.',
+    'Down payment 36000 euros.',
+    'My net income is 3000 EUR.',
+    'No loans.',
+  ]) {
+    await page.getByRole('textbox', { name: 'Question for the assistant' }).first().fill(message)
+    await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+    await page.waitForTimeout(1000)
+  }
+  await page.getByRole('button', { name: 'Calculate offers', exact: true }).first().click()
+  await page.getByRole('button', { name: /Choose Pank [ABC]/ }).first().waitFor({ timeout: 20_000 })
+  await page.screenshot({ path: 'smoke-06-mobile-english-offers.png', fullPage: true })
 
   assert.deepEqual(errors, [])
   console.log('Mortgage journey end-to-end smoke test passed.')
