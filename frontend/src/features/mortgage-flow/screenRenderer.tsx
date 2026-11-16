@@ -84,7 +84,13 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
               setScreen('application')
               say('document', locale === 'et' ? 'Jätka oma isikuandmete ja dokumentidega.' : 'Continue with your personal details and documents.')
             } catch (error) {
-              say('analysis', error instanceof Error ? error.message : (locale === 'et' ? 'Taotluse saatmine ebaõnnestus.' : 'Application submission failed.'))
+              if (error instanceof Error && /SCENARIO_MISSING|preliminary scenario is no longer available/i.test(error.message)) {
+                setScreen('intake')
+                say('analysis', locale === 'et'
+                  ? 'Eelmise eelpakkumise kehtivus on lõppenud. Palun arvuta pakkumised uuesti ja vali pank.'
+                  : 'Your preliminary offers have expired. Please recalculate them and select a bank.')
+                return
+              }
               throw error
             }
           }}

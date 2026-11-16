@@ -190,7 +190,17 @@ export async function createAuthenticatedApplication(application: Application): 
   const scenarioId = localStorage.getItem('kl.scenarioId')
   const conversionToken = localStorage.getItem('kl.conversionToken')
   if (!scenarioId || !conversionToken) {
-    throw new ApiError(409, 'SCENARIO_MISSING', 'The preliminary scenario is no longer available. Start a new mortgage journey.')
+    const existingId = localStorage.getItem('kl.apiId')
+    if (existingId && getApiToken()) {
+      try {
+        await api.get(existingId)
+        return existingId // Returning from the application without modifying the guest scenario.
+      } catch {
+        localStorage.removeItem('kl.apiId')
+      }
+    }
+    throw new ApiError(409, 'SCENARIO_MISSING',
+      'The preliminary scenario is no longer available. Recalculate your bank offers to continue.')
   }
   const response = await fetch(`${BASE || 'http://localhost:5044'}/api/applications/from-scenario`, {
     method: 'POST',
