@@ -30,11 +30,14 @@ export type Affordability = {
 export type ApiOffer = {
   id?: string
   isEligible?: boolean
+  conditions?: string[]
   bankName: string
   interestRate: number
   monthlyPayment: number
   totalRepayment: number
   loanAmount: number
+  propertyPrice?: number
+  downPayment?: number
   loanTermYears: number
   affordability?: Affordability
 }
@@ -43,18 +46,31 @@ export const offerPassesChecks = (offer: ApiOffer) =>
   offer.affordability?.isAssessmentComplete !== false
 export function translateAffordabilityReasons(offer: ApiOffer, locale: 'et' | 'en'): string[] {
   const value = offer.affordability
-  if (!value) return []
   const problems: string[] = []
-  if (value.dstiPercentage != null && value.dstiPercentage > value.dstiLimitPercentage)
+  if (value?.dstiPercentage != null && value.dstiPercentage > value.dstiLimitPercentage)
     problems.push(locale === 'et'
       ? `Stressitesti järgi moodustavad laenumaksed ${value.dstiPercentage.toFixed(1)}% sissetulekust (piir ${value.dstiLimitPercentage}%).`
       : `Under the stress test, loan payments use ${value.dstiPercentage.toFixed(1)}% of income (limit ${value.dstiLimitPercentage}%).`)
-  if (value.estimatedLtvPercentage != null && value.estimatedLtvPercentage > value.ltvLimitPercentage)
+  if (value?.estimatedLtvPercentage != null && value.estimatedLtvPercentage > value.ltvLimitPercentage)
     problems.push(locale === 'et'
       ? `Laenusumma moodustab ${value.estimatedLtvPercentage.toFixed(1)}% vara hinnast (piir ${value.ltvLimitPercentage}%).`
       : `The loan is ${value.estimatedLtvPercentage.toFixed(1)}% of the property price (limit ${value.ltvLimitPercentage}%).`)
-  if (value.isWithinThresholds === null)
+  if (value?.isWithinThresholds === null)
     problems.push(locale === 'et' ? 'Maksevõime hindamiseks on andmeid puudu.' : 'Not enough data for an affordability assessment.')
+  for (const condition of offer.conditions ?? []) {
+    const minimum = /Minimum down payment is (\d+)% of the property price\./i.exec(condition)
+    if (minimum) {
+      const fraction = Number(minimum[1]) / 100
+      const required = offer.propertyPrice == null ? null : Math.ceil(offer.propertyPrice * fraction)
+      const current = offer.downPayment
+      const amount = (n: number) => n.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB') + ' €'
+      problems.push(locale === 'et'
+        ? `Selle näitliku panga tingimus on vähemalt ${minimum[1]}% sissemakse${required == null ? '.' : ` (${amount(required)}). Praegu on sissemakse ${current == null ? 'teadmata' : amount(current)}${current == null ? '.' : ` ja juurde oleks vaja ${amount(Math.max(0, required - current))}.`}`}`
+        : `This simulated bank requires a minimum ${minimum[1]}% down payment${required == null ? '.' : ` (${amount(required)}). Current down payment is ${current == null ? 'unknown' : amount(current)}.`}`)
+    } else {
+      problems.push(condition)
+    }
+  }
   if (offer.isEligible === false && !problems.length)
     problems.push(locale === 'et' ? 'Panga näitlikud tingimused ei ole täidetud.' : 'The simulated bank conditions are not met.')
   return problems
@@ -98,15 +114,17 @@ export type GuestSimulation = {
 type ScenarioOfferRaw = {
   bankName: string; id: string; totalInterestRate: number; monthlyPayment: number
   totalRepayment: number; loanAmount: number; loanPeriodYears: number
-  isEligible: boolean; affordability?: Affordability
+  propertyPrice?: number; downPayment?: number
+  isEligible: boolean; conditions?: string[]; affordability?: Affordability
 }
 function mapScenarioOffer(o: ScenarioOfferRaw): ApiOffer {
   return {
     id: o.id, bankName: displayBankName(o.bankName),
     interestRate: o.totalInterestRate, monthlyPayment: o.monthlyPayment,
     totalRepayment: o.totalRepayment, loanAmount: o.loanAmount,
+    propertyPrice: o.propertyPrice, downPayment: o.downPayment,
     loanTermYears: o.loanPeriodYears, isEligible: o.isEligible,
-    affordability: o.affordability,
+    conditions: o.conditions ?? [], affordability: o.affordability,
   }
 }
 export async function simulateGuestScenario(overrides: {

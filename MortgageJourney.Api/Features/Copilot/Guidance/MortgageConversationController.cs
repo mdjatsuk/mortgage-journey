@@ -196,6 +196,69 @@ public sealed class MortgageConversationController(
                                       : $"Property type: {type}.",
                             [new MortgageIntakeUpdate("kinnisvara_tyyp",type)],changed);
                     }
+                    // Explicit correction requests are a single structured change, not an
+                    // endless natural-language confirmation question.
+                    var typeCorrection = Regex.Match(message,
+                        @"\bmitte\s+(?:ridaelamu|ridaelamut|korter|korterit|maja|majaosa)\s+vaid\s+(maja|korter|ridaelamu)\b",
+                        RegexOptions.IgnoreCase);
+                    if (restriction is null && typeCorrection.Success)
+                    {
+                        var newType = typeCorrection.Groups[1].Value switch
+                        {
+                            "korter" => "Korter", "ridaelamu" => "Ridaelamu", _ => "Maja"
+                        };
+                        var previousType = request.CurrentFields?.GetValueOrDefault("kinnisvara_tyyp");
+                        var changed = previousType is not null && previousType != newType;
+                        restriction = new("provide_data",
+                            request.Language == "et"
+                                ? changed ? $"Muudan vara tüübi: {previousType} → {newType}. Kinnita muudatus."
+                                          : $"Vara tüüp: {newType}."
+                                : changed ? $"Change property type: {previousType} → {newType}. Confirm the change."
+                                          : $"Property type: {newType}.",
+                            [new MortgageIntakeUpdate("kinnisvara_tyyp",newType)],changed);
+                    }
+                    // "What happens if I change my down payment to..." always requests
+                    // a read-only comparison. Validate the amount BEFORE asking a model.
+                    var hypotheticalDownPayment = Regex.IsMatch(message,
+                        @"\b(mis\s+juhtub\s+kui|mis\s+siis\s+kui|what\s+if|aga\s+kui)\b",
+                        RegexOptions.IgnoreCase) &&
+                        Regex.IsMatch(message,@"\b(sissemaks\w*|omafinantseer\w*|down\s*payment)\b",
+                            RegexOptions.IgnoreCase);
+                    var proposedDeposit = Regex.Match(message,
+                        @"(?<!\d)(\d{1,9}(?:[.,]\d{1,2})?)\s*(k\b|tuhat\b)?",
+                        RegexOptions.IgnoreCase);
+                    if (restriction is null && hypotheticalDownPayment && proposedDeposit.Success &&
+                        decimal.TryParse(proposedDeposit.Groups[1].Value.Replace(',','.'),
+                            NumberStyles.Number,CultureInfo.InvariantCulture,out var amountToCompare))
+                    {
+                        if (proposedDeposit.Groups[2].Success) amountToCompare *= 1000m;
+                        var knownPrice = request.CurrentFields?.GetValueOrDefault("kinnisvara_ostu_muugi_hind");
+                        var hasPrice = decimal.TryParse(knownPrice,NumberStyles.Number,
+                            CultureInfo.InvariantCulture,out var price);
+                        if (amountToCompare <= 0 || (hasPrice && amountToCompare >= price))
+                            restriction = new("clarify",request.Language == "et"
+                                ? $"Sissemakse peab olema suurem kui 0 € ja väiksem kui kodu hind ({(hasPrice ? price.ToString("0",CultureInfo.InvariantCulture) : "teadmata")} €). {amountToCompare:0} € ei sobi. Sinu andmeid ei muudetud."
+                                : $"The down payment must be above €0 and below the home price. €{amountToCompare:0} is not valid. Your details were not changed.",
+                                [],false);
+                        else if (request.ScenarioId is Guid comparisonScenario)
+                        {
+                            var comparison = simulator.Simulate(comparisonScenario,
+                                new GuestWhatIfRequest { DownPayment = amountToCompare });
+                            restriction = comparison.Value is null
+                                ? new("clarify",request.Language=="et"
+                                    ? "Seda varianti ei saa arvutada: sissemakse ei vasta stsenaariumi tingimustele."
+                                    : "Cannot calculate this alternative: the down payment fails scenario validation.",
+                                    [],false)
+                                : new("what_if",request.Language=="et"
+                                    ? $"Võrdlesin sissemakseid. Sinu esialgseid andmeid ei muudetud."
+                                    : "I compared the down payments without changing your original details.",
+                                    [],false,comparison.Value);
+                        }
+                        else restriction = new("clarify",request.Language=="et"
+                            ? "Saan seda võrrelda pärast ülejäänud laenuandmete sisestamist ja eelpakkumiste arvutamist. Sinu andmeid ei muudetud."
+                            : "I can compare that after you complete the remaining fields and calculate indicative offers. Your details were not changed.",
+                            [],false);
+                    }
                     // Multiplicative what-if is calculable from a confirmed baseline;
                     // it must never be mistaken for a request to save the new amount.
                     var doublesDownPayment = Regex.IsMatch(message,
@@ -238,6 +301,18 @@ public sealed class MortgageConversationController(
                         }
                     }
 
+                    // A named city replying to the location question is not an
+                    // ambiguous financial action; do not keep asking for confirmation.
+                    if (restriction is null && request.ExpectedField == "asukoht" &&
+                        Regex.IsMatch(message,@"^\s*tallinn(?:as)?[.!]?\s*$",
+                            RegexOptions.IgnoreCase))
+                    {
+                        var previousCity = request.CurrentFields?.GetValueOrDefault("asukoht");
+                        var changed = previousCity is not null && previousCity != "Tallinn";
+                        restriction = new("provide_data",request.Language=="et"
+                            ? "Asukoht: Tallinn." : "Location: Tallinn.",
+                            [new MortgageIntakeUpdate("asukoht","Tallinn")],changed);
+                    }
                     if (restriction is null && request.ExpectedField == "kinnisvara_tyyp" &&
                         (message.Contains("majaosa") || message.Contains("part of a house")))
                         restriction = new("clarify",request.Language == "et"
@@ -335,6 +410,16 @@ public sealed class MortgageConversationController(
                         .Where(x => FinancialFields.Contains(x.Field) && ValidValue(x.Field,x.Value))
                         .GroupBy(x => x.Field,StringComparer.Ordinal)
                         .Select(x => x.First()).ToArray();
+                    // A first sentence can contain price, legal property type and city.
+                    // Keep all of those instead of asking about the same facts again.
+                    if (intent == "provide_data" &&
+                        !proposed.Any(x => x.Field == "asukoht") &&
+                        Regex.IsMatch(message,@"\btallinnas?\b",RegexOptions.IgnoreCase))
+                        proposed = [.. proposed,new MortgageIntakeUpdate("asukoht","Tallinn")];
+                    if (intent == "provide_data" &&
+                        !proposed.Any(x => x.Field == "kinnisvara_tyyp") &&
+                        Regex.IsMatch(message,@"\bkorter\w*\b",RegexOptions.IgnoreCase))
+                        proposed = [.. proposed,new MortgageIntakeUpdate("kinnisvara_tyyp","Korter")];
                     // Preserve an explicit and unambiguous property type embedded in a
                     // longer sentence even if the model extracts only the home price.
                     if (intent == "provide_data" && !proposed.Any(x => x.Field == "kinnisvara_tyyp") &&
@@ -445,9 +530,8 @@ public sealed class MortgageConversationController(
                     }
                     if (intent == "clarify") proposed = [];
                     var confirmation = intent == "provide_data" &&
-                        (root.GetProperty("requiresConfirmation").GetBoolean() ||
                         proposed.Any(x => request.CurrentFields?.TryGetValue(x.Field,out var old) == true &&
-                           old != x.Value));
+                           old != x.Value);
                     memory.Append(request.SessionId,request.Message,spoken);
                     return (new ConversationTurnResponse(intent,spoken,proposed,confirmation,simulation),
                             intent == "clarify" ? nextPending : null);

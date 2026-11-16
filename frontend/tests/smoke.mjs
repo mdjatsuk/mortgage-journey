@@ -116,7 +116,7 @@ try {
       requiresConfirmation: true,
       updates: [{ field: 'kinnisvara_ostu_muugi_hind', value: '220000' }],
     } : {
-      intent: 'provide_data', reply: '', requiresConfirmation: false,
+      intent: 'provide_data', reply: 'Please confirm.', requiresConfirmation: true,
       updates: [
         { field: 'kinnisvara_ostu_muugi_hind', value: '210000' },
         { field: 'kinnisvara_tyyp', value: 'Korter' },
