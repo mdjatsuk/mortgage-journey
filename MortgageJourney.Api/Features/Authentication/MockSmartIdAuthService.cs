@@ -18,8 +18,8 @@ public sealed class MockSmartIdAuthService(
     private static readonly IReadOnlyDictionary<string, MockUser> Users =
         new Dictionary<string, MockUser>(StringComparer.Ordinal)
         {
-            ["test-user-a"] = new("test-user-a", "Test User A"),
-            ["test-user-b"] = new("test-user-b", "Test User B")
+            ["test-user-a"] = new("test-user-a", "Mari Tamm"),
+            ["test-user-b"] = new("test-user-b", "Karl Kask")
         };
 
     private readonly ConcurrentDictionary<Guid, LoginChallenge> _challenges = new();
