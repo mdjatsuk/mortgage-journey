@@ -20,6 +20,7 @@ export type ScreenRenderProps = {
   ask: (value: string) => void
   say: (agent: any, text: string, delay?: number) => void
   loading: boolean
+  chosenOffer?: any
   banks: any[]
   stream: any
   euribor: { rate: number }
@@ -43,7 +44,6 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     ask,
     say,
     loading,
-    chosenOffer,
     banks,
     stream,
     euribor,
@@ -101,8 +101,6 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
       return <p className="mx-auto max-w-xl px-4 py-16 text-center text-muted">{locale === 'et' ? 'Jätkamiseks ava avaleht.' : 'Return to the home page to continue.'}</p>
     case 'application':
       return <FinalApplication locale={locale} app={app} docs={docs} setDocs={setDocs} onEdit={() => setScreen('intake')} onComplete={() => setAppState('sent_to_banks')} />
-    case 'decision':
-      return chosenOffer ? <Decision locale={locale} offer={chosenOffer} amount={app.laenusumma} years={app.laenu_tahtaeg_aastates} /> : null
     default:
       return null
   }
