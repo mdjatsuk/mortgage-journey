@@ -21,19 +21,21 @@ try {
   assert.ok(widths[0] <= widths[1] + 2, 'Desktop should not horizontally overflow')
   await page.screenshot({ path: 'smoke-01-home-desktop.png', fullPage: true })
 
+  await send('0')
   await send('Soovin osta korterit Tallinnas, hind 200000 eurot.')
   await send('Sissemakse 40000 eurot.')
   await send('Netopalk 3200 eurot.')
   await send('Laene pole.')
+  await send('25 aastat.')
 
   await page.getByRole('button', { name: 'Arvuta eelpakkumised' }).first().click()
-  await page.getByRole('button', { name: /Vali Pank [ABC]/ }).first().waitFor({ timeout: 12000 })
+  await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 12000 })
   await page.screenshot({ path: 'smoke-02-offers-desktop.png', fullPage: true })
-  await page.getByRole('button', { name: /Vali Pank [ABC]/ }).first().click()
+  await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().click()
   await page.waitForURL('**/login')
   await page.getByRole('button', { name: 'Tagasi' }).click()
   await page.waitForURL('**/intake')
-  await page.getByRole('button', { name: /Vali Pank [ABC]/ }).first().click()
+  await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().click()
   await page.waitForURL('**/login')
   await page.locator('input[inputmode=numeric]').fill('48901010001')
   await page.getByRole('button', { name: 'Jätka', exact: true }).click()
@@ -51,7 +53,7 @@ try {
   await upload.setInputFiles({
     name: 'employment.txt',
     mimeType: 'text/plain',
-    buffer: Buffer.from('Employment agreement: Test User A. Monthly salary 3200 EUR. Employer: Example Ltd.'),
+    buffer: Buffer.from('Employment agreement: Mari Tamm. Monthly salary 3200 EUR. Employer: Example Ltd.'),
   })
   await page.getByText('employment.txt').waitFor({ timeout: 30_000 })
   await page.getByRole('checkbox').first().check()
@@ -76,13 +78,14 @@ try {
     'Down payment 36000 euros.',
     'My net income is 3000 EUR.',
     'No loans.',
+    '25 years.',
   ]) {
     await page.getByRole('textbox', { name: 'Question for the assistant' }).first().fill(message)
     await page.getByRole('button', { name: 'Send', exact: true }).first().click()
     await page.waitForTimeout(1000)
   }
   await page.getByRole('button', { name: 'Calculate offers', exact: true }).first().click()
-  await page.getByRole('button', { name: /Choose Pank [ABC]/ }).first().waitFor({ timeout: 20_000 })
+  await page.getByRole('button', { name: /Choose (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 20_000 })
   await page.screenshot({ path: 'smoke-06-mobile-english-offers.png', fullPage: true })
 
   assert.deepEqual(errors, [])
