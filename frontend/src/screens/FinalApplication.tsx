@@ -147,9 +147,9 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
 
   const upload = async (doc: Doc, file: File) => {
     setError('')
-    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) ||
-        file.size > 6 * 1024 * 1024 || file.size === 0) {
-      setError(en ? 'Choose a PDF, JPG or PNG file up to 6 MB.' : 'Vali PDF-, JPG- või PNG-fail suurusega kuni 6 MB.')
+    if (!['application/pdf', 'text/plain'].includes(file.type) ||
+        file.size > 5 * 1024 * 1024 || file.size === 0) {
+      setError(en ? 'Choose a text-based PDF or TXT file up to 5 MB.' : 'Vali tekstipõhine PDF või TXT, kuni 5 MB.')
       return
     }
     setBusy(true)
@@ -270,7 +270,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       </Card>
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
-        <p className="mt-2 text-sm text-muted">{en ? 'PDF, JPG or PNG · up to 6 MB per file' : 'PDF, JPG või PNG · kuni 6 MB faili kohta'}</p>
+        <p className="mt-2 text-sm text-muted">{en ? 'Text-based PDF or TXT · up to 5 MB' : 'Tekstipõhine PDF või TXT · kuni 5 MB'}</p>
         <div className="mt-4 space-y-3">
           {docs.map((doc) => <label key={doc.id}
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 transition hover:border-accent/50">
@@ -281,7 +281,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
             </span>
             <span className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-canvas">
               {busy ? (en ? 'Uploading…' : 'Laadin…') : (en ? 'Upload' : 'Laadi üles')}
-              <input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              <input type="file" accept=".pdf,.txt,application/pdf,text/plain"
                 className="sr-only" disabled={busy || !saved}
                 onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(doc, file); event.currentTarget.value = '' }}/>
             </span>
