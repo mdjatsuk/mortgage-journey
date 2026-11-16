@@ -19,6 +19,12 @@ type Props = {
   onChoose: (bank: Bank) => void
 }
 
+const GUEST_REQUIRED: FieldKey[] = [
+  'kinnisvara_ostu_muugi_hind', 'omafinantseering',
+  'kinnisvara_tyyp', 'asukoht',
+  'igakuine_netosissetulek', 'praegused_laenumaksed',
+]
+
 export function useLoanFigures(app: Application, euribor: number) {
   const tulud_kokku = app.igakuine_netosissetulek + (app.muud_sissetulekud_olemas ? app.renditulu + app.sotsiaaltoetused + app.muu_sissetulek : app.muu_sissetulek)
   // Detailed obligations list wins over the quick estimate
@@ -177,8 +183,8 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [chat.msgs.length, busy])
 
-  const known = REQUIRED.filter((r) => isKnown(app, r.key)).length
-  const fieldsDone = known === REQUIRED.length && issues.length === 0
+  const known = GUEST_REQUIRED.filter((key) => isKnown(app, key)).length
+  const fieldsDone = known === GUEST_REQUIRED.length && issues.length === 0
   const reqDocs: Doc[] = []
   const docsDone = reqDocs.every((d) => d.status === 'verified')
   const nextDoc = undefined as Doc | undefined
@@ -280,9 +286,10 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
       parts.push(`${copy.intake.realisticLoan} ~${eur(c.maksimaalne_laenusumma)}.`)
     res?.issues.forEach((i) => parts.push(issueText(i)))
 
-    const q = nextQuestion(after, res?.missing.length ? res.missing : undefined)
+    const nextKey = GUEST_REQUIRED.find((key) => !isKnown(after, key))
+    const q = nextKey ? { field: nextKey } : null
     setChat((c2) => ({ ...c2, expecting: q?.field ?? null }))
-    if (REQUIRED.every((r) => isKnown(after, r.key)) && (!res || !res.issues.length)) {
+    if (GUEST_REQUIRED.every((key) => isKnown(after, key)) && (!res || !res.issues.length)) {
       parts.push(copy.intake.allRequired)
       const extra = q ? `\n\n${locale === 'en' ? 'If you wish, you can also clarify: ' : 'Kui soovid, täpsusta veel: '}${questionText(q.field).charAt(0).toLowerCase()}${questionText(q.field).slice(1)}` : ''
       await say({ text: `${parts.join(' ')}${extra}\n\n${copy.intake.calculateOffers}`, found, action: 'offers' })
@@ -376,9 +383,9 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
       </div>
       {/* Mobile progress */}
       <div className="sticky top-16 z-10 -mx-4 flex items-center gap-3 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur lg:hidden">
-        <Ring value={known} total={REQUIRED.length} size={36} />
+        <Ring value={known} total={GUEST_REQUIRED.length} size={36} />
         <span className="text-sm">
-          <b>{known}/{REQUIRED.length}</b> {locale === 'en' ? 'required fields known' : 'kohustuslikku teada'}
+          <b>{known}/{GUEST_REQUIRED.length}</b> {locale === 'en' ? 'required fields known' : 'kohustuslikku teada'}
         </span>
         {complete && (
           <Button className="ml-auto px-4! py-2! text-sm" onClick={() => void genOffers()}>
@@ -483,9 +490,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
               e.target.value = ''
             }}
           />
-          <button type="button" disabled={busy || !nextDoc} onClick={() => { setUploadTarget(nextDoc?.id); fileInput.current?.click() }} className="grid size-12 shrink-0 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink disabled:opacity-40" aria-label={nextDoc ? `Lisa ${nextDoc.title}` : 'Lisa fail'} title={nextDoc ? `Lisa: ${nextDoc.title}` : 'Kõik dokumendid on lisatud'}>
-            <Paperclip size={19} />
-          </button>
+ 
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={copy.intake.write} className="min-w-0 flex-1 rounded-full bg-canvas px-5 py-3.5 outline-none focus:ring-4 focus:ring-accent/15" aria-label={copy.askLabel} />
           <button type="submit" disabled={!draft.trim() || busy} className="grid size-12 place-items-center rounded-full bg-accent text-white transition hover:bg-accent-deep disabled:opacity-40" aria-label={copy.intake.send}>
             <Send size={18} />
@@ -497,11 +502,11 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
       <aside className="space-y-4 lg:sticky lg:top-24 lg:h-[calc(100vh-8rem)] lg:overflow-y-auto">
         <div className="rounded-3xl border border-line bg-white p-5">
           <div className="flex items-center gap-4">
-            <Ring value={known} total={REQUIRED.length} size={56} />
+            <Ring value={known} total={GUEST_REQUIRED.length} size={56} />
             <div>
               <p className="font-display text-xl">{locale === 'et' ? 'Mida me juba teame' : 'What we know so far'}</p>
               <p className="text-sm text-muted">
-                {known}/{REQUIRED.length} {locale === 'et' ? 'kohustuslikku' : 'required'} · {status === 'Draft' ? (locale === 'et' ? 'kogume andmeid' : 'collecting data') : status === 'ReadyForOffers' ? (locale === 'et' ? 'valmis pakkumisteks' : 'ready for offers') : (locale === 'et' ? 'pakkumised arvutatud' : 'offers calculated')}
+                {known}/{GUEST_REQUIRED.length} {locale === 'et' ? 'kohustuslikku' : 'required'} · {status === 'Draft' ? (locale === 'et' ? 'kogume andmeid' : 'collecting data') : status === 'ReadyForOffers' ? (locale === 'et' ? 'valmis pakkumisteks' : 'ready for offers') : (locale === 'et' ? 'pakkumised arvutatud' : 'offers calculated')}
               </p>
             </div>
           </div>
@@ -519,7 +524,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           <div key={g} className="rounded-3xl border border-line bg-white p-5">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">{groupLabel(g)}</p>
             <ul className="divide-y divide-line">
-              {FIELDS.filter((x) => x.group === g).map((x) => (
+              {FIELDS.filter((x) => x.group === g && GUEST_REQUIRED.includes(x.key)).map((x) => (
                 <KnownRow
                   key={x.key}
                   label={fieldLabel(x.key)}
@@ -535,59 +540,12 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           </div>
         ))}
 
-        <div className="rounded-3xl border border-line bg-white p-5">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">{copy.intake.documents}</p>
-          <ul className="divide-y divide-line">
-            {docs.map((d) => (
-              <li key={d.id} className="flex items-center gap-2 py-2.5">
-                <span className={cx('grid size-5 shrink-0 place-items-center rounded-full', d.status === 'verified' ? 'bg-accent text-white' : d.status === 'invalid' ? 'bg-bad text-white' : 'border border-dashed border-[#c9c3b5]')}>
-                  {d.status === 'verified' && <Check size={12} strokeWidth={3} />}
-                  {d.status === 'checking' && <Loader2 size={12} className="animate-spin text-muted" />}
-                </span>
-                <span className="min-w-0 flex-1 text-sm text-muted">{documentTitle(d.id, d.title)}</span>
-                {d.status === 'verified' ? (
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="max-w-32 truncate text-right text-sm font-semibold" title={d.fileName}>{d.fileName}</span>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => { setUploadTarget(d.id); fileInput.current?.click() }}
-                      className="shrink-0 rounded-full border border-line px-2.5 py-1 text-xs font-medium text-muted transition hover:border-accent hover:text-accent-deep disabled:opacity-40"
-                    >
-                      {locale === 'et' ? 'Asenda' : 'Replace'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        removeDocument(d.id)
-                      }}
-                      className="grid size-7 shrink-0 place-items-center rounded-full text-muted transition hover:bg-bad/10 hover:text-bad disabled:opacity-40"
-                      aria-label={locale === 'et' ? `Eemalda ${documentTitle(d.id, d.title)}` : `Remove ${documentTitle(d.id, d.title)}`}
-                      title={locale === 'et' ? 'Eemalda fail' : 'Remove file'}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy || d.status === 'checking'}
-                    onClick={() => { setUploadTarget(d.id); fileInput.current?.click() }}
-                    className={cx('shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition', d.status === 'invalid' ? 'border-bad/40 text-bad hover:bg-bad/10' : 'border-line text-muted hover:border-accent hover:text-accent-deep')}
-                  >
-                    {d.status === 'checking' ? (locale === 'et' ? 'kontrollin…' : 'checking…') : d.status === 'invalid' ? (locale === 'et' ? 'Proovi uuesti' : 'Try again') : (locale === 'et' ? 'Lisa fail' : 'Add file')}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {!fieldsDone && <p className="mt-2 text-xs text-muted">{locale === 'et' ? 'Dokumendid on vabatahtlikud. Võid need lisada ka kirjaklambriga.' : 'Documents are optional. You can add them with the paperclip.'}</p>}
-        </div>
+        <p className="rounded-2xl bg-accent-soft px-4 py-3 text-sm text-accent-deep">
+          {locale === 'et' ? 'Pärast pakkumise valimist saad sisselogida ja lisada dokumendid.' : 'After choosing an offer, you can sign in and upload documents.'}
+        </p>
 
-        <Button className="w-full" disabled={!complete} onClick={() => void genOffers()}>
-          {copy.intake.review} <ArrowRight size={18} />
+        <Button className="w-full" disabled={!complete || busy} onClick={() => void genOffers()}>
+          {copy.intake.calculateOffersButton} <ArrowRight size={18} />
         </Button>
       </aside>
     </div>
