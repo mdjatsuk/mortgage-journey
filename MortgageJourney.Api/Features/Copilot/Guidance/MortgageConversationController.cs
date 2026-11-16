@@ -99,8 +99,9 @@ public sealed class MortgageConversationController(
           "requiresConfirmation":{"type":"boolean"},
           "pendingField":{"type":["string","null"]},
           "updates":{"type":"array","items":{"type":"object","additionalProperties":false,
-            "properties":{"field":{"type":"string"},"value":{"type":"string"}},
-            "required":["field","value"]}},
+            "properties":{"field":{"type":"string"},"value":{"type":"string"},
+              "operation":{"type":"string","enum":["set","increase","decrease"]}},
+            "required":["field","value","operation"]}},
           "termAlternatives":{"type":"array","items":{"type":"integer"}},
           "targetMonthlyPayment":{"type":["number","null"]}
         },"required":["intent","reply","requiresConfirmation","pendingField","updates",
@@ -118,6 +119,13 @@ public sealed class MortgageConversationController(
         If they compare 25 versus 30 years, set what_if with termAlternatives=[25,30].
         If they ask for a target monthly payment, use what_if with targetMonthlyPayment as a number.
         If numerical financial data is explicitly supplied, use provide_data with structured updates.
+        For each update, operation=set means an absolute amount, and operation=increase/decrease
+        means a RELATIVE delta from the confirmed currentFields value. Example: net salary
+        currently 3200 and user asks "what if it increases by 500": what_if update
+        field=igakuine_netosissetulek,value=500,operation=increase.
+        Only use relative operations when the user explicitly says "by / võrra"; otherwise set.
+        Do not perform the arithmetic in the model. The backend does that safely.
+        If a relative change has no confirmed base value, ask for the missing base.
         When two values are plausible, clarify instead of guessing.
         If salary is gross/brutto, clarify NET pay; never treat gross as net.
         "Majaosa" may be registered as apartment or house: clarify legal property type.
@@ -180,9 +188,29 @@ public sealed class MortgageConversationController(
                     var spoken = (root.GetProperty("reply").GetString() ?? "").Trim();
                     spoken = spoken[..Math.Min(spoken.Length,500)];
                     var proposed = root.GetProperty("updates").EnumerateArray()
-                        .Take(8).Select(x => new MortgageIntakeUpdate(
-                            x.GetProperty("field").GetString() ?? "",
-                            x.GetProperty("value").GetString()?.Trim() ?? ""))
+                        .Take(8).Select(x =>
+                        {
+                            var field = x.GetProperty("field").GetString() ?? "";
+                            var value = x.GetProperty("value").GetString()?.Trim() ?? "";
+                            var operation = x.TryGetProperty("operation",out var requested)
+                                ? requested.GetString() : "set";
+                            if (operation is "increase" or "decrease")
+                            {
+                                if (field is "kinnisvara_tyyp" or "asukoht" ||
+                                    request.CurrentFields is null ||
+                                    !request.CurrentFields.TryGetValue(field,out var original) ||
+                                    !decimal.TryParse(original,NumberStyles.Number,
+                                        CultureInfo.InvariantCulture,out var baseValue) ||
+                                    !decimal.TryParse(value,NumberStyles.Number,
+                                        CultureInfo.InvariantCulture,out var change) ||
+                                    change <= 0)
+                                    return new MortgageIntakeUpdate(field,"");
+                                value = (operation == "increase"
+                                    ? baseValue + change : baseValue - change)
+                                    .ToString(CultureInfo.InvariantCulture);
+                            }
+                            return new MortgageIntakeUpdate(field,value);
+                        })
                         .Where(x => FinancialFields.Contains(x.Field) && ValidValue(x.Field,x.Value))
                         .GroupBy(x => x.Field,StringComparer.Ordinal)
                         .Select(x => x.First()).ToArray();

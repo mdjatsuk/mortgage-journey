@@ -61,6 +61,25 @@ public sealed class MortgageConversationTests
     }
 
     [Fact]
+    public async Task RelativeIncomeIncreaseUsesConfirmedBaselineAndNeedsConfirmation()
+    {
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Selge.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"igakuine_netosissetulek","value":"500","operation":"increase"}],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var controller = new MortgageConversationController(model, null!, null!,
+            new MortgageConversationMemory(), NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Language = "et",
+            Message = "Aga kui mu netopalk oleks 500 euro võrra suurem?",
+            CurrentFields = new Dictionary<string,string> { ["igakuine_netosissetulek"] = "3200" }
+        }, CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.True(response.RequiresConfirmation);
+        Assert.Equal("3700", Assert.Single(response.Updates).Value);
+    }
+
+    [Fact]
     public async Task GuestChatRefusesIdentityNumbersBeforeCallingModel()
     {
         var model = new FakeModel();
