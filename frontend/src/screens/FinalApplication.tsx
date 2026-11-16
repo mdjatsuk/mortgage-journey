@@ -3,7 +3,7 @@ import { CheckCircle2, FileUp, Loader2, ShieldCheck } from 'lucide-react'
 import { Button, Card } from '../components/ui'
 import type { Application, Doc } from '../data'
 import type { Locale } from '../i18n'
-import { api, getApiToken, type ApiOffer } from '../lib/api'
+import { getApiToken, type ApiOffer } from '../lib/api'
 
 type DocumentResult = { documentId: string; processingStatus?: string }
 type ReviewResult = { canSubmit: boolean; blockingIssues?: { message: string }[]; warnings?: string[]; selectedOffer?: ApiOffer }
@@ -20,6 +20,12 @@ export function FinalApplication({ locale, app, docs, setDocs, onEdit, onComplet
   const [warningConsent, setWarningConsent] = useState(false)
   const [error, setError] = useState('')
   const id = localStorage.getItem('kl.apiId') ?? ''
+  const documentLabels: Record<string, { et: string; en: string }> = {
+    statement: { et: 'Pangakonto väljavõte', en: 'Bank statement' },
+    employment: { et: 'Tööleping', en: 'Employment contract' },
+    contract: { et: 'Ostu- või broneerimisleping', en: 'Sale or reservation agreement' },
+    valuation: { et: 'Kinnisvara hindamisakt', en: 'Property valuation report' },
+  }
 
   const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
     const response = await fetch(`${base()}/api/applications/${id}${path}`, {
@@ -39,7 +45,7 @@ export function FinalApplication({ locale, app, docs, setDocs, onEdit, onComplet
 
   const upload = async (doc: Doc, file: File) => {
     setError('')
-    if (!/\.(pdf|jpe?g|png)$/i.test(file.name) || file.size > 6 * 1024 * 1024 || file.size === 0) {
+    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) || file.size > 6 * 1024 * 1024 || file.size === 0) {
       setError(en ? 'Choose a PDF, JPG or PNG file up to 6 MB.' : 'Vali PDF-, JPG- või PNG-fail suurusega kuni 6 MB.')
       return
     }
@@ -51,8 +57,13 @@ export function FinalApplication({ locale, app, docs, setDocs, onEdit, onComplet
       const result = await request<DocumentResult>('/documents', { method: 'POST', body: form })
       setDocs((current) => current.map((d) => d.id === doc.id ? { ...d, status: 'uploaded', fileName: file.name, feedback: en ? 'Uploaded to the application.' : 'Fail lisati taotlusele.' } : d))
       try {
-        await request('/documents/' + result.documentId + '/analyze', { method: 'POST' })
-        setDocs((current) => current.map((d) => d.id === doc.id ? { ...d, status: 'verified', feedback: en ? 'Analysis completed.' : 'Analüüs lõpetatud.' } : d))
+        const analysis = await request<{ analysisStatus: string; warnings: string[] }>('/documents/' + result.documentId + '/analyze', { method: 'POST' })
+        const verified = analysis.analysisStatus.toLowerCase() === 'completed' && !analysis.warnings.length
+        setDocs((current) => current.map((d) => d.id === doc.id ? {
+          ...d, status: verified ? 'verified' : 'uploaded',
+          feedback: verified ? (en ? 'Analysis completed.' : 'Analüüs lõpetatud.')
+            : (en ? 'Uploaded. Review any document warnings before submission.' : 'Fail üles laaditud. Enne esitamist kontrolli hoiatusi.'),
+        } : d))
       } catch {
         setDocs((current) => current.map((d) => d.id === doc.id ? { ...d, status: 'uploaded', feedback: en ? 'Uploaded; automatic analysis unavailable.' : 'Üles laaditud; automaatne analüüs pole saadaval.' } : d))
       }
@@ -79,8 +90,8 @@ export function FinalApplication({ locale, app, docs, setDocs, onEdit, onComplet
 
   return <div className="mx-auto max-w-3xl space-y-5 px-4 py-8 pb-28 sm:px-8">
     <h1 className="font-display text-4xl">{en ? 'Complete your application' : 'Lõpeta laenutaotlus'}</h1>
-    <p className="text-muted">{en ? 'You are signed in to the demo. Your selected bank and mortgage details are saved in your application.' : 'Oled demokeskkonda sisse logitud. Valitud pank ja laenuandmed on taotluses salvestatud.'}</p>
-    {submitted ? <Card><CheckCircle2 size={32} className="text-accent" /><h2 className="mt-3 text-2xl font-semibold">{en ? 'Application submitted' : 'Taotlus esitatud'}</h2><p className="mt-2 text-muted">{en ? 'The backend confirmed your simulated submission. This does not send an application to a real bank.' : 'Backend kinnitas näidistaotluse esitamise. See ei saada taotlust päris panka.'}</p></Card> : <>
+    <p className="text-muted">{en ? 'Review your details and upload supporting documents before submitting.' : 'Enne esitamist kontrolli andmeid ja lisa vajalikud dokumendid.'}</p>
+    {submitted ? <Card><CheckCircle2 size={32} className="text-accent" /><h2 className="mt-3 text-2xl font-semibold">{en ? 'Application submitted' : 'Taotlus esitatud'}</h2><p className="mt-2 text-muted">{en ? 'Your application has been recorded.' : 'Sinu taotlus on salvestatud.'}</p></Card> : <>
       <Card>
         <h2 className="text-xl font-semibold">{en ? 'Application summary' : 'Taotluse kokkuvõte'}</h2>
         <p className="mt-3">{en ? 'Applicant' : 'Taotleja'}: <strong>{app.nimi || '—'}</strong></p>
@@ -91,11 +102,11 @@ export function FinalApplication({ locale, app, docs, setDocs, onEdit, onComplet
       </Card>
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
-        <p className="mt-2 text-sm text-muted">{en ? 'Upload files to the backend (PDF, JPG, PNG; max 6 MB). Analysis is advisory. Each file is stored with your application.' : 'Laadi failid backend’i (PDF, JPG, PNG; kuni 6 MB). Analüüs on soovituslik. Failid salvestatakse taotluse juurde.'}</p>
+        <p className="mt-2 text-sm text-muted">{en ? 'PDF, JPG or PNG · up to 6 MB per file' : 'PDF, JPG või PNG · kuni 6 MB faili kohta'}</p>
         <div className="mt-4 space-y-3">
-          {docs.map(doc => <label key={doc.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3">
-            <span className="min-w-0"><strong>{doc.title}</strong><span className="block text-sm text-muted">{doc.fileName || (en ? 'No file yet' : 'Fail puudub')} · {doc.status}</span></span>
-            <span className="cursor-pointer rounded-full border border-line px-4 py-2 text-sm">{en ? 'Choose file' : 'Vali fail'}<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" className="sr-only" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; if(file) void upload(doc,file); e.currentTarget.value = '' }}/></span>
+          {docs.map(doc => <label key={doc.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 transition hover:border-accent/50">
+            <span className="min-w-0"><strong>{documentLabels[doc.id]?.[locale] ?? doc.title}</strong><span className="block text-sm text-muted">{doc.fileName || (en ? 'No file selected' : 'Fail valimata')}</span></span>
+            <span className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-canvas">{en ? 'Upload' : 'Laadi üles'}<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" className="sr-only" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; if(file) void upload(doc,file); e.currentTarget.value = '' }}/></span>
           </label>)}
         </div>
       </Card>
@@ -105,7 +116,7 @@ export function FinalApplication({ locale, app, docs, setDocs, onEdit, onComplet
         {review?.warnings?.length ? <ul className="mt-3 list-disc pl-5 text-sm text-muted">{review.warnings.map((warning,index) => <li key={index}>{warning}</li>)}</ul> : null}
         <label className="mt-4 flex gap-2"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}/>{en ? 'I confirm that my application information is correct.' : 'Kinnitan, et minu taotluse andmed on õiged.'}</label>
         {Boolean(review?.warnings?.length) && <label className="mt-3 flex gap-2"><input type="checkbox" checked={warningConsent} onChange={(e) => setWarningConsent(e.target.checked)}/>{en ? 'I acknowledge the document warnings.' : 'Olen dokumendihoiatustega tutvunud.'}</label>}
-        <Button className="mt-5" disabled={busy || !consent || !review?.canSubmit || (Boolean(review?.warnings?.length) && !warningConsent)} onClick={() => void submit()}>{busy ? <Loader2 className="animate-spin" size={18}/> : null}{en ? 'Submit demo application' : 'Esita näidistaotlus'}</Button>
+        <Button className="mt-5 min-h-11" disabled={busy || !consent || !review?.canSubmit || (Boolean(review?.warnings?.length) && !warningConsent)} onClick={() => void submit()}>{busy ? <Loader2 className="animate-spin" size={18}/> : null}{en ? 'Submit application' : 'Esita taotlus'}</Button>
       </Card>
     </>}
     {error && <p role="alert" className="rounded-xl border border-bad p-3 text-bad">{error}</p>}
