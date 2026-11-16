@@ -662,7 +662,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
                   )}
                   {m.sim && <SimCard {...m.sim} locale={locale} />}
                    {m.guestSim && <GuestSimCard {...m.guestSim} locale={locale} />}
-                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final && m.id === latestOfferMessage?.id && status === 'OffersGenerated' ? onChoose : undefined} />}
+                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final && m.id === latestOfferMessage?.id && Boolean(localStorage.getItem('kl.conversionToken')) ? onChoose : undefined} />}
                   {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
                   {m.action === 'offers' && m.id === lastBot?.id && (
                     <Button variant="soft" disabled={busy} onClick={() => void genOffers()}>
