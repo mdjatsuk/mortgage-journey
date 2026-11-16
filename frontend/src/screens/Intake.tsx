@@ -289,7 +289,9 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     const parts = [`${copy.intake.understood}: ${found.map((key) => `${fieldLabel(key).toLowerCase()} ${localizedValue(key, field(key).show(after))}`).join(', ')}.`]
     const c = calculate({ kinnisvara_maksumus: after.kinnisvara_ostu_muugi_hind, sissemakse_summa: after.omafinantseering, laenu_tahtaeg_aastates: after.laenu_tahtaeg_aastates, laenusaajate_arv: after.kaastaotleja ? 2 : 1, netosissetulek_kuus: after.igakuine_netosissetulek + after.muu_sissetulek, praegused_laenukohustused_kuus: after.praegused_laenumaksed, ulalpeetavate_arv: after.ulalpeetavate_arv, kasutaja_intress: null }, euribor.rate)
     if (isKnown(after, 'kinnisvara_ostu_muugi_hind') && isKnown(after, 'omafinantseering') && (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering')))
-      parts.push(`${copy.intake.loanEstimate} ${eur(after.laenusumma)}, ${copy.intake.monthlyPayment} ${eur(c.kuumakse)}.`)
+      parts.push(isKnown(after, 'laenu_tahtaeg_aastates')
+        ? `${copy.intake.loanEstimate} ${eur(after.laenusumma)}, ${copy.intake.monthlyPayment} ${eur(c.kuumakse)}.`
+        : `${copy.intake.loanEstimate} ${eur(after.laenusumma)}. ${locale === 'et' ? 'Kuumakse arvutan pärast laenuperioodi valimist.' : 'I will calculate the monthly payment after you choose a loan term.'}`)
     if (isKnown(after, 'igakuine_netosissetulek') && after.laenusumma > 0 && after.laenusumma > c.maksimaalne_laenusumma && found.some((k) => ['igakuine_netosissetulek', 'kinnisvara_ostu_muugi_hind', 'omafinantseering', 'praegused_laenumaksed'].includes(k)))
       parts.push(`${copy.intake.realisticLoan} ~${eur(c.maksimaalne_laenusumma)}.`)
     res?.issues.forEach((i) => parts.push(issueText(i)))
@@ -528,8 +530,8 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           {isKnown(app, 'kinnisvara_ostu_muugi_hind') && isKnown(app, 'omafinantseering') && (
             <div className="fade-up mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-line">
               <Mini k={locale === 'et' ? 'Laenusumma' : 'Loan amount'} v={eur(app.laenusumma)} />
-              <Mini k={locale === 'et' ? 'Kuumakse ~' : 'Monthly payment ~'} v={eur(f.kuumakse)} />
-              <Mini k={locale === 'et' ? 'Max laen' : 'Max loan'} v={isKnown(app, 'igakuine_netosissetulek') ? eur(f.maksimaalne_laenusumma) : '—'} warn={isKnown(app, 'igakuine_netosissetulek') && app.laenusumma > f.maksimaalne_laenusumma} />
+              <Mini k={locale === 'et' ? 'Kuumakse ~' : 'Monthly payment ~'} v={isKnown(app, 'laenu_tahtaeg_aastates') ? eur(f.kuumakse) : '—'} />
+              <Mini k={locale === 'et' ? 'Max laen' : 'Max loan'} v={isKnown(app, 'igakuine_netosissetulek') && isKnown(app, 'laenu_tahtaeg_aastates') ? eur(f.maksimaalne_laenusumma) : '—'} warn={isKnown(app, 'igakuine_netosissetulek') && app.laenusumma > f.maksimaalne_laenusumma} />
               <Mini k={locale === 'et' ? 'Intress' : 'Interest'} v={pct(f.efektiivne_intress, 2)} />
             </div>
           )}
