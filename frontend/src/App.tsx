@@ -87,7 +87,7 @@ export default function App() {
           </Routes>
         </main>
 
-        {screen !== 'intake' && screen !== 'landing' && <AgentPanel locale={locale} agent={agent} messages={messages} onAsk={ask} />}
+        {screen !== 'intake' && screen !== 'landing' && screen !== 'login' && <AgentPanel locale={locale} agent={agent} messages={messages} onAsk={ask} />}
       </div>
     </div>
   )
