@@ -28,6 +28,12 @@ try {
   await send('Soovin osta korterit Tallinnas, hind 200000 eurot.')
   await page.getByText('Sinu edusammud', { exact: true }).waitFor()
   await page.getByText('Kodu ja laen', { exact: true }).first().waitFor()
+  // The canonical property type remains Estonian in the backend, but all
+  // visible labels must follow the selected UI language.
+  await page.getByRole('button', { name: 'EN', exact: true }).click()
+  await page.getByText('Apartment', { exact: true }).first().waitFor()
+  await page.getByRole('button', { name: 'ET', exact: true }).click()
+  await page.getByText('Korter', { exact: true }).first().waitFor()
   await page.getByRole('progressbar', { name: 'Andmete sisestamise edenemine' }).first().waitFor()
   await send('Sissemakse 40000 eurot.')
   await send('Netopalk 3200 eurot.')
