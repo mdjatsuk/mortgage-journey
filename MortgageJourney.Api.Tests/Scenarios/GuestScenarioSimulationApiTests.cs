@@ -28,7 +28,8 @@ public sealed class GuestScenarioSimulationApiTests(DevelopmentApiFactory factor
         using var simulation = await client.PostAsJsonAsync(
             "/api/scenarios/" + id + "/simulate",
             new { downPayment = 50000, loanPeriodYears = 30 });
-        Assert.Equal(HttpStatusCode.OK, simulation.StatusCode);
+        Assert.True(simulation.StatusCode == HttpStatusCode.OK,
+            await simulation.Content.ReadAsStringAsync());
         using var response = await JsonDocument.ParseAsync(await simulation.Content.ReadAsStreamAsync());
         var body = response.RootElement;
         Assert.True(body.GetProperty("isIndicativeSimulation").GetBoolean());
