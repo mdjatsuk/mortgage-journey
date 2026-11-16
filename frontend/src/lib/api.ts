@@ -10,6 +10,11 @@ export type EmploymentInfo = { employmentType: string | null; monthlyNetIncome: 
 export type FinancialInfo = { existingLoanPayments: number | null; creditCardLimits: number | null }
 export type PropertyInfo = { propertyType: string | null; location: string | null; propertyPrice: number | null; downPayment: number | null }
 
+export function displayBankName(name: string): string {
+  const match = /^Bank ([ABC])(?: \\(Simulated\\))?$/i.exec(name)
+  return match ? `Pank ${match[1].toUpperCase()}` : name
+}
+
 export type ApiOffer = { id?: string; isEligible?: boolean; bankName: string; interestRate: number; monthlyPayment: number; totalRepayment: number; loanAmount: number; loanTermYears: number }
 export type Recommendation = { bankName: string; score: number; reasonCodes: string[]; explanation?: string }
 
@@ -165,7 +170,7 @@ export function httpApi(baseUrl: string): MortgageApi {
       }
       const offers = await response.json() as { offers: Array<{ bankName: string; id: string; totalInterestRate: number; monthlyPayment: number; totalRepayment: number; loanAmount: number; loanPeriodYears: number; isEligible: boolean }> }
       return offers.offers.map((offer) => ({
-        id: offer.id, bankName: offer.bankName,
+        id: offer.id, bankName: displayBankName(offer.bankName),
         interestRate: offer.totalInterestRate, monthlyPayment: offer.monthlyPayment,
         totalRepayment: offer.totalRepayment, loanAmount: offer.loanAmount,
         loanTermYears: offer.loanPeriodYears, isEligible: offer.isEligible,
