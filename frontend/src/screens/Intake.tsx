@@ -565,7 +565,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   }
 
   const lastBot = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot')
-  const latestOfferResult = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot' && Boolean(m.offers))?.offers
+  const latestOfferMessage = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot' && Boolean(m.offers))
+  const latestOfferResult = latestOfferMessage?.offers
   const assessedOffer = latestOfferResult?.list.find((offer) => offer.bankName === latestOfferResult.rec.bankName)
     ?? latestOfferResult?.list[0]
   const hasStarted = chat.msgs.some((message) => message.from === 'user')
@@ -639,7 +640,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
                   )}
                   {m.sim && <SimCard {...m.sim} locale={locale} />}
                    {m.guestSim && <GuestSimCard {...m.guestSim} locale={locale} />}
-                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final && m.id === lastBot?.id ? onChoose : undefined} />}
+                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final && m.id === latestOfferMessage?.id && status === 'OffersGenerated' ? onChoose : undefined} />}
                   {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
                   {m.action === 'offers' && m.id === lastBot?.id && (
                     <Button variant="soft" disabled={busy} onClick={() => void genOffers()}>
