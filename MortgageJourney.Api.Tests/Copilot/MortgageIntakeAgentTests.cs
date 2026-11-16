@@ -126,6 +126,83 @@ public sealed class MortgageIntakeAgentTests
         Assert.False(response.RequiresConfirmation);
     }
 
+    [Theory]
+    [InlineData("350k", "et")]
+    [InlineData("350k on minu palk", "et")]
+    [InlineData("netosissetulek 3000000", "et")]
+    public async Task InvalidIncomeIsExplainedInsteadOfRepeatedlyAsked(string message, string language)
+    {
+        var model = new FakeModel("""{"intent":"unclear","reply":"Repeat","requiresConfirmation":false,"updates":[]}""");
+        var controller = new MortgageIntakeAgentController(model, NullLogger<MortgageIntakeAgentController>.Instance);
+        var result = await controller.Interpret(new MortgageIntakeRequest {
+            Message = message, Language = language, ExpectedField = "igakuine_netosissetulek"
+        }, CancellationToken.None);
+        var response = Assert.IsType<MortgageIntakeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("unclear", response.Intent);
+        Assert.Contains("100 000", response.Reply);
+        Assert.Empty(response.Updates);
+        Assert.Empty(model.Calls);
+    }
+
+    [Theory]
+    [InlineData("3500")]
+    [InlineData("netopalk 3500")]
+    public async Task IncomeAnswerIsUnderstoodWithoutRepeatingQuestions(string message)
+    {
+        var model = new FakeModel("""{"intent":"unclear","reply":"Please repeat","requiresConfirmation":false,"updates":[]}""");
+        var controller = new MortgageIntakeAgentController(model, NullLogger<MortgageIntakeAgentController>.Instance);
+        var result = await controller.Interpret(new MortgageIntakeRequest {
+            Message = message, Language = "et", ExpectedField = "igakuine_netosissetulek"
+        }, CancellationToken.None);
+        var response = Assert.IsType<MortgageIntakeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data", response.Intent);
+        Assert.False(response.RequiresConfirmation);
+        Assert.Equal("3500", Assert.Single(response.Updates).Value);
+        Assert.Empty(model.Calls);
+    }
+
+    [Fact]
+    public async Task SmallIncomeRequiresExplicitApproval()
+    {
+        var model = new FakeModel("""{"intent":"unclear","reply":"Repeat","requiresConfirmation":false,"updates":[]}""");
+        var controller = new MortgageIntakeAgentController(model, NullLogger<MortgageIntakeAgentController>.Instance);
+        var result = await controller.Interpret(new MortgageIntakeRequest {
+            Message = "350", Language = "et", ExpectedField = "igakuine_netosissetulek"
+        }, CancellationToken.None);
+        var response = Assert.IsType<MortgageIntakeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.True(response.RequiresConfirmation);
+        Assert.Equal("350", Assert.Single(response.Updates).Value);
+    }
+
+    [Fact]
+    public async Task HousePartRequiresLegalTypeClarification()
+    {
+        var model = new FakeModel("""{"intent":"provide_data","reply":"","requiresConfirmation":false,"updates":[{"field":"kinnisvara_tyyp","value":"Maja"}]}""");
+        var controller = new MortgageIntakeAgentController(model, NullLogger<MortgageIntakeAgentController>.Instance);
+        var result = await controller.Interpret(new MortgageIntakeRequest {
+            Message = "See on majaosa", Language = "et", ExpectedField = "kinnisvara_tyyp"
+        }, CancellationToken.None);
+        var response = Assert.IsType<MortgageIntakeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("unclear", response.Intent);
+        Assert.Empty(response.Updates);
+        Assert.Contains("korter", response.Reply);
+        Assert.Empty(model.Calls);
+    }
+
+    [Fact]
+    public async Task DollarIncomeIsNotAutomaticallyConvertedToEuros()
+    {
+        var model = new FakeModel("""{"intent":"provide_data","reply":"","requiresConfirmation":false,"updates":[]}""");
+        var controller = new MortgageIntakeAgentController(model, NullLogger<MortgageIntakeAgentController>.Instance);
+        var result = await controller.Interpret(new MortgageIntakeRequest {
+            Message = "350k$", Language = "et", ExpectedField = "igakuine_netosissetulek"
+        }, CancellationToken.None);
+        var response = Assert.IsType<MortgageIntakeResponse>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("unclear", response.Intent);
+        Assert.Contains("dollar", response.Reply);
+        Assert.Empty(model.Calls);
+    }
+
     private sealed class FakeModel(string arguments) : IMortgageGuidanceModelClient
     {
         public List<(IReadOnlyList<MortgageGuidanceInputItem> Input,

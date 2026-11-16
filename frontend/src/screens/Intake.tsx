@@ -24,6 +24,23 @@ type Props = {
 
 const GUEST_REQUIRED: FieldKey[] = scenarioFields
 
+function validateIncomeInput(text: string, locale: Locale): string | null {
+  const t = text.toLowerCase().trim()
+  if (/\$|\busd\b|\bdollar/.test(t))
+    return locale === 'et'
+      ? 'Kas see summa on dollarites? Palun sisesta kuine netosissetulek eurodes.'
+      : 'Is this in dollars? Please enter monthly net income in euros.'
+  const matches = [...t.matchAll(/(\d+(?:[.,]\d{1,2})?)\s*(k\b|tuhat\b)?/g)]
+  if (matches.length !== 1) return null
+  const n = Number(matches[0][1].replace(',', '.')) * (matches[0][2] ? 1000 : 1)
+  if (n > 100000 || n <= 0)
+    return locale === 'et'
+      ? 'Kuine netosissetulek peab olema suurem kui 0 € ja kuni 100 000 €. Palun kontrolli summat ja sisesta see eurodes.'
+      : 'Monthly net income must be above €0 and at most €100,000. Please check the figure and enter it in euros.'
+  return null
+}
+
+
 const asksLoanTermAdvice = (text: string) => {
   const twentyFive = /(?:^|\D)25(?=\D|$)/.test(text)
   const thirty = /(?:^|\D)30(?=\D|$)/.test(text)
@@ -391,7 +408,26 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
 
   const send = async (text: string, expecting = chat.expecting) => {
     const t = text.trim()
-    if (!t || busy || pending) return
+    if (!t || busy) return
+    if (pending) {
+      const answer = t.toLowerCase().replace(/[.!?]/g, '').trim()
+      if (/^(jah|jaa|ja|yes|y|ok|kinnitan|confirm)$/.test(answer)) {
+        const accepted = pending
+        setPending(null)
+        setDraft('')
+        setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: t }] }))
+        await applyAnswer(accepted.text, accepted.expected, accepted.parsed)
+        return
+      }
+      if (/^(ei|no|cancel|muuda|ei kinnita)$/.test(answer)) {
+        setPending(null)
+        setDraft('')
+        await say({ text: locale === 'et' ? 'Selge, ma ei salvestanud seda summat. Kirjuta õige väärtus.' : 'Understood. That amount was not saved. Enter the correct value.' }, 140)
+        return
+      }
+      // A new value replaces the pending suggestion, not the existing application.
+      setPending(null)
+    }
     setDraft('')
     setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: t }] }))
     setBusy(true)
@@ -419,6 +455,13 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
             : 'This offer does not pass all preliminary checks. ')) + reason }, 160)
           return
         }
+      }
+      if (/\bmajaosa\b|\bpart of a house\b/i.test(t) &&
+          expecting === 'kinnisvara_tyyp') {
+        await say({ text: locale === 'et'
+          ? 'Majaosa võib olla kinnistusraamatus korter või maja. Kas see on registreeritud korterina või majana?'
+          : 'A part of a house may be registered as an apartment or house. Which is it registered as?' }, 160)
+        return
       }
       if (needsNetClarification(t)) {
         await say({ text: netClarification(locale) }, 160)
@@ -459,6 +502,10 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         return
       }
       if (!agentAvailable) {
+        if (expecting === 'igakuine_netosissetulek') {
+          const clear = validateIncomeInput(t, locale)
+          if (clear) { await say({ text: clear }, 160); return }
+        }
         await applyAnswer(t, expecting)
         return
       }
@@ -515,7 +562,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         return
       }
       if (interpretation.intent === 'unclear') {
-        await say({ text: interpretation.reply || (expecting ? questionText(expecting) : (locale === 'et' ? 'Palun täpsusta oma soovi.' : 'Please clarify your request.')) }, 160)
+        const incomeError = expecting === 'igakuine_netosissetulek' ? validateIncomeInput(t, locale) : null
+        await say({ text: incomeError || interpretation.reply || (expecting ? questionText(expecting) : (locale === 'et' ? 'Palun täpsusta oma soovi.' : 'Please clarify your request.')) }, 160)
         return
       }
       const parsed = structuredUpdatesToPatch(interpretation.updates, appRef.current)
@@ -734,7 +782,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           />
  
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={copy.intake.write} className="min-w-0 flex-1 rounded-full bg-canvas px-5 py-3.5 outline-none focus:ring-4 focus:ring-accent/15" aria-label={copy.askLabel} />
-          <button type="submit" disabled={!draft.trim() || busy || Boolean(pending)} className="grid size-12 place-items-center rounded-full bg-accent text-white transition hover:bg-accent-deep disabled:opacity-40" aria-label={copy.intake.send}>
+          <button type="submit" disabled={!draft.trim() || busy} className="grid size-12 place-items-center rounded-full bg-accent text-white transition hover:bg-accent-deep disabled:opacity-40" aria-label={copy.intake.send}>
             <Send size={18} />
           </button>
         </form>

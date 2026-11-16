@@ -87,6 +87,9 @@ public sealed class MortgageIntakeAgentController(
         Never treat a question or hypothetical as a confirmed data change.
         Do not invent missing values or guess the loan period; no bank offers, costs or approval claims.
         Extract ALL explicitly stated fields in one message even when they differ from expectedField.
+        The expectedField identifies the latest unanswered question. When the user supplies
+        ONE numerical amount while asked for net monthly income, treat it as that income,
+        not as the property price. Never interpret k (thousand) as a different unit.
         If a numerical figure has unclear meaning, set intent=unclear, updates=[] and ask a short
         specific clarifying question in the requested language.
         Numeric values should be decimal digits without currency symbols or separators.
@@ -122,6 +125,72 @@ public sealed class MortgageIntakeAgentController(
             (request.CurrentFields?.Any(item =>
                 !Fields.Contains(item.Key) || item.Value.Length > 120) ?? false))
             return BadRequest(new { code = "INVALID_FIELDS", message = "Only pre-qualification fields are allowed." });
+
+        // Explicit classification rules protect high-risk financial fields from
+        // an LLM repeating the same ambiguity or silently converting currencies.
+        var normalized = request.Message.Trim().ToLowerInvariant();
+        if (request.ExpectedField == "kinnisvara_tyyp" &&
+            (normalized.Contains("majaosa") || normalized.Contains("house portion") ||
+             normalized.Contains("part of a house")))
+            return Ok(new MortgageIntakeResponse(
+                "unclear",
+                request.Language == "et"
+                    ? "Majaosa võib olla registris korter või maja. Kuidas kinnisvara on registreeritud: korterina või majana?"
+                    : "A part of a house may be registered as an apartment or a house. Which is it registered as?",
+                [],
+                false));
+
+        if (request.ExpectedField == "igakuine_netosissetulek" ||
+            Regex.IsMatch(normalized, @"\b(netopalk|netosissetulek|monthly net income|net income)\b",
+                RegexOptions.IgnoreCase))
+        {
+            if (Regex.IsMatch(normalized, @"(\$|\busd\b|\bdollar)", RegexOptions.IgnoreCase))
+                return Ok(new MortgageIntakeResponse(
+                    "unclear",
+                    request.Language == "et"
+                        ? "Kas see summa on USA dollarites? Laenuarvutuseks sisesta palun oma kuine netosissetulek eurodes."
+                        : "Is that amount in US dollars? Please enter your monthly net income in euros.",
+                    [],
+                    false));
+
+            // The applicant's answer must contain a single unambiguous number.
+            // '350k' means 350,000, never 350. Do not guess if several figures appear.
+            var amounts = Regex.Matches(normalized,
+                @"(?<![\d])(?<amount>\d{1,9}(?:[.,]\d{1,2})?)\s*(?<suffix>k\b|tuhat\b)?",
+                RegexOptions.IgnoreCase);
+            if (amounts.Count == 1 && !normalized.Contains('%') &&
+                !normalized.Contains("brutto") && !normalized.Contains("gross"))
+            {
+                var match = amounts[0];
+                var raw = match.Groups["amount"].Value.Replace(',', '.');
+                if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var value))
+                {
+                    if (match.Groups["suffix"].Success) value *= 1000m;
+                    if (value > 100000m || value <= 0m)
+                        return Ok(new MortgageIntakeResponse(
+                            "unclear",
+                            request.Language == "et"
+                                ? "Igakuine netosissetulek peab olema suurem kui 0 € ja kuni 100 000 €. Kas pidasid silmas näiteks 3500 € kuus? Sisesta palun õige netosumma eurodes."
+                                : "Monthly net income must be greater than €0 and at most €100,000. Did you mean, for example, €3,500 per month? Please enter the correct net amount in euros.",
+                            [],
+                            false));
+                    // A single number replying to the net-income question is
+                    // unambiguous; don't ask the model to reinterpret it endlessly.
+                    var isNumericReply = Regex.IsMatch(normalized,
+                        @"^\s*\d{1,9}(?:[.,]\d{1,2})?\s*(?:€|eur|eurot?)?\s*$",
+                        RegexOptions.IgnoreCase);
+                    var identifiesNetIncome = Regex.IsMatch(normalized,
+                        @"\b(netopalk|netosissetulek|monthly net income|net income)\b",
+                        RegexOptions.IgnoreCase);
+                    if (isNumericReply || identifiesNetIncome)
+                        return Ok(new MortgageIntakeResponse(
+                            "provide_data",
+                            "",
+                            [new MortgageIntakeUpdate("igakuine_netosissetulek", value.ToString(CultureInfo.InvariantCulture))],
+                            value < 500m));
+                }
+            }
+        }
 
         // Never confuse a stated gross salary (or a former salary) with
         // current monthly *net* income, even if a provider misclassifies it.
