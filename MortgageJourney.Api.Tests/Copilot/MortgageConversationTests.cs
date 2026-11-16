@@ -131,6 +131,82 @@ public sealed class MortgageConversationTests
         Assert.Empty(model.Contexts);
     }
 
+    [Theory]
+    [InlineData("maja","Maja")]
+    [InlineData("Maja","Maja")]
+    [InlineData("Korter","Korter")]
+    [InlineData("Ridaelamu","Ridaelamu")]
+    public async Task ClearPropertyTypeDoesNotAskAgain(string message,string expected)
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            ExpectedField="kinnisvara_tyyp",Message=message
+        },CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data",answer.Intent);
+        Assert.Equal(expected,Assert.Single(answer.Updates).Value);
+        Assert.False(answer.RequiresConfirmation);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task ChangingFromApartmentToHouseRequiresOneConfirmation()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            ExpectedField="asukoht",Message="Maja",
+            CurrentFields=new Dictionary<string,string> { ["kinnisvara_tyyp"]="Korter" }
+        },CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.True(answer.RequiresConfirmation);
+        Assert.Equal("Maja",Assert.Single(answer.Updates).Value);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task InitialSentenceCapturesHouseEvenWhenModelOnlyExtractsPrice()
+    {
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Sain aru.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"kinnisvara_ostu_muugi_hind","value":"300000"}],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            Message="Ma tahan osta maja, mis on umbes 300k eurot"
+        },CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Contains(answer.Updates,x=>x.Field=="kinnisvara_tyyp" && x.Value=="Maja");
+        Assert.Contains(answer.Updates,x=>x.Field=="kinnisvara_ostu_muugi_hind" && x.Value=="300000");
+    }
+
+    [Fact]
+    public async Task DoubleDownPaymentDoesNotBecomeAnApplicationChange()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            Message="mis juhtub kui minu sissemakse on kaks korda suurem",
+            CurrentFields=new Dictionary<string,string> { ["omafinantseering"]="45000" }
+        },CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",answer.Intent);
+        Assert.Contains("90000",answer.Reply);
+        Assert.Empty(answer.Updates);
+        Assert.Empty(model.Contexts);
+    }
+
     private sealed class FakeModel(params string[] responses) : IMortgageGuidanceModelClient
     {
         public List<string> Contexts { get; } = [];
