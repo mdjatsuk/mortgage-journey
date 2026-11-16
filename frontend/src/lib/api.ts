@@ -15,7 +15,50 @@ export function displayBankName(name: string): string {
   return match ? ({ A: 'Luminor', B: 'SEB', C: 'Swedbank' } as const)[match[1].toUpperCase() as 'A' | 'B' | 'C'] : name
 }
 
-export type ApiOffer = { id?: string; isEligible?: boolean; bankName: string; interestRate: number; monthlyPayment: number; totalRepayment: number; loanAmount: number; loanTermYears: number }
+export type Affordability = {
+  isAssessmentComplete: boolean
+  isWithinThresholds: boolean | null
+  estimatedLtvPercentage: number | null
+  ltvLimitPercentage: number
+  dstiPercentage: number | null
+  dstiLimitPercentage: number
+  stressTestMonthlyMortgagePayment: number | null
+  stressTestAnnualInterestRatePercentage: number | null
+  maximumNewMortgageMonthlyPayment: number | null
+  reasons: string[]
+}
+export type ApiOffer = {
+  id?: string
+  isEligible?: boolean
+  bankName: string
+  interestRate: number
+  monthlyPayment: number
+  totalRepayment: number
+  loanAmount: number
+  loanTermYears: number
+  affordability?: Affordability
+}
+export const offerPassesChecks = (offer: ApiOffer) =>
+  offer.isEligible !== false && offer.affordability?.isWithinThresholds !== false &&
+  offer.affordability?.isAssessmentComplete !== false
+export function translateAffordabilityReasons(offer: ApiOffer, locale: 'et' | 'en'): string[] {
+  const value = offer.affordability
+  if (!value) return []
+  const problems: string[] = []
+  if (value.dstiPercentage != null && value.dstiPercentage > value.dstiLimitPercentage)
+    problems.push(locale === 'et'
+      ? `Stressitesti järgi moodustavad laenumaksed ${value.dstiPercentage.toFixed(1)}% sissetulekust (piir ${value.dstiLimitPercentage}%).`
+      : `Under the stress test, loan payments use ${value.dstiPercentage.toFixed(1)}% of income (limit ${value.dstiLimitPercentage}%).`)
+  if (value.estimatedLtvPercentage != null && value.estimatedLtvPercentage > value.ltvLimitPercentage)
+    problems.push(locale === 'et'
+      ? `Laenusumma moodustab ${value.estimatedLtvPercentage.toFixed(1)}% vara hinnast (piir ${value.ltvLimitPercentage}%).`
+      : `The loan is ${value.estimatedLtvPercentage.toFixed(1)}% of the property price (limit ${value.ltvLimitPercentage}%).`)
+  if (value.isWithinThresholds === null)
+    problems.push(locale === 'et' ? 'Maksevõime hindamiseks on andmeid puudu.' : 'Not enough data for an affordability assessment.')
+  if (offer.isEligible === false && !problems.length)
+    problems.push(locale === 'et' ? 'Panga näitlikud tingimused ei ole täidetud.' : 'The simulated bank conditions are not met.')
+  return problems
+}
 export type Recommendation = { bankName: string; score: number; reasonCodes: string[]; explanation?: string }
 
 export type ApplicationResponse = {
@@ -42,6 +85,37 @@ export type SectionPath = 'personal-info' | 'employment' | 'financial-info' | 'p
 export const SECTION_PATH: Record<keyof Sections, SectionPath> = { personalInfo: 'personal-info', employmentInfo: 'employment', financialInfo: 'financial-info', propertyInfo: 'property' }
 
 export type Simulation = { loanAmount: number; offers: ApiOffer[] }
+export type GuestSimulation = { baseline: ApiOffer[]; simulated: ApiOffer[]; isIndicativeSimulation: boolean }
+type ScenarioOfferRaw = {
+  bankName: string; id: string; totalInterestRate: number; monthlyPayment: number
+  totalRepayment: number; loanAmount: number; loanPeriodYears: number
+  isEligible: boolean; affordability?: Affordability
+}
+function mapScenarioOffer(o: ScenarioOfferRaw): ApiOffer {
+  return {
+    id: o.id, bankName: displayBankName(o.bankName),
+    interestRate: o.totalInterestRate, monthlyPayment: o.monthlyPayment,
+    totalRepayment: o.totalRepayment, loanAmount: o.loanAmount,
+    loanTermYears: o.loanPeriodYears, isEligible: o.isEligible,
+    affordability: o.affordability,
+  }
+}
+export async function simulateGuestScenario(overrides: { propertyPrice?: number; downPayment?: number; loanTermYears?: number }): Promise<GuestSimulation> {
+  const id = localStorage.getItem('kl.scenarioId')
+  if (!id) throw new ApiError(409, 'SCENARIO_MISSING', 'Calculate your offers first to compare a what-if scenario.')
+  const baseUrl = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
+  const response = await fetch(baseUrl + '/api/scenarios/' + encodeURIComponent(id) + '/simulate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(overrides),
+  })
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}))
+    throw new ApiError(response.status, err.code ?? 'SIMULATION_FAILED', err.message ?? 'What-if simulation failed.', err.issues ?? [])
+  }
+  const json = await response.json() as { baseline: ScenarioOfferRaw[]; simulated: ScenarioOfferRaw[]; isIndicativeSimulation: boolean }
+  return { baseline: json.baseline.map(mapScenarioOffer), simulated: json.simulated.map(mapScenarioOffer), isIndicativeSimulation: json.isIndicativeSimulation }
+}
+
 
 export const API_TOKEN_KEY = 'kl.apiToken'
 export function getApiToken() { return localStorage.getItem(API_TOKEN_KEY) ?? '' }
@@ -168,13 +242,8 @@ export function httpApi(baseUrl: string): MortgageApi {
         const error = await response.json().catch(() => ({}))
         throw new ApiError(response.status, error.code ?? 'OFFER_FAILED', error.message ?? 'Unable to load offers.', error.issues ?? [])
       }
-      const offers = await response.json() as { offers: Array<{ bankName: string; id: string; totalInterestRate: number; monthlyPayment: number; totalRepayment: number; loanAmount: number; loanPeriodYears: number; isEligible: boolean }> }
-      return offers.offers.map((offer) => ({
-        id: offer.id, bankName: displayBankName(offer.bankName),
-        interestRate: offer.totalInterestRate, monthlyPayment: offer.monthlyPayment,
-        totalRepayment: offer.totalRepayment, loanAmount: offer.loanAmount,
-        loanTermYears: offer.loanPeriodYears, isEligible: offer.isEligible,
-      }))
+      const offers = await response.json() as { offers: ScenarioOfferRaw[] }
+      return offers.offers.map(mapScenarioOffer)
     },
     recommendation: (id) => call('GET', `/${id}/recommendation`),
     simulate: (id, body) => call('POST', `/${id}/simulate`, body),
