@@ -189,7 +189,7 @@ export function useMortgageJourney() {
     if (locale !== 'en') return
     setMessages((current) => current.map((message) => {
       if (message.from !== 'agent' || !message.text) return message
-      const eventText = localizeBankEvent({ at: 0, bank: 'Pank A', status: 'processing', agent: message.agent ?? 'explainer', text: message.text }, locale).text
+      const eventText = localizeBankEvent({ at: 0, bank: 'Luminor', status: 'processing', agent: message.agent ?? 'explainer', text: message.text }, locale).text
       return { ...message, text: INTRO_TRANSLATIONS[eventText] ?? eventText }
     }))
   }, [locale])
