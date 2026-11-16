@@ -3,7 +3,7 @@ import type { FieldKey } from './extract'
 import type { Locale } from '../i18n'
 
 const messages = {
-  property: { et: 'Kinnisvara hind peab olema suurem kui 0 € ja kuni 10 000 000 €.', en: 'Property price must be above €0 and at most €10,000,000.' },
+  property: { et: 'Kinnisvara hind peab olema vähemalt 15 000 € ja kuni 10 000 000 €.', en: 'Property price must be between €15,000 and €10,000,000.' },
   down: { et: 'Sissemakse peab olema suurem kui 0 € ja väiksem kui kinnisvara hind.', en: 'Down payment must be above €0 and lower than the property price.' },
   term: { et: 'Vali laenuperiood 1–30 aastat.', en: 'Choose a loan term between 1 and 30 years.' },
   income: { et: 'Igakuine netosissetulek peab olema suurem kui 0 € ja kuni 100 000 €.', en: 'Monthly net income must be above €0 and at most €100,000.' },
@@ -19,7 +19,7 @@ export const scenarioFields: FieldKey[] = [
 export function validateScenario(app: Application, known: readonly string[], locale: Locale): string | null {
   const has = (key: string) => known.includes(key)
   const valid = (n: number, min: number, max: number) => Number.isFinite(n) && n >= min && n <= max
-  if (has('kinnisvara_ostu_muugi_hind') && !valid(app.kinnisvara_ostu_muugi_hind, 1, 10_000_000)) return messages.property[locale]
+  if (has('kinnisvara_ostu_muugi_hind') && !valid(app.kinnisvara_ostu_muugi_hind, 15_000, 10_000_000)) return messages.property[locale]
   if (has('omafinantseering') && (!valid(app.omafinantseering, 1, 10_000_000) ||
     (has('kinnisvara_ostu_muugi_hind') && app.omafinantseering >= app.kinnisvara_ostu_muugi_hind))) return messages.down[locale]
   if (has('laenu_tahtaeg_aastates') && (!Number.isInteger(app.laenu_tahtaeg_aastates) ||
