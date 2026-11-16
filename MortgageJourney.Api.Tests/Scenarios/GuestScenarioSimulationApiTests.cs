@@ -128,7 +128,7 @@ public sealed class GuestScenarioSimulationApiTests(DevelopmentApiFactory factor
         var bankB=offers.Single(o=>o.GetProperty("bankName").GetString()=="Bank B (Simulated)");
         Assert.False(bankB.GetProperty("isEligible").GetBoolean());
         Assert.Contains(bankB.GetProperty("conditions").EnumerateArray(),condition=>
-            condition.GetString()!.Contains("20%"));
+            condition.GetString()!.Contains("20 %"));
         Assert.Equal(85m,bankB.GetProperty("affordability").GetProperty("estimatedLtvPercentage").GetDecimal());
     }
 

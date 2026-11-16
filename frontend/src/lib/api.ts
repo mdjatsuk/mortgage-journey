@@ -58,7 +58,7 @@ export function translateAffordabilityReasons(offer: ApiOffer, locale: 'et' | 'e
   if (value?.isWithinThresholds === null)
     problems.push(locale === 'et' ? 'Maksevõime hindamiseks on andmeid puudu.' : 'Not enough data for an affordability assessment.')
   for (const condition of offer.conditions ?? []) {
-    const minimum = /Minimum down payment is (\d+)% of the property price\./i.exec(condition)
+    const minimum = /Minimum down payment is (\d+)\s*% of the property price\./i.exec(condition)
     if (minimum) {
       const fraction = Number(minimum[1]) / 100
       const required = offer.propertyPrice == null ? null : Math.ceil(offer.propertyPrice * fraction)
