@@ -15,7 +15,7 @@ async function send(text) {
 }
 
 try {
-  await page.goto('http://localhost:8443/', { waitUntil: 'networkidle' })
+  await page.goto('http://localhost:8443/', { waitUntil: 'domcontentloaded' })
   await page.getByRole('heading', { name: 'Leia sobiv kodulaen' }).waitFor()
   const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
   assert.ok(widths[0] <= widths[1] + 2, 'Desktop should not horizontally overflow')
