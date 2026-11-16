@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Award, Check, FileText, Loader2, Paperclip, Pencil, Send, Sparkles, Trash2, UploadCloud } from 'lucide-react'
-import { BANKS, OFFERS, DOC_FEEDBACK, answer, type Application, type Bank, type Doc } from '../data'
+import { BANKS, DOC_FEEDBACK, answer, type Application, type Bank, type Doc } from '../data'
 import { AgentAvatar, Button, Typing, cx } from '../components/ui'
-import { annuity, calculate, eur, pct, type EuriborState } from '../lib/loan'
+import { calculate, eur, pct, type EuriborState } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
 import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
 import { appCopy, type Locale } from '../i18n'
@@ -181,7 +181,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   const fieldsDone = known === REQUIRED.length && issues.length === 0
   const reqDocs: Doc[] = []
   const docsDone = reqDocs.every((d) => d.status === 'verified')
-  const nextDoc = reqDocs.find((d) => d.status !== 'verified') ?? docs.find((d) => d.optional && d.status === 'missing')
+  const nextDoc = undefined as Doc | undefined
   const complete = fieldsDone && docsDone
 
   const say = (m: Omit<BotMsg, 'id' | 'from'>, delay = 650) =>
@@ -282,7 +282,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
 
     const q = nextQuestion(after, res?.missing.length ? res.missing : undefined)
     setChat((c2) => ({ ...c2, expecting: q?.field ?? null }))
-    if (REQUIRED.every((r) => isKnown(after, r.key)) && res && !res.issues.length) {
+    if (REQUIRED.every((r) => isKnown(after, r.key)) && (!res || !res.issues.length)) {
       parts.push(copy.intake.allRequired)
       const extra = q ? `\n\n${locale === 'en' ? 'If you wish, you can also clarify: ' : 'Kui soovid, täpsusta veel: '}${questionText(q.field).charAt(0).toLowerCase()}${questionText(q.field).slice(1)}` : ''
       await say({ text: `${parts.join(' ')}${extra}\n\n${copy.intake.calculateOffers}`, found, action: 'offers' })
@@ -307,8 +307,8 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   const upload = async (file: File, docId = nextDoc?.id) => {
     if (!docId || !file) return
     await say({ text: locale === 'en'
-      ? 'For your privacy, documents are uploaded only after Smart-ID sign-in and after choosing a bank. You can attach this file on the final application screen.'
-      : 'Sinu privaatsuse huvides laaditakse dokumendid üles alles pärast panga valimist ja Smart-IDga sisselogimist. Saad faili lisada taotluse viimases etapis.' }, 300)
+      ? 'You can add documents after choosing a bank and signing in.'
+      : 'Dokumente saad lisada pärast panga valimist ja sisselogimist.' }, 300)
   }
 
   const removeDocument = (docId: string) => {
@@ -322,12 +322,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
 
   // Anonymous pre-qualification: indicative mock offers, no personal data sent to banks.
   const sendToBanks = async (banks: Bank[]) => {
-    const list = buildPreviewOffers(appRef.current, euribor.rate).filter((offer) => banks.includes(offer.bankName as Bank))
-    const best = [...list].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
-    if (!best) return
-    const rec: Recommendation = { bankName: best.bankName, score: 100, reasonCodes: ['LOWEST_TOTAL_REPAYMENT'] }
-    setChat((current) => ({ ...current, msgs: [...current.msgs, { id: ++id.current, from: 'user', text: banks.join(', ') }] }))
-    await say({ text: locale === 'en' ? 'These are simulated indicative offers, not offers issued by banks. I recommend the lowest total repayment, but you may choose any bank.' : 'Need on näitlikud eelpakkumised, mitte pankade väljastatud pakkumised. Soovitan väikseima kogutagasimaksega varianti, kuid võid valida ükskõik millise panga.', offers: { list, rec, final: true } }, 350)
+    await genOffers(banks)
   }
 
   const send = async (text: string, expecting = chat.expecting) => {
@@ -343,19 +338,42 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     }
   }
 
-  const genOffers = async () => {
-    const list = buildPreviewOffers(appRef.current, euribor.rate)
-    const best = [...list].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
-    const rec: Recommendation = { bankName: best.bankName, score: 100, reasonCodes: ['LOWEST_TOTAL_REPAYMENT'] }
-    setStatus('OffersGenerated')
-    await say({ text: locale === 'en' ? 'Here are three illustrative offers. The lowest total repayment is highlighted; this is not a bank approval. Select any offer to continue with Smart-ID.' : 'Siin on kolm näitlikku eelpakkumist. Soovitus põhineb väikseimal kogutagasimaksel; see ei ole panga otsus. Vali jätkamiseks sobiv pakkumine.', offers: { list, rec, final: true } }, 350)
+  const genOffers = async (selectedBanks: Bank[] = [...BANKS]) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const all = await apiRef.current.previewOffers(appRef.current)
+      const list = all.filter((offer) => selectedBanks.includes(offer.bankName as Bank) && offer.isEligible !== false)
+      if (!list.length) {
+        await say({ text: locale === 'et' ? 'Praegu ei leitud sobivaid pakkumisi. Kontrolli sisestatud andmeid.' : 'No eligible offers were found. Please review your details.' })
+        return
+      }
+      const best = [...list].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
+      const rec: Recommendation = { bankName: best.bankName, score: 100, reasonCodes: ['LOWEST_TOTAL_REPAYMENT'] }
+      setStatus('OffersGenerated')
+      await say({
+        text: locale === 'et'
+          ? `Soovitan ${best.bankName} pakkumist, sest selle kogutagasimakse on ${eur(best.totalRepayment)}, mis on võrreldavatest väikseim. Võid valida ka teise panga.`
+          : `I recommend ${best.bankName} because its total repayment of ${eur(best.totalRepayment)} is the lowest among these offers. You can also choose another bank.`,
+        offers: { list, rec, final: true },
+      }, 400)
+    } catch (error) {
+      const text = error instanceof ApiError && error.issues.length
+        ? error.issues.map(issueText).join(' ')
+        : (error instanceof Error ? error.message : (locale === 'et' ? 'Pakkumisi ei saanud laadida.' : 'Unable to load offers.'))
+      await say({ text })
+    } finally { setBusy(false) }
   }
 
   const lastBot = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot')
   const chips = !busy && lastBot && !lastBot.typing && chat.expecting ? fieldChips(chat.expecting) : undefined
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 pb-32 sm:px-8 lg:grid-cols-[minmax(0,1fr)_380px] lg:py-8 lg:pb-12">
+    <div className="mx-auto grid max-w-6xl min-w-0 gap-5 px-3 py-5 pb-24 sm:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:py-6 lg:pb-10">
+      <div className="lg:col-span-2">
+        <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">{locale === 'et' ? 'Leia sobiv kodulaen' : 'Find the right home loan'}</h1>
+        <p className="mt-1 text-sm text-muted sm:text-base">{locale === 'et' ? 'Räägi oma plaanist. Assistent aitab sul võrrelda pakkumisi ja taotlust täita.' : 'Tell us about your plans. Your assistant will help you compare offers and apply.'}</p>
+      </div>
       {/* Mobile progress */}
       <div className="sticky top-16 z-10 -mx-4 flex items-center gap-3 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur lg:hidden">
         <Ring value={known} total={REQUIRED.length} size={36} />
@@ -363,23 +381,21 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           <b>{known}/{REQUIRED.length}</b> {locale === 'en' ? 'required fields known' : 'kohustuslikku teada'}
         </span>
         {complete && (
-          <Button className="ml-auto px-4! py-2! text-sm" onClick={onDone}>
+          <Button className="ml-auto px-4! py-2! text-sm" onClick={() => void genOffers()}>
           {copy.intake.continue} <ArrowRight size={16} />
           </Button>
         )}
       </div>
 
       {/* Chat */}
-      <section className="flex min-h-[70vh] flex-col overflow-hidden rounded-3xl border border-line bg-white lg:h-[calc(100vh-8rem)] lg:min-h-0">
+      <section className="flex min-h-[70vh] min-w-0 flex-col overflow-hidden rounded-3xl border border-line bg-white shadow-[0_18px_55px_-40px_rgba(15,45,38,0.45)] lg:h-[calc(100vh-8rem)] lg:min-h-0">
         <header className="flex items-center gap-3 border-b border-line px-5 py-4">
           <AgentAvatar id="intake" size={40} />
           <div>
             <p className="font-semibold">{copy.appTitle}</p>
             <p className="text-sm text-muted">{copy.intake.subtitle}</p>
           </div>
-          <span className="ml-auto hidden items-center gap-1.5 rounded-full bg-canvas px-3 py-1 text-xs text-muted sm:flex">
-            <span className={cx('size-1.5 rounded-full', apiRef.current.kind === 'http' ? 'bg-accent' : 'bg-[#c9a24a]')} />
-          </span>
+ 
         </header>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-6" aria-live="polite">
@@ -414,15 +430,15 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
                   )}
                   {m.sim && <SimCard {...m.sim} locale={locale} />}
                   {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final ? onChoose : undefined} />}
-                  {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={onDone} />}
-                  {m.action === 'offers' && status === 'ReadyForOffers' && m.id === lastBot?.id && (
+                  {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
+                  {m.action === 'offers' && m.id === lastBot?.id && (
                     <Button variant="soft" disabled={busy} onClick={genOffers}>
                       <Sparkles size={17} /> {copy.intake.calculateOffersButton}
                     </Button>
                   )}
                   {m.ask && m.id === lastBot?.id && !busy && docs.find((d) => d.id === m.ask)?.status !== 'verified' && <DropZone doc={docs.find((d) => d.id === m.ask)!} title={documentTitle(m.ask, docs.find((d) => d.id === m.ask)!.title)} locale={locale} onFile={(f) => upload(f, m.ask)} />}
                   {m.action === 'review' && complete && m.id === lastBot?.id && (
-                    <Button disabled={busy} onClick={onDone}>
+                    <Button disabled={busy} onClick={() => void genOffers()}>
                       {copy.intake.reviewButton} <ArrowRight size={17} />
                     </Button>
                   )}
@@ -570,7 +586,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           {!fieldsDone && <p className="mt-2 text-xs text-muted">{locale === 'et' ? 'Dokumendid on vabatahtlikud. Võid need lisada ka kirjaklambriga.' : 'Documents are optional. You can add them with the paperclip.'}</p>}
         </div>
 
-        <Button className="w-full" disabled={!complete} onClick={onDone}>
+        <Button className="w-full" disabled={!complete} onClick={() => void genOffers()}>
           {copy.intake.review} <ArrowRight size={18} />
         </Button>
       </aside>
@@ -807,14 +823,3 @@ function SimCard({ result, base, locale }: { result: Simulation; base: number; l
   )
 }
 
-function buildPreviewOffers(app: Application, euribor: number): ApiOffer[] {
-  return BANKS.map((bank) => {
-    const offer = OFFERS[bank]
-    if (offer === 'declined') throw new Error('Offer configuration missing')
-    const loanAmount = Math.max(0, app.laenusumma)
-    const years = Math.max(1, app.laenu_tahtaeg_aastates)
-    const rate = euribor + offer.margin + (offer.fixed ? 0.35 : 0)
-    const monthlyPayment = annuity(loanAmount, rate, years)
-    return { bankName: bank, interestRate: rate, monthlyPayment, totalRepayment: monthlyPayment * years * 12 + offer.fees, loanAmount, loanTermYears: years }
-  })
-}
