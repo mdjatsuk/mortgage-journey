@@ -7,6 +7,7 @@ export type AppState =
   | 'offers_partial'
   | 'offers_ready'
   | 'decided'
+  | 'submitted'
 
 export type AgentId = 'intake' | 'document' | 'analysis' | 'explainer'
 
