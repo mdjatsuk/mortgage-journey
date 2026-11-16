@@ -486,6 +486,18 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           : 'Please clarify which amount or information you want to add.') }, 160)
         return
       }
+      const hasActualChange = parsed.found.some((key) =>
+        !isKnown(appRef.current, key) ||
+        String(appRef.current[key as keyof Application]) !==
+          String(parsed.patch[key as keyof Application]))
+      if (!hasActualChange) {
+        const remaining = GUEST_REQUIRED.find((key) => !isKnown(appRef.current, key))
+        await say({ text: (locale === 'et'
+          ? 'See teave on juba kirjas.'
+          : 'I already have that information.') +
+          (remaining ? '\n\n' + questionText(remaining) : '') }, 150)
+        return
+      }
       const changesExisting = parsed.found.some((key) =>
         isKnown(appRef.current, key) &&
         String(appRef.current[key as keyof Application]) !== String(parsed.patch[key as keyof Application]))
