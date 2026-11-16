@@ -440,13 +440,13 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
                   {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
                   {m.action === 'offers' && m.id === lastBot?.id && (
                     <Button variant="soft" disabled={busy} onClick={() => void genOffers()}>
-                      <Sparkles size={17} /> {copy.intake.calculateOffersButton}
+                      <Sparkles size={17} /> {copy.calculateOffersButton}
                     </Button>
                   )}
                   {m.ask && m.id === lastBot?.id && !busy && docs.find((d) => d.id === m.ask)?.status !== 'verified' && <DropZone doc={docs.find((d) => d.id === m.ask)!} title={documentTitle(m.ask, docs.find((d) => d.id === m.ask)!.title)} locale={locale} onFile={(f) => upload(f, m.ask)} />}
                   {m.action === 'review' && complete && m.id === lastBot?.id && (
                     <Button disabled={busy} onClick={() => void genOffers()}>
-                      {copy.intake.reviewButton} <ArrowRight size={17} />
+                      {copy.reviewButton} <ArrowRight size={17} />
                     </Button>
                   )}
                 </div>
@@ -545,7 +545,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
         </p>
 
         <Button className="w-full" disabled={!complete || busy} onClick={() => void genOffers()}>
-          {copy.intake.calculateOffersButton} <ArrowRight size={18} />
+          {copy.calculateOffersButton} <ArrowRight size={18} />
         </Button>
       </aside>
     </div>
@@ -608,7 +608,7 @@ function KnownRow({ label, value, required, locale, flash, issue, onEdit }: { la
           <Pencil size={13} className="shrink-0 text-muted opacity-0 transition group-hover:opacity-100" />
         </button>
       )}
-      {issue && <p className="mt-1 pl-7 text-xs text-warn">{issueText(issue)}</p>}
+      {issue && <p className="mt-1 pl-7 text-xs text-warn">{locale === 'en' ? (EN_ISSUE_TEXT[issue.code] ?? issue.message) : (ISSUE_TEXT[issue.code] ?? issue.message)}</p>}
     </li>
   )
 }
@@ -681,7 +681,7 @@ function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, local
   else bad.push(locale === 'en' ? `Over ${o.loanTermYears} years, you repay ${eur(o.totalRepayment - minTotal)} more.` : `${o.loanTermYears} aasta jooksul maksad ${eur(o.totalRepayment - minTotal)} rohkem tagasi.`)
   if (!others.length) good.push(locale === 'en' ? 'This is the only offer received, so there is nothing else to compare.' : 'Ainus saabunud pakkumine, nii et võrdlust teistega pole.')
   const summary = recommended
-    ? (locale === 'en' ? 'I recommend this offer because it has the best overall result (interest 40%, monthly payment 30%, total cost 30%).' : 'Soovitan seda, sest kokkuvõttes (intress 40%, kuumakse 30%, kogukulu 30%) on see kõige soodsam.')
+    ? (locale === 'en' ? 'This offer has the lowest total repayment over the loan term.' : 'Selle pakkumise kogutagasimakse on laenuperioodi jooksul kõige väiksem.')
     : bad.length > good.length
       ? (locale === 'en' ? 'With this offer, you would pay more for the same loan.' : 'Selle pakkumisega maksaksid sama laenu eest rohkem.')
       : (locale === 'en' ? 'A good offer, but slightly more expensive than the recommended one.' : 'Hea pakkumine, aga soovitatust veidi kallim.')
@@ -725,7 +725,7 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
               </dl>
               <div className="mt-4 flex flex-col gap-2">
                 <button onClick={() => setOpen(open === o.bankName ? null : o.bankName)} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-sm font-semibold text-accent-deep transition hover:border-accent" aria-expanded={open === o.bankName}>
-                  <Sparkles size={14} /> {open === o.bankName ? copy.intake.hideExplanation : copy.intake.why}
+                  <Sparkles size={14} /> {open === o.bankName ? appCopy[locale].hideExplanation : appCopy[locale].why}
                 </button>
                 {onChoose && (
                   <Button variant={top ? 'primary' : 'soft'} className="py-2! text-sm" onClick={() => onChoose(o.bankName as Bank)}>
