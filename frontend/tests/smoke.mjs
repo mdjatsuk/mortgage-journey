@@ -89,6 +89,46 @@ try {
   await page.getByRole('button', { name: /Choose (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 20_000 })
   await page.screenshot({ path: 'smoke-06-mobile-english-offers.png', fullPage: true })
 
+  // Mock the model's strict structured response to test the integration without
+  // making CI depend on a paid provider key. Backend validation is tested separately.
+  await page.route('**/api/copilot/intake', async (route) => {
+    const message = route.request().postDataJSON()?.message ?? ''
+    const correction = message.includes('Actually')
+    const response = correction ? {
+      intent: 'provide_data', reply: 'I found a change to the home price.',
+      requiresConfirmation: true,
+      updates: [{ field: 'kinnisvara_ostu_muugi_hind', value: '220000' }],
+    } : {
+      intent: 'provide_data', reply: '', requiresConfirmation: false,
+      updates: [
+        { field: 'kinnisvara_ostu_muugi_hind', value: '210000' },
+        { field: 'kinnisvara_tyyp', value: 'Korter' },
+        { field: 'asukoht', value: 'Tallinn' },
+        { field: 'igakuine_netosissetulek', value: '3300' },
+      ],
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) })
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.reload()
+  await page.getByRole('heading', { name: 'Find the right home loan' }).waitFor()
+  await page.screenshot({ path: 'smoke-07-modern-welcome.png', fullPage: true })
+  const agentInput = page.getByRole('textbox', { name: 'Question for the assistant' }).first()
+  await agentInput.fill('I am buying a Tallinn flat for 210k and earn about 3300 net.')
+  await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+  await page.waitForFunction(() => {
+    const app = JSON.parse(localStorage.getItem('kl.app') || '{}')
+    return app.kinnisvara_ostu_muugi_hind === 210000 && app.igakuine_netosissetulek === 3300
+  })
+  await agentInput.fill('Actually the home price is 220000.')
+  await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Confirm details' }).waitFor()
+  const beforeConfirm = await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app') || '{}').kinnisvara_ostu_muugi_hind)
+  assert.equal(beforeConfirm, 210000, 'Structured changes must require explicit confirmation')
+  await page.screenshot({ path: 'smoke-08-structured-confirmation.png', fullPage: true })
+  await page.getByRole('button', { name: 'Confirm details' }).click()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('kl.app') || '{}').kinnisvara_ostu_muugi_hind === 220000)
+
   assert.deepEqual(errors, [])
   console.log('Mortgage journey end-to-end smoke test passed.')
 } catch (error) {
