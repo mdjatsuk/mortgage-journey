@@ -128,10 +128,10 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   }
 
   // Period: only with an explicit loan-term phrase, so "töötanud 3 aastat" is ignored
-  const term = /(\d{1,2})\s*(a|aastaks|aasta peale)\b/.exec(t) || /(periood|tähtaeg|laenu\w*)\D{0,20}(\d{1,2})\s*(a|aastat?)\b/.exec(t)
+  const term = /(\d{1,3})\s*(aastat?|aastaks|aasta peale|years?|yrs?)\b/.exec(t) || /(periood|tähtaeg|laenu\w*|term|loan period)\D{0,20}(\d{1,3})\s*(aastat?|years?)?\b/.exec(t)
   if (term) {
     const y = Number(term[2] && /\d/.test(term[2]) ? term[2] : term[1])
-    if (y >= 1 && y <= 30) {
+    if (y >= 0 && y <= 100) {
       put('laenu_tahtaeg_aastates', y, 'laenu_tahtaeg_aastates')
       nums.filter((n) => n.value === y).forEach((n) => used.add(n))
     }
@@ -192,7 +192,7 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
       }
     } else if (/^(ei|pole|ei ole|0|null|puudub|none|no loans|no debt)\b/.test(text.trim().toLowerCase()) && ['muu_sissetulek', 'praegused_laenumaksed', 'krediitkaardi_limiidid', 'ulalpeetavate_arv'].includes(expecting)) {
       put(expecting as 'muu_sissetulek', 0, expecting)
-    } else if (expecting === 'laenu_tahtaeg_aastates' && free && free.value <= 30) {
+    } else if (expecting === 'laenu_tahtaeg_aastates' && free && free.value <= 100) {
       put('laenu_tahtaeg_aastates', free.value, expecting)
     } else if (expecting === 'omafinantseering' && free) {
       put('omafinantseering', free.pct || free.value <= 100 ? Math.round((priceVal * free.value) / 100) : free.value, expecting)
