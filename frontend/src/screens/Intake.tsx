@@ -695,11 +695,11 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
   const ex = openOffer && explainOffer(openOffer, list, openOffer.bankName === rec.bankName, locale)
   return (
     <div className="space-y-3 font-sans">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {sorted.map((o) => {
           const top = o.bankName === rec.bankName
           return (
-            <div key={o.bankName} className={cx('flex flex-col rounded-2xl border p-4', top ? 'border-accent bg-accent-soft/50' : 'border-line bg-white', open === o.bankName && 'ring-4 ring-accent/15')}>
+            <div key={o.bankName} className={cx('flex min-w-0 flex-col rounded-2xl border p-4', top ? 'border-accent bg-accent-soft/50' : 'border-line bg-white', open === o.bankName && 'ring-4 ring-accent/15')}>
               <div className="flex items-center gap-2">
                 <span className="grid size-8 place-items-center rounded-lg bg-ink text-sm font-semibold text-white">{o.bankName.slice(-1)}</span>
                 <span className="font-semibold">{o.bankName}</span>
@@ -723,12 +723,12 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
                   <dd className="font-semibold tabular-nums">{eur(o.totalRepayment)}</dd>
                 </div>
               </dl>
-              <div className="mt-4 flex flex-col gap-2">
+              <div className="mt-auto flex flex-col gap-2 pt-4">
                 <button onClick={() => setOpen(open === o.bankName ? null : o.bankName)} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-sm font-semibold text-accent-deep transition hover:border-accent" aria-expanded={open === o.bankName}>
                   <Sparkles size={14} /> {open === o.bankName ? appCopy[locale].hideExplanation : appCopy[locale].why}
                 </button>
                 {onChoose && (
-                  <Button variant={top ? 'primary' : 'soft'} className="py-2! text-sm" onClick={() => onChoose(o.bankName as Bank)}>
+                  <Button variant={top ? 'primary' : 'soft'} className="min-h-11 w-full py-2! text-sm" onClick={() => onChoose(o.bankName as Bank)}>
                     {locale === 'en' ? 'Choose' : 'Vali'} {o.bankName}
                   </Button>
                 )}
