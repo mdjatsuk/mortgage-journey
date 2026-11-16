@@ -136,7 +136,7 @@ const EN_ISSUE_TEXT: Record<string, string> = {
   DOWN_PAYMENT_EXCEEDS_PRICE: 'The down payment cannot be higher than the home price.',
 }
 
-export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDocsStage, onChoose }: Props) {
+export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, onChoose }: Props) {
   const copy = appCopy[locale]
   const fieldLabel = (key: FieldKey) => locale === 'en' ? (EN_FIELD_LABELS[key] ?? field(key).label) : field(key).label
   const questionText = (key: FieldKey) => locale === 'en' ? (EN_QUESTIONS[key] ?? field(key).question) : field(key).question
@@ -188,7 +188,6 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   appRef.current = app
   const end = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const f = useLoanFigures(app, euribor.rate)
 
   useEffect(() => {
     const persisted: ChatState = {
@@ -273,19 +272,33 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const describe = (a: Application, keys: FieldKey[]) => keys.map((k) => `${field(k).label.toLowerCase()} ${field(k).show(a)}`).join(', ')
 
   const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction) => {
     const before = appRef.current
     const { patch, found } = proposal ?? extract(text, before, expecting ?? undefined)
 
-    // "Mis siis kui sissemakse oleks 40 000?" → /simulate, stored data untouched
-    if (/mis siis kui|kui .{0,30}oleks/i.test(text) && found.length) {
-      const aid = await ensureId(before)
-      const result = await apiRef.current.simulate(aid, { propertyPrice: patch.kinnisvara_ostu_muugi_hind, downPayment: patch.omafinantseering, loanTermYears: patch.laenu_tahtaeg_aastates })
-      await say({ text: locale === 'en'
-        ? `I ran the calculation without changing your data. If ${describe({ ...before, ...patch }, found)}:`
-        : `Arvutasin läbi – sinu andmeid ma ei muutnud. Kui ${describe({ ...before, ...patch }, found)}:`, sim: { result, base: f.kuumakse } })
+    // Same read-only guest simulation for the deterministic fallback.
+    if (/mis siis kui|kui .{0,30}oleks|what if/i.test(text) && found.length) {
+      if (localStorage.getItem('kl.scenarioId')) {
+        try {
+          const result = await simulateGuestScenario({
+            propertyPrice: patch.kinnisvara_ostu_muugi_hind,
+            downPayment: patch.omafinantseering,
+            loanTermYears: patch.laenu_tahtaeg_aastates,
+          })
+          await say({ text: locale === 'et'
+            ? 'Võrdlesin variante; sinu andmed jäid samaks.'
+            : 'I compared the alternatives without changing your details.', guestSim: result })
+        } catch {
+          await say({ text: locale === 'et'
+            ? 'Võrdlemine ebaõnnestus. Kontrolli summasid ja proovi uuesti.'
+            : 'Could not compare the scenarios. Check the figures and try again.' })
+        }
+      } else {
+        await say({ text: locale === 'et'
+          ? 'What-if arvutuse jaoks arvuta esmalt eelpakkumised.'
+          : 'Please calculate your first offers before trying a what-if scenario.' })
+      }
       return
     }
 
@@ -320,23 +333,13 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
       return `${fieldLabel(key).toLowerCase()} ${localizedValue(key, field(key).show(after))}`
     }).join(', ')
     const parts = [`${locale === 'et' ? 'Panin kirja' : 'Recorded'}: ${description}.`]
-    const c = calculate({ kinnisvara_maksumus: after.kinnisvara_ostu_muugi_hind, sissemakse_summa: after.omafinantseering, laenu_tahtaeg_aastates: after.laenu_tahtaeg_aastates, laenusaajate_arv: after.kaastaotleja ? 2 : 1, netosissetulek_kuus: after.igakuine_netosissetulek + after.muu_sissetulek, praegused_laenukohustused_kuus: after.praegused_laenumaksed, ulalpeetavate_arv: after.ulalpeetavate_arv, kasutaja_intress: null }, euribor.rate)
-    if (isKnown(after, 'kinnisvara_ostu_muugi_hind') && isKnown(after, 'omafinantseering') && (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering')))
-      parts.push(isKnown(after, 'laenu_tahtaeg_aastates')
-        ? `${copy.intake.loanEstimate} ${eur(after.laenusumma)}, ${copy.intake.monthlyPayment} ${eur(c.kuumakse)}.`
-        : `${copy.intake.loanEstimate} ${eur(after.laenusumma)}. ${locale === 'et' ? 'Kuumakse arvutan pärast laenuperioodi valimist.' : 'I will calculate the monthly payment after you choose a loan term.'}`)
-    const readyForAffordability = ['kinnisvara_ostu_muugi_hind', 'omafinantseering',
-      'laenu_tahtaeg_aastates', 'igakuine_netosissetulek', 'praegused_laenumaksed']
-      .every((key) => isKnown(after, key as FieldKey))
-    if (readyForAffordability && after.laenusumma > c.maksimaalne_laenusumma && found.some((key) =>
-      ['igakuine_netosissetulek', 'kinnisvara_ostu_muugi_hind', 'omafinantseering', 'praegused_laenumaksed', 'laenu_tahtaeg_aastates'].includes(key))) {
-      parts.push(c.maksimaalne_laenusumma > 0
-        ? (locale === 'et'
-          ? `Esialgse maksevõime hinnangu järgi võiks laenusumma olla kuni ${eur(c.maksimaalne_laenusumma)}. See ei ole panga otsus.`
-          : `Based on a preliminary affordability estimate, the loan might be up to ${eur(c.maksimaalne_laenusumma)}. This is not a bank decision.`)
-        : (locale === 'et'
-          ? 'Sisestatud sissetuleku ja kohustuste põhjal ei jää praegu laenumakseks piisavalt vaba raha.'
-          : 'Based on the reported income and obligations, there is not enough free income for a monthly loan payment.'))
+    // Bank-specific monthly payments, affordability and DSTI come from the backend.
+    if (isKnown(after, 'kinnisvara_ostu_muugi_hind') &&
+        isKnown(after, 'omafinantseering') &&
+        (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering'))) {
+      parts.push(`${copy.intake.loanEstimate} ${eur(after.laenusumma)}. ${locale === 'et'
+        ? 'Kuumakse ja maksevõime kontrollin pärast kõigi finantsandmete sisestamist.'
+        : 'I will check monthly payments and affordability after all financial details are entered.'}`)
     }
     res?.issues.forEach((i) => parts.push(issueText(i)))
 
@@ -562,6 +565,9 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   }
 
   const lastBot = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot')
+  const latestOfferResult = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot' && Boolean(m.offers))?.offers
+  const assessedOffer = latestOfferResult?.list.find((offer) => offer.bankName === latestOfferResult.rec.bankName)
+    ?? latestOfferResult?.list[0]
   const hasStarted = chat.msgs.some((message) => message.from === 'user')
   const chips = !busy && lastBot && !lastBot.typing && chat.expecting ? fieldChips(chat.expecting) : undefined
 
@@ -726,9 +732,12 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           {isKnown(app, 'kinnisvara_ostu_muugi_hind') && isKnown(app, 'omafinantseering') && (
             <div className="fade-up mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-line">
               <Mini k={locale === 'et' ? 'Laenusumma' : 'Loan amount'} v={eur(app.laenusumma)} />
-              <Mini k={locale === 'et' ? 'Kuumakse ~' : 'Monthly payment ~'} v={isKnown(app, 'laenu_tahtaeg_aastates') ? eur(f.kuumakse) : '—'} />
-              <Mini k={locale === 'et' ? 'Max laen' : 'Max loan'} v={isKnown(app, 'igakuine_netosissetulek') && isKnown(app, 'laenu_tahtaeg_aastates') ? eur(f.maksimaalne_laenusumma) : '—'} warn={isKnown(app, 'igakuine_netosissetulek') && app.laenusumma > f.maksimaalne_laenusumma} />
-              <Mini k={locale === 'et' ? 'Intress' : 'Interest'} v={pct(f.efektiivne_intress, 2)} />
+              <Mini k={locale === 'et' ? 'Kuumakse' : 'Monthly payment'} v={assessedOffer ? eur(assessedOffer.monthlyPayment) : '—'} />
+              <Mini k={locale === 'et' ? 'DSTI stressitest' : 'Stress-test DSTI'}
+                v={assessedOffer?.affordability?.dstiPercentage == null ? '—' : assessedOffer.affordability.dstiPercentage.toFixed(1) + '%'}
+                warn={assessedOffer?.affordability?.isWithinThresholds === false} />
+              <Mini k={locale === 'et' ? 'Hinnanguline LTV' : 'Estimated LTV'}
+                v={assessedOffer?.affordability?.estimatedLtvPercentage == null ? '—' : assessedOffer.affordability.estimatedLtvPercentage.toFixed(1) + '%'} />
             </div>
           )}
         </div>
@@ -880,6 +889,15 @@ function SendCard({ locale, onSend, onReview }: { locale: Locale; onSend: (b: Ba
 }
 
 function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, locale: Locale) {
+  if (!offerPassesChecks(o)) {
+    return {
+      good: [],
+      bad: [],
+      summary: locale === 'et'
+        ? 'See pakkumine ei läbi esialgset sobivuskontrolli. Vaata allpool backend-arvutuse põhjuseid.'
+        : 'This offer does not pass the preliminary checks. See the backend assessment reasons below.',
+    }
+  }
   const others = list.filter((x) => x !== o)
   const compared = list.filter(offerPassesChecks)
   const peers = compared.length ? compared : list
