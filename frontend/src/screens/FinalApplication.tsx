@@ -3,9 +3,21 @@ import { CheckCircle2, FileUp, Loader2, ShieldCheck } from 'lucide-react'
 import { Button, Card } from '../components/ui'
 import type { Application, Doc } from '../data'
 import type { Locale } from '../i18n'
+import { validateContactDetails } from '../lib/validate'
 import { api, displayBankName, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
 
 type DocumentResult = { documentId: string }
+type ExtractedField = { value: string | null; sourceEvidence: string | null; isReliable: boolean }
+type DocumentAnalysis = {
+  documentId: string; documentType: string; analysisStatus: string
+  extractedFields: {
+    employeeName: ExtractedField; employerName: ExtractedField; documentPeriod: ExtractedField
+    netIncome: { amount: number | null; currency: string | null; period: string | null; sourceEvidence: string | null; isReliable: boolean }
+  }
+  comparisonResults: { fieldPath: string; status: string; applicationValue: string | null; documentValue: string | null; explanation: string }[]
+  suggestedChanges: { fieldPath: string; currentValue: string; suggestedValue: string; reason: string }[]
+  warnings: string[]
+}
 type ReviewResult = {
   canSubmit: boolean
   blockingIssues?: { message: string }[]
@@ -45,7 +57,7 @@ const maritalChoices = [
   ['Lesk', 'Widowed'],
 ] as const
 
-export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onComplete }: {
+export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onComplete, onDocumentMessage }: {
   locale: Locale
   app: Application
   set: (patch: Partial<Application>) => void
@@ -53,6 +65,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   setDocs: (fn: (docs: Doc[]) => Doc[]) => void
   onEdit: () => void
   onComplete: () => void
+  onDocumentMessage?: (message: string) => void
 }) {
   const en = locale === 'en'
   const [review, setReview] = useState<ReviewResult | null>(null)
@@ -62,6 +75,9 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const [consent, setConsent] = useState(false)
   const [warningConsent, setWarningConsent] = useState(false)
   const [error, setError] = useState('')
+  const [analyses, setAnalyses] = useState<Record<string, DocumentAnalysis>>({})
+  const [uploadedIds, setUploadedIds] = useState<Record<string, string>>({})
+  const [pendingAnalysis, setPendingAnalysis] = useState<Record<string, boolean>>({})
   const [details, setDetails] = useState<Details>(() => ({
     firstName: app.nimi.split(' ')[0] ?? '',
     lastName: app.nimi.split(' ').slice(1).join(' '),
@@ -101,10 +117,9 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const saveDetails = async () => {
     if (!id || !getApiToken() || busy) return
     setError('')
-    if (!details.firstName.trim() || !details.lastName.trim() || !details.birthDate ||
-        !details.email.includes('@') || !details.phone.trim() ||
-        !details.maritalStatus || !details.employmentType) {
-      setError(en ? 'Complete all required fields before continuing.' : 'Jätkamiseks täida kõik kohustuslikud väljad.')
+    const invalid = validateContactDetails(details, locale)
+    if (invalid) {
+      setError(invalid)
       return
     }
     setBusy(true)
@@ -140,9 +155,53 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       set({ ...patch, teada: updated.teada })
       setSaved(true)
       await refresh()
+      for (const [docKey, documentId] of Object.entries(uploadedIds)) {
+        if (pendingAnalysis[docKey]) await analyzeDocument(docKey, documentId)
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally { setBusy(false) }
+  }
+
+  const describe = (analysis: DocumentAnalysis) => {
+    const fields = analysis.extractedFields
+    const kind = analysis.documentType === 'payslip' ? (en ? 'payslip' : 'palgaleht')
+      : analysis.documentType === 'employment_confirmation' ? (en ? 'employment confirmation' : 'töötõend')
+        : (en ? 'unrecognized document' : 'tuvastamata dokument')
+    const name = fields?.employeeName?.value || (en ? 'not found' : 'puudub')
+    const income = fields?.netIncome?.amount != null
+      ? `${fields.netIncome.amount} ${fields.netIncome.currency ?? ''} / ${fields.netIncome.period ?? ''}`
+      : (en ? 'not found' : 'puudub')
+    const differences = analysis.comparisonResults.filter((c) => c.status !== 'match')
+    return en
+      ? `Document recognized: ${kind}. Employee: ${name}. Net income: ${income}. ${differences.length ? `Found ${differences.length} item(s) to review.` : 'Entered values match the extracted evidence where available.'}`
+      : `Dokument: ${kind}. Töötaja: ${name}. Netosissetulek: ${income}. ${differences.length ? `Kontrolli ${differences.length} erinevust.` : 'Tuvastatud andmed vastavad võimaluse korral taotlusele.'}`
+  }
+
+  const analyzeDocument = async (docKey: string, documentId: string) => {
+    try {
+      const analysis = await request<DocumentAnalysis>('/documents/' + documentId + '/analyze', { method: 'POST' })
+      setAnalyses((current) => ({ ...current, [docKey]: analysis }))
+      setPendingAnalysis((current) => ({ ...current, [docKey]: false }))
+      const verified = analysis.analysisStatus === 'completed' && analysis.comparisonResults.every((c) => c.status === 'match')
+        && analysis.suggestedChanges.length === 0 && analysis.warnings.length === 0
+      setDocs((current) => current.map((doc) => doc.id === docKey ? {
+        ...doc, status: verified ? 'verified' : 'uploaded',
+        feedback: analysis.analysisStatus === 'unsupported_document'
+          ? (en ? 'Uploaded; this document type cannot be analyzed.' : 'Fail üles laaditud; seda dokumendiliiki ei saa analüüsida.')
+          : (en ? 'Analysis available below.' : 'Analüüsi tulemused on allpool.'),
+      } : doc))
+      onDocumentMessage?.(describe(analysis))
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : String(failure)
+      setPendingAnalysis((current) => ({ ...current, [docKey]: false }))
+      setDocs((current) => current.map((doc) => doc.id === docKey ? {
+        ...doc, status: 'uploaded', feedback: en ? 'Uploaded; AI analysis unavailable.' : 'Fail üles laaditud; AI-analüüs ei ole saadaval.',
+      } : doc))
+      onDocumentMessage?.(en ? 'The document was uploaded, but automatic analysis is unavailable.' : 'Dokument laaditi üles, kuid automaatne analüüs ei ole saadaval.')
+      setError(message)
+    }
+    await refresh()
   }
 
   const upload = async (doc: Doc, file: File) => {
@@ -158,25 +217,46 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       const form = new FormData()
       form.append('file', file)
       const result = await request<DocumentResult>('/documents', { method: 'POST', body: form })
-      setDocs((current) => current.map((d) => d.id === doc.id
-        ? { ...d, status: 'uploaded', fileName: file.name, feedback: en ? 'Uploaded.' : 'Fail üles laaditud.' } : d))
-      try {
-        const analysis = await request<{ analysisStatus: string; warnings: string[] }>(
-          '/documents/' + result.documentId + '/analyze', { method: 'POST' })
-        const verified = analysis.analysisStatus.toLowerCase() === 'completed' && !analysis.warnings.length
-        setDocs((current) => current.map((d) => d.id === doc.id
-          ? {
-            ...d, status: verified ? 'verified' : 'uploaded',
-            feedback: verified ? (en ? 'Analysis completed.' : 'Analüüs lõpetatud.')
-              : (en ? 'Uploaded. Review any document warnings.' : 'Fail üles laaditud. Vaata üle dokumendihoiatused.'),
-          } : d))
-      } catch {
-        setDocs((current) => current.map((d) => d.id === doc.id
-          ? { ...d, status: 'uploaded', feedback: en ? 'Uploaded; analysis unavailable.' : 'Üles laaditud; analüüs pole saadaval.' } : d))
+      setUploadedIds((current) => ({ ...current, [doc.id]: result.documentId }))
+      setDocs((current) => current.map((d) => d.id === doc.id ? {
+        ...d, status: 'uploaded', fileName: file.name,
+        feedback: saved ? (en ? 'Uploaded.' : 'Fail üles laaditud.')
+          : (en ? 'Uploaded. AI comparison starts after saving your details.' : 'Fail üles laaditud. AI-võrdlus algab pärast andmete salvestamist.'),
+      } : d))
+      if (saved) await analyzeDocument(doc.id, result.documentId)
+      else {
+        setPendingAnalysis((current) => ({ ...current, [doc.id]: true }))
+        onDocumentMessage?.(en ? `${file.name} uploaded. Save your personal details to compare it with your application.` : `Fail ${file.name} lisatud. Salvesta isikuandmed, et saaksin seda taotlusega võrrelda.`)
       }
-      await refresh()
     } catch (failure) {
       setDocs((current) => current.map((d) => d.id === doc.id ? { ...d, status: 'invalid' } : d))
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally { setBusy(false) }
+  }
+
+  const applySuggestedIncome = async (analysis: DocumentAnalysis, newValue: string) => {
+    const amount = Number(newValue)
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000 || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const updated: Application = {
+        ...app, igakuine_netosissetulek: amount,
+        teada: [...new Set([...app.teada, 'igakuine_netosissetulek'])],
+      }
+      const employment = toApiSections(updated).employmentInfo
+      await api.update(id, 'employment', employment)
+      const offers = await api.generateOffers(id)
+      const chosen = offers.find((offer) => displayBankName(offer.bankName) === selectedBank && offer.isEligible !== false)
+      if (!chosen?.id) throw new Error(en ? 'Your selected offer is no longer eligible after the correction.' : 'Valitud pakkumine ei ole pärast parandust enam sobiv.')
+      await api.selectOffer(id, chosen.id)
+      set({ igakuine_netosissetulek: amount, teada: updated.teada })
+      setAnalyses((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [
+        key, value === analysis ? { ...value, suggestedChanges: [] } : value,
+      ])))
+      onDocumentMessage?.(en ? `Confirmed and updated monthly net income to ${amount} EUR. The offer was recalculated.` : `Kinnitasid netosissetuleku ${amount} €. Pakkumine arvutati uuesti.`)
+      await refresh()
+    } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally { setBusy(false) }
   }
@@ -282,12 +362,39 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
             <span className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-canvas">
               {busy ? (en ? 'Uploading…' : 'Laadin…') : (en ? 'Upload' : 'Laadi üles')}
               <input type="file" accept=".pdf,.txt,application/pdf,text/plain"
-                className="sr-only" disabled={busy || !saved}
+                className="sr-only" disabled={busy}
                 onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(doc, file); event.currentTarget.value = '' }}/>
             </span>
           </label>)}
         </div>
-        {!saved && <p className="mt-3 text-sm text-muted">{en ? 'Save your personal details before uploading files.' : 'Enne failide lisamist salvesta isikuandmed.'}</p>}
+        {Object.entries(analyses).map(([key, analysis]) => <section key={key} className="mt-4 rounded-2xl border border-line bg-canvas p-4" aria-label={en ? 'Document analysis' : 'Dokumendianalüüs'}>
+          <h3 className="font-semibold">{en ? 'AI document review' : 'AI dokumendikontroll'} · {docLabels[key]?.[locale] ?? key}</h3>
+          <p className="mt-1 text-sm text-muted">{en ? 'Document type' : 'Dokumendi tüüp'}: {analysis.documentType}</p>
+          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+            <div><dt className="text-muted">{en ? 'Employee' : 'Töötaja'}</dt><dd>{analysis.extractedFields.employeeName.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Employer' : 'Tööandja'}</dt><dd>{analysis.extractedFields.employerName.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Period' : 'Periood'}</dt><dd>{analysis.extractedFields.documentPeriod.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Net income' : 'Netosissetulek'}</dt><dd>{analysis.extractedFields.netIncome.amount == null ? '—' : `${analysis.extractedFields.netIncome.amount} ${analysis.extractedFields.netIncome.currency ?? ''} / ${analysis.extractedFields.netIncome.period ?? ''}`}</dd></div>
+          </dl>
+          {analysis.comparisonResults.length > 0 && <div className="mt-3 space-y-2 border-t border-line pt-3">
+            {analysis.comparisonResults.map((comparison) => <p key={comparison.fieldPath} className="text-sm">
+              <strong>{comparison.status === 'match' ? '✓' : '!'}</strong> {comparison.explanation}
+              {comparison.status === 'mismatch' && <span className="block text-xs text-muted">{en ? 'Application' : 'Taotlus'}: {comparison.applicationValue} · {en ? 'Document' : 'Dokument'}: {comparison.documentValue}</span>}
+            </p>)}
+          </div>}
+          {analysis.suggestedChanges.filter((change) => change.fieldPath === 'employmentInfo.monthlyNetIncome').map((change) =>
+            <div key={change.fieldPath} className="mt-3 rounded-xl border border-line bg-white p-3">
+              <p className="text-sm">{en ? 'Suggested income correction' : 'Soovitatud sissetuleku parandus'}: <strong>{change.currentValue || '—'} → {change.suggestedValue} €</strong></p>
+              <p className="mt-1 text-xs text-muted">{change.reason}</p>
+              <Button className="mt-2" disabled={busy} onClick={() => void applySuggestedIncome(analysis, change.suggestedValue)}>
+                {en ? 'Confirm and recalculate offer' : 'Kinnita ja arvuta pakkumine uuesti'}
+              </Button>
+            </div>)}
+          {analysis.warnings.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-muted">
+            {analysis.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+          </ul>}
+        </section>)}
+        {!saved && <p className="mt-3 text-sm text-muted">{en ? 'Files can be uploaded now; comparison with your application starts after you save personal details.' : 'Faile saad kohe lisada; võrdlus taotlusega algab pärast isikuandmete salvestamist.'}</p>}
       </Card>
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><ShieldCheck size={20}/>{en ? 'Review and submit' : 'Kontrolli ja esita'}</h2>
