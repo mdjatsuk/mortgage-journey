@@ -381,7 +381,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           {saved && <span className="inline-flex items-center gap-1.5 text-sm text-accent-deep">
             <CheckCircle2 size={17}/>{en ? 'Details saved' : 'Andmed salvestatud'}
           </span>}
-          {error && <p role="alert" className="w-full rounded-xl border border-red-400 p-3 text-sm text-red-700">{error}</p>
+          {error && <p role="alert" className="w-full rounded-xl border border-red-400 p-3 text-sm text-red-700">{error}</p>}
         </div>
       </Card>
       <Card>
