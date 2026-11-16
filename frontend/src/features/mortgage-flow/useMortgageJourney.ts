@@ -1,3 +1,4 @@
+import { askMortgageGuidance } from '../../lib/agent'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { type ChatMsg } from '../../components/Shell'
@@ -134,7 +135,11 @@ export function useMortgageJourney() {
   const ask = useCallback(
     (question: string) => {
       setMessages((current) => [...current, { id: ++id.current, from: 'user', text: question }])
-      say('explainer', locale === 'en' ? answerEnglish(question) : answer(question), 900)
+      // Existing backend MortgageGuidanceAgent may call authenticated, read-only
+      // application/offers/document tools. No mutations are exposed to the model.
+      void askMortgageGuidance(question, locale)
+        .then((response) => say('explainer', response, 180))
+        .catch(() => say('explainer', locale === 'en' ? answerEnglish(question) : answer(question), 180))
     },
     [locale, say],
   )
