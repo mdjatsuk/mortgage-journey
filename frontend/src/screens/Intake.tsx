@@ -9,6 +9,7 @@ import { calculate, eur, pct, type EuriborState } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
 import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, simulateGuestScenario, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
 import { appCopy, type Locale } from '../i18n'
+import { localizePropertyType } from '../lib/propertyType'
 
 type Props = {
   locale: Locale
@@ -178,6 +179,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     return 'I can explain margin, Euribor, APR, LTV, down payments, and fixed or variable interest rates.'
   }
   const localizedValue = (key: FieldKey, value: string) => {
+    if (key === 'kinnisvara_tyyp') return localizePropertyType(value, locale)
     if (locale === 'en') {
       return value.replace('Puudub', 'None').replace('Puuduvad', 'None').replace('aastat', 'years').replace('/ kuu', '/ month')
     }

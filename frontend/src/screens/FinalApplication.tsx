@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, CheckCircle2, FileUp, Loader2, ShieldChec
 import { Button, Card } from '../components/ui'
 import type { Application, Doc } from '../data'
 import type { Locale } from '../i18n'
+import { localizePropertyType } from '../lib/propertyType'
 import { validateContactDetailsFields, type ApplicantField } from '../lib/validate'
 import { api, displayBankName, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
 
@@ -624,7 +625,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
                 [en ? 'Property price' : 'Kodu hind', euro(app.kinnisvara_ostu_muugi_hind)],
                 [en ? 'Down payment' : 'Sissemakse', euro(app.omafinantseering)],
                 [en ? 'Term' : 'Periood', app.laenu_tahtaeg_aastates + (en ? ' years' : ' aastat')],
-                [en ? 'Property' : 'Vara tüüp', app.kinnisvara_tyyp || '—'],
+                [en ? 'Property type' : 'Vara tüüp', localizePropertyType(app.kinnisvara_tyyp, locale) || '—'],
                 [en ? 'Location' : 'Asukoht', app.asukoht || '—'],
                 [en ? 'Net income' : 'Netosissetulek', euro(app.igakuine_netosissetulek)],
                 [en ? 'Existing loans' : 'Laenumaksed', euro(app.praegused_laenumaksed)],
