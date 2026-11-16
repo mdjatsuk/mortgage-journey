@@ -11,17 +11,17 @@ import { scoreOffers, type Scored } from '../../screens/Offers'
 
 export type Screen = 'landing' | 'login' | 'intake' | 'review' | 'status' | 'offers' | 'decision' | 'application'
 
-export const SCREEN_ORDER: Screen[] = ['landing', 'login', 'intake', 'review', 'status', 'offers', 'decision']
+export const SCREEN_ORDER: Screen[] = ['landing', 'intake', 'login', 'application']
 
 export const STEPPER: Record<Screen, number> = {
   landing: 0,
-  login: -1,
+  login: 1,
   intake: 0,
-  review: 1,
-  status: 2,
-  offers: 2,
-  decision: 3,
-  application: 4,
+  review: 0,
+  status: 1,
+  offers: 1,
+  decision: 2,
+  application: 2,
 }
 
 export const SCREEN_AGENT: Record<Screen, AgentId> = {
@@ -58,14 +58,19 @@ function load<T>(key: string, fallback: T): T {
 }
 
 function clearJourneyOnPageLoad() {
-  for (const key of ['kl.screen', 'kl.state', 'kl.app', 'kl.docs', 'kl.banks', 'kl.chosen', 'kl.intakeChat', 'kl.apiId', 'kl.apiToken', 'kl.pendingBanks']) {
-    localStorage.removeItem(key)
-  }
+  Object.keys(localStorage).filter((key) => key.startsWith('kl.') && key !== 'kl.lang').forEach((key) => localStorage.removeItem(key))
 }
 
 export function useMortgageJourney() {
   const location = useLocation()
   const navigate = useNavigate()
+  useEffect(() => {
+    if (location.pathname !== '/' && location.pathname !== '/landing') {
+      navigate('/', { replace: true })
+    }
+    // Run once on initial page load: in-app transitions remain unaffected.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const screen = useMemo(() => {
     const route = location.pathname.replace('/', '') || 'landing'
@@ -74,6 +79,7 @@ export function useMortgageJourney() {
   }, [location.pathname])
 
   const [locale, setLocale] = useState<Locale>(() => {
+    clearJourneyOnPageLoad()
     return load('kl.lang', 'et')
   })
   const [appState, setAppState] = useState<AppState>(() => load('kl.state', 'draft'))
@@ -193,9 +199,11 @@ export function useMortgageJourney() {
 
     const fallbackByScreen: Partial<Record<Screen, Screen>> = {
       decision: 'offers',
-      offers: 'status',
-      status: 'review',
+      offers: 'intake',
+      status: 'intake',
       review: 'intake',
+      application: 'login',
+      login: 'intake',
       intake: 'landing',
     }
 
@@ -203,7 +211,7 @@ export function useMortgageJourney() {
     setScreen(target)
   }, [screen, setScreen])
 
-  const showBack = ['review', 'status', 'offers', 'decision', 'application'].includes(screen)
+  const showBack = ['login', 'application'].includes(screen)
 
   useEffect(() => {
     if (!(screen in STEPPER)) {
@@ -222,7 +230,7 @@ export function useMortgageJourney() {
 
   const requiredDocuments = docs.filter((document) => !document.optional)
   const givenRequirements = REQUIRED.filter((field) => isKnown(app, field.key)).length + requiredDocuments.filter((document) => document.status === 'verified').length
-  const progress = screen === 'intake' ? Math.round((givenRequirements / (REQUIRED.length + requiredDocuments.length)) * 100) : 100
+  const progress = (screen === 'intake' || screen === 'landing') ? Math.round((givenRequirements / (REQUIRED.length + requiredDocuments.length)) * 100) : 100
 
   return {
     app,
