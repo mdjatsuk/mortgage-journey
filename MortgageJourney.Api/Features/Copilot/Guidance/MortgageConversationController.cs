@@ -226,7 +226,7 @@ public sealed class MortgageConversationController(
                                     ? "Igakuine netosissetulek peab olema suurem kui 0 € ja kuni 100 000 €."
                                     : key == "omafinantseering"
                                         ? "Sissemakse ei vasta lubatud vahemikule. Kontrolli summat."
-                                        : "Kodu hind peab olema vähemalt 15 000 € ja kuni 10 000 000 €."
+                                        : "Kinnisvara hind peab olema vähemalt 15 000 € ja kuni 10 000 000 €."
                                 : "The amount is outside the accepted range. Please check it.",
                                 [],false);
                         else restriction = new("provide_data","",
