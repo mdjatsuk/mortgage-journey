@@ -182,21 +182,23 @@ const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/
 export const api: MortgageApi = httpApi(BASE || 'http://localhost:5044')
 
 export async function createAuthenticatedApplication(application: Application): Promise<string> {
-  let created: ApplicationResponse | undefined
   const scenarioId = localStorage.getItem('kl.scenarioId')
   const conversionToken = localStorage.getItem('kl.conversionToken')
-  if (scenarioId && conversionToken) {
-    const response = await fetch(`${BASE || 'http://localhost:5044'}/api/applications/from-scenario`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getApiToken()}` },
-      body: JSON.stringify({ scenarioId, conversionToken }),
-    })
-    if (response.ok) {
-      created = await response.json() as ApplicationResponse
-      localStorage.removeItem('kl.conversionToken')
-    }
+  if (!scenarioId || !conversionToken) {
+    throw new ApiError(409, 'SCENARIO_MISSING', 'The preliminary scenario is no longer available. Start a new mortgage journey.')
   }
-  created ??= await api.create()
+  const response = await fetch(`${BASE || 'http://localhost:5044'}/api/applications/from-scenario`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getApiToken()}` },
+    body: JSON.stringify({ scenarioId, conversionToken }),
+  })
+  if (!response.ok) {
+    const failure = await response.json().catch(() => ({}))
+    throw new ApiError(response.status, failure.code ?? 'CONVERSION_FAILED',
+      failure.message ?? 'The preliminary scenario cannot be continued. Start a new journey.', failure.issues ?? [])
+  }
+  const created = await response.json() as ApplicationResponse
+  localStorage.removeItem('kl.conversionToken')
   localStorage.setItem('kl.apiId', created.id)
   const sections = toApiSections(application)
   // A guest only provides scenario data. Required personal/employment fields are
