@@ -195,7 +195,7 @@ public sealed class MortgageConversationController(
                         proposed.Any(x => x.Field == pending) &&
                         intent is "provide_data" or "clarify")
                         intent = "what_if";
-                    if (intent == "what_if" && proposed.Length == 0 && pending is not null)
+                    if (pending is not null && intent is "what_if" or "provide_data" or "clarify")
                     {
                         var number = Regex.Match(request.Message,
                             @"^\s*(\d{1,9}(?:[.,]\d{1,2})?)\s*(k|tuhat|€|eur|eurot?)?\s*$",

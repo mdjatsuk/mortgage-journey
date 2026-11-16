@@ -1066,7 +1066,7 @@ function GuestSimCard({ baseline, simulated, alternatives, inputs, suggestedDown
   return (
     <div className="space-y-4 rounded-2xl border border-accent/30 bg-accent-soft/40 p-4 text-sm">
       <div>
-        <h3 className="font-semibold">{en ? 'What-if analysis' : 'Mis siis, kui? Analüüs'}</h3>
+        <h3 className="font-semibold">{en ? 'What-if comparison (inputs unchanged)' : 'Mis siis, kui? Võrdlus (andmeid ei muudetud)'}</h3>
         <p className="mt-1 text-xs text-muted">{en
           ? 'Backend calculations only. Your original scenario has not changed.'
           : 'Arvutused põhinevad backend-andmetel. Sinu algset stsenaariumi ei muudetud.'}</p>
