@@ -432,7 +432,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
                   {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final ? onChoose : undefined} />}
                   {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
                   {m.action === 'offers' && m.id === lastBot?.id && (
-                    <Button variant="soft" disabled={busy} onClick={genOffers}>
+                    <Button variant="soft" disabled={busy} onClick={() => void genOffers()}>
                       <Sparkles size={17} /> {copy.intake.calculateOffersButton}
                     </Button>
                   )}
