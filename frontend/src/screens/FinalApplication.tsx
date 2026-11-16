@@ -3,7 +3,7 @@ import { CheckCircle2, FileUp, Loader2, ShieldCheck } from 'lucide-react'
 import { Button, Card } from '../components/ui'
 import type { Application, Doc } from '../data'
 import type { Locale } from '../i18n'
-import { api, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
+import { api, displayBankName, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
 
 type DocumentResult = { documentId: string }
 type ReviewResult = {
@@ -130,7 +130,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       await api.update(id, 'financial-info', sections.financialInfo)
       await api.update(id, 'property', sections.propertyInfo)
       const offers = await api.generateOffers(id)
-      const offer = offers.find((item) => item.bankName === selectedBank && item.isEligible !== false)
+      const offer = offers.find((item) => displayBankName(item.bankName) === selectedBank && item.isEligible !== false)
       if (!offer?.id) {
         throw new Error(en
           ? 'The chosen offer is unavailable for these details. Go back and choose another offer.'
