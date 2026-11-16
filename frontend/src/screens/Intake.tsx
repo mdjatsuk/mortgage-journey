@@ -3,6 +3,8 @@ import { ArrowRight, Award, Check, FileText, Loader2, Paperclip, Pencil, Send, S
 import { BANKS, DOC_FEEDBACK, answer, type Application, type Bank, type Doc } from '../data'
 import { AgentAvatar, Button, Typing, cx } from '../components/ui'
 import { validateScenario, scenarioFields } from '../lib/validate'
+import { interpretIntakeMessage, structuredUpdatesToPatch, askMortgageGuidance } from '../lib/agent'
+import type { Extraction } from '../lib/extract'
 import { calculate, eur, pct, type EuriborState } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
 import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
@@ -159,6 +161,8 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   const [issues, setIssues] = useState<Issue[]>([])
   const [flash, setFlash] = useState<FieldKey[]>([])
   const [busy, setBusy] = useState(false)
+  const [agentAvailable, setAgentAvailable] = useState(true)
+  const [pending, setPending] = useState<{ text: string; expected: FieldKey | null; parsed: Extraction } | null>(null)
   const [uploadTarget, setUploadTarget] = useState<string | undefined>()
   const id = useRef(Math.max(0, ...chat.msgs.map((m) => m.id)))
   const apiRef = useRef<MortgageApi>(defaultApi)
@@ -249,9 +253,9 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
 
   const describe = (a: Application, keys: FieldKey[]) => keys.map((k) => `${field(k).label.toLowerCase()} ${field(k).show(a)}`).join(', ')
 
-  const applyAnswer = async (text: string, expecting: FieldKey | null) => {
+  const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction) => {
     const before = appRef.current
-    const { patch, found } = extract(text, before, expecting ?? undefined)
+    const { patch, found } = proposal ?? extract(text, before, expecting ?? undefined)
 
     // "Mis siis kui sissemakse oleks 40 000?" → /simulate, stored data untouched
     if (/mis siis kui|kui .{0,30}oleks/i.test(text) && found.length) {
@@ -362,12 +366,71 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
 
   const send = async (text: string, expecting = chat.expecting) => {
     const t = text.trim()
-    if (!t || busy) return
+    if (!t || busy || pending) return
     setDraft('')
     setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: t }] }))
     setBusy(true)
     try {
-      await applyAnswer(t, expecting)
+      if (!agentAvailable) {
+        await applyAnswer(t, expecting)
+        return
+      }
+      let interpretation
+      try {
+        interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current)
+      } catch (error) {
+        // The mortgage journey remains usable without an API key. Never expose
+        // provider or internal details in the customer-facing conversation.
+        setAgentAvailable(false)
+        await say({ text: locale === 'et'
+          ? 'AI-assistent pole praegu saadaval. Jätkan põhiküsimustega; saad sisestada summad ja andmed tavapäraselt.'
+          : 'The AI assistant is currently unavailable. You can still enter amounts and details using the guided questions.' }, 120)
+        await applyAnswer(t, expecting)
+        return
+      }
+      if (interpretation.intent === 'question') {
+        try {
+          await say({ text: await askMortgageGuidance(t, locale) }, 160)
+        } catch {
+          await say({ text: faqAnswer(t) }, 160)
+        }
+        return
+      }
+      if (interpretation.intent === 'hypothetical') {
+        await say({ text: interpretation.reply || (locale === 'et'
+          ? 'Võid muuta lähteandmeid ja arvutada uusi pakkumisi. Ma ei muutnud sinu praegust taotlust.'
+          : 'You can change the inputs and recalculate offers. I have not changed your current application.') }, 160)
+        return
+      }
+      if (interpretation.intent === 'unclear') {
+        await say({ text: interpretation.reply || (expecting ? questionText(expecting) : (locale === 'et' ? 'Palun täpsusta oma soovi.' : 'Please clarify your request.')) }, 160)
+        return
+      }
+      const parsed = structuredUpdatesToPatch(interpretation.updates, appRef.current)
+      if (!parsed?.found.length) {
+        await say({ text: interpretation.reply || (locale === 'et'
+          ? 'Palun täpsusta, millist summat või andmeid soovid lisada.'
+          : 'Please clarify which amount or information you want to add.') }, 160)
+        return
+      }
+      const changesExisting = parsed.found.some((key) =>
+        isKnown(appRef.current, key) &&
+        String(appRef.current[key as keyof Application]) !== String(parsed.patch[key as keyof Application]))
+      const candidate = { ...appRef.current, ...parsed.patch, teada: [...new Set([...appRef.current.teada, ...parsed.found])] }
+      const invalid = validateScenario(candidate, candidate.teada, locale)
+      if (invalid) {
+        await say({ text: invalid + (expecting ? '\n\n' + questionText(expecting) : '') }, 150)
+        return
+      }
+      if (changesExisting || interpretation.requiresConfirmation) {
+        setPending({ text: t, expected: expecting, parsed })
+        await say({ text: (interpretation.reply || (locale === 'et'
+          ? 'Kontrollin muudatuse enne salvestamist.' : 'Please review these details before saving.')) +
+          '\n\n' + parsed.found.map((key) =>
+            fieldLabel(key) + ': ' + localizedValue(key, field(key).show(candidate))).join('\n') }, 160)
+        return
+      }
+      await applyAnswer(t, expecting, parsed)
     } finally {
       setBusy(false)
     }
@@ -408,13 +471,66 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   }
 
   const lastBot = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot')
+  const hasStarted = chat.msgs.some((message) => message.from === 'user')
   const chips = !busy && lastBot && !lastBot.typing && chat.expecting ? fieldChips(chat.expecting) : undefined
 
   return (
     <div className="mx-auto grid max-w-6xl min-w-0 gap-5 px-3 py-5 pb-24 sm:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:py-6 lg:pb-10">
-      <div className="lg:col-span-2">
-        <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">{locale === 'et' ? 'Leia sobiv kodulaen' : 'Find the right home loan'}</h1>
-        <p className="mt-1 text-sm text-muted sm:text-base">{locale === 'et' ? 'Räägi oma plaanist. Assistent aitab sul võrrelda pakkumisi ja taotlust täita.' : 'Tell us about your plans. Your assistant will help you compare offers and apply.'}</p>
+      <div className="relative overflow-hidden rounded-[2rem] border border-accent/15 bg-gradient-to-br from-[#e5f0eb] via-[#f6faf7] to-white px-6 py-7 shadow-[0_16px_45px_-35px_rgba(14,76,59,0.42)] sm:px-9 sm:py-8 lg:col-span-2">
+        <div className="pointer-events-none absolute -right-20 -top-28 size-80 rounded-full border-[48px] border-accent/5" aria-hidden="true" />
+        <div className="relative grid gap-7 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-center">
+          <div className="min-w-0">
+            <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-accent/15 bg-white/80 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.13em] text-accent-deep">
+              <Sparkles size={14} /> {locale === 'et' ? 'Sinu kodu, sinu valik' : 'Your home, your choice'}
+            </p>
+            <h1 className="max-w-2xl font-display text-3xl font-semibold leading-[1.12] tracking-tight sm:text-[2.65rem]">
+              {locale === 'et' ? 'Leia sobiv kodulaen' : 'Find the right home loan'}
+            </h1>
+            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
+              {locale === 'et'
+                ? 'Kirjelda oma koduostu plaani. Assistent küsib ainult puuduvaid andmeid, näitab võrreldavaid eelpakkumisi ja aitab taotlust täita.'
+                : 'Tell us about your home plans. Your assistant gathers only the missing details, compares indicative offers and helps you apply.'}
+            </p>
+            {!hasStarted && (
+              <div className="mt-5 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-accent-deep">
+                  {locale === 'et' ? 'Alusta näiteks nii' : 'Try one of these'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(locale === 'et'
+                    ? ['Soovin osta korteri Tallinnas 200 000 € eest', 'Mul on sissemakseks 40 000 €', 'Kuidas kodulaen toimib?']
+                    : ['I want to buy a €200,000 apartment in Tallinn', 'I have €40,000 for a down payment', 'How does a mortgage work?']
+                  ).map((sample) => (
+                    <button key={sample} type="button" disabled={busy}
+                      onClick={() => void send(sample)}
+                      className="max-w-full rounded-full border border-accent/20 bg-white px-3.5 py-2 text-left text-xs font-medium text-accent-deep shadow-sm transition hover:-translate-y-0.5 hover:border-accent hover:shadow-md disabled:opacity-50 sm:text-sm">
+                      {sample} <ArrowRight size={13} className="ml-1 inline" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="rounded-3xl border border-white/80 bg-white/80 p-5 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">
+              {locale === 'et' ? 'Kuidas see käib?' : 'How it works'}
+            </p>
+            <ol className="mt-4 space-y-4">
+              {(locale === 'et'
+                ? ['Räägi oma plaanist', 'Võrdle eelpakkumisi', 'Vali pank ja täida taotlus']
+                : ['Describe your plans', 'Compare indicative offers', 'Choose a bank and apply']
+              ).map((item, index) => (
+                <li key={item} className="flex items-center gap-3 text-sm font-medium">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent-deep">{index + 1}</span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="mt-4 border-t border-line pt-3 text-xs leading-relaxed text-muted">
+              {locale === 'et' ? 'Esialgne võrdlus ei vaja sisselogimist.' : 'You can compare options before signing in.'}
+            </p>
+          </div>
+        </div>
       </div>
       {/* Mobile progress */}
       <div className="sticky top-16 z-10 -mx-4 flex items-center gap-3 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur lg:hidden">
@@ -488,6 +604,22 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
               </div>
             ),
           )}
+          {pending && !busy && (
+            <div className="ml-10 max-w-lg rounded-2xl border border-accent/30 bg-accent-soft/60 p-4">
+              <p className="text-sm font-semibold">{locale === 'et' ? 'Kas salvestan need andmed?' : 'Save these details?'}</p>
+              <p className="mt-1 text-xs text-muted">{locale === 'et' ? 'Muudatused rakenduvad alles pärast sinu kinnitust.' : 'Nothing changes until you confirm.'}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button className="min-h-10" onClick={() => {
+                  const proposed = pending
+                  setPending(null)
+                  if (proposed) void applyAnswer(proposed.text, proposed.expected, proposed.parsed)
+                }}>{locale === 'et' ? 'Kinnita andmed' : 'Confirm details'}</Button>
+                <Button variant="soft" onClick={() => { setPending(null); void say({ text: locale === 'et' ? 'Andmeid ei muudetud. Võid kirjutada uue vastuse.' : 'Nothing was changed. You can give a new answer.' }, 120) }}>
+                  {locale === 'et' ? 'Muuda vastust' : 'Change answer'}
+                </Button>
+              </div>
+            </div>
+          )}
           {busy && !lastBot?.typing && (
             <div className="flex gap-3">
               <AgentAvatar id="intake" size={32} />
@@ -527,7 +659,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           />
  
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={copy.intake.write} className="min-w-0 flex-1 rounded-full bg-canvas px-5 py-3.5 outline-none focus:ring-4 focus:ring-accent/15" aria-label={copy.askLabel} />
-          <button type="submit" disabled={!draft.trim() || busy} className="grid size-12 place-items-center rounded-full bg-accent text-white transition hover:bg-accent-deep disabled:opacity-40" aria-label={copy.intake.send}>
+          <button type="submit" disabled={!draft.trim() || busy || Boolean(pending)} className="grid size-12 place-items-center rounded-full bg-accent text-white transition hover:bg-accent-deep disabled:opacity-40" aria-label={copy.intake.send}>
             <Send size={18} />
           </button>
         </form>
