@@ -6,6 +6,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 page.setDefaultTimeout(20_000)
 const errors = []
 page.on('pageerror', (error) => errors.push(error.message))
+page.on('response', async (response) => { if (response.url().includes('/api/')) console.log('API', response.status(), response.request().method(), response.url(), (response.status() >= 400 ? (await response.text().catch(() => '')).slice(0,700) : '')) })
 
 async function send(text) {
   const input = page.getByRole('textbox', { name: 'Küsimus assistendile' }).first()
@@ -25,7 +26,10 @@ try {
   await send('Laene pole.')
 
   await page.getByRole('button', { name: 'Arvuta eelpakkumised' }).first().click()
-  await page.getByRole('button', { name: /Vali Pank [ABC]/ }).first().waitFor({ timeout: 30_000 })
+  await page.waitForTimeout(1200)
+  console.log('BEFORE_OFFERS', (await page.locator('body').innerText()).slice(-3500))
+  console.log('STORAGE', await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([key]) => key.startsWith('kl.')).map(([key,value])=>[key, value.slice(0,120)]))))
+  await page.getByRole('button', { name: /Vali Pank [ABC]/ }).first().waitFor({ timeout: 12000 })
   await page.screenshot({ path: 'smoke-02-offers-desktop.png', fullPage: true })
   await page.getByRole('button', { name: /Vali Pank [ABC]/ }).first().click()
   await page.waitForURL('**/login')
