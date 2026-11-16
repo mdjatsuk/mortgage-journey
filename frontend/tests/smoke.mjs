@@ -108,7 +108,7 @@ try {
 
   // Mock the model's strict structured response to test the integration without
   // making CI depend on a paid provider key. Backend validation is tested separately.
-  await page.route('**/api/copilot/intake', async (route) => {
+  await page.route('**/api/copilot/conversation', async (route) => {
     const message = route.request().postDataJSON()?.message ?? ''
     const correction = message.includes('Actually')
     const response = correction ? {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, FileUp, Loader2, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, FileUp, Loader2, ShieldCheck, LockKeyhole, Landmark } from 'lucide-react'
 import { Button, Card } from '../components/ui'
 import type { Application, Doc } from '../data'
 import type { Locale } from '../i18n'
@@ -71,6 +71,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const [review, setReview] = useState<ReviewResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [step, setStep] = useState<0 | 1 | 2>(0)
   const [submitted, setSubmitted] = useState(false)
   const [consent, setConsent] = useState(false)
   const [warningConsent, setWarningConsent] = useState(false)
@@ -167,6 +168,9 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       await api.selectOffer(id, offer.id)
       set({ ...patch, teada: updated.teada })
       setSaved(true)
+      // Early attachments are supported. If already attached, move to review;
+      // the documents step remains available from the progress navigation.
+      setStep(Object.keys(uploadedIds).length ? 2 : 1)
       await refresh()
       for (const [docKey, documentId] of Object.entries(uploadedIds)) {
         if (pendingAnalysis[docKey]) await analyzeDocument(docKey, documentId)
@@ -308,34 +312,78 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     </label>
   )
 
-  return <div className="mx-auto max-w-3xl space-y-5 px-4 py-7 pb-28 sm:px-8">
-    <h1 className="font-display text-3xl sm:text-4xl">{en ? 'Complete your application' : 'Lõpeta laenutaotlus'}</h1>
-    <p className="text-muted">{en
-      ? 'Confirm your details, upload supporting documents and submit your application.'
-      : 'Kinnita oma andmed, lisa vajalikud dokumendid ja esita taotlus.'}</p>
+  const steps = en
+    ? ['Your details', 'Documents', 'Review & submit']
+    : ['Sinu andmed', 'Dokumendid', 'Kontroll ja esitamine']
+  const descriptions = en
+    ? ['Confirm your personal details', 'Attach supporting documents', 'Check everything before submission']
+    : ['Kinnita oma isikuandmed', 'Lisa vajalikud dokumendid', 'Kontrolli andmeid enne esitamist']
+  const changeStep = (target: 0 | 1 | 2) => {
+    if (target > 0 && !saved) return
+    setStep(target)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const euro = (amount: number) => amount.toLocaleString(en ? 'en-GB' : 'et-EE') + ' €'
+
+  return <div className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-8 lg:px-10">
+    <header className="mb-7">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent-deep">
+        {en ? 'Mortgage application' : 'Kodulaenu taotlus'}
+      </p>
+      <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            {en ? 'Complete your application' : 'Lõpeta laenutaotlus'}
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
+            {en ? 'Three clear steps. Your information remains under your control.'
+              : 'Kolm lihtsat sammu. Sina kontrollid oma andmeid ja kinnitad taotluse.'}
+          </p>
+        </div>
+        {!submitted && <button type="button" onClick={onEdit}
+          className="inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2.5 text-sm font-medium text-accent-deep transition hover:bg-accent-soft">
+          <ArrowLeft size={16}/>{en ? 'Change mortgage details' : 'Muuda laenuandmeid'}
+        </button>}
+      </div>
+    </header>
     {submitted ? <Card>
-      <CheckCircle2 size={32} className="text-accent" />
+      <CheckCircle2 size={32} className="text-accent"/>
       <h2 className="mt-3 text-2xl font-semibold">{en ? 'Application submitted' : 'Taotlus esitatud'}</h2>
       <p className="mt-2 text-muted">{en ? 'Your application has been recorded.' : 'Sinu taotlus on salvestatud.'}</p>
     </Card> : <>
-      <Card>
-        <h2 className="text-xl font-semibold">{en ? 'Your mortgage' : 'Sinu kodulaen'}</h2>
-        <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-          <p>{en ? 'Property price' : 'Kinnisvara hind'}: <strong>{app.kinnisvara_ostu_muugi_hind.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>
-          <p>{en ? 'Loan amount' : 'Laenusumma'}: <strong>{app.laenusumma.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>
-          <p>{en ? 'Selected bank' : 'Valitud pank'}: <strong>{selectedBank || '—'}</strong></p>
-          <p>{en ? 'Term' : 'Periood'}: <strong>{app.laenu_tahtaeg_aastates} {en ? 'years' : 'aastat'}</strong></p>
-          <p>{en ? 'Down payment' : 'Sissemakse'}: <strong>{app.omafinantseering.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>
-          <p>{en ? 'Property type' : 'Vara tüüp'}: <strong>{app.kinnisvara_tyyp || '—'}</strong></p>
-          <p>{en ? 'Location' : 'Asukoht'}: <strong>{app.asukoht || '—'}</strong></p>
-          <p>{en ? 'Net monthly income' : 'Igakuine netosissetulek'}: <strong>{app.igakuine_netosissetulek.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>
-          <p>{en ? 'Existing monthly loan payments' : 'Olemasolevad laenumaksed'}: <strong>{app.praegused_laenumaksed.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>
-          {app.teada.includes('muu_sissetulek') && <p>{en ? 'Other monthly income' : 'Muu igakuine sissetulek'}: <strong>{app.muu_sissetulek.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>}
+      <nav aria-label={en ? 'Application steps' : 'Taotluse sammud'}
+        className="mb-7 overflow-hidden rounded-[1.6rem] border border-line bg-white px-4 py-5 shadow-sm sm:px-7">
+        <div className="flex gap-2 sm:gap-4">
+          {steps.map((name, index) => {
+            const active = step === index
+            const allowed = index === 0 || saved
+            const done = index === 0 && saved || index < step
+            return <button key={name} type="button" disabled={!allowed}
+              aria-current={active ? 'step' : undefined}
+              onClick={() => changeStep(index as 0 | 1 | 2)}
+              className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-1.5 py-2 text-left transition sm:gap-3 sm:px-3 ${active ? 'bg-accent-soft' : allowed ? 'hover:bg-canvas' : 'cursor-not-allowed opacity-45'}`}>
+              <span className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold sm:size-10 ${active ? 'bg-accent text-white' : done ? 'bg-accent-soft text-accent-deep' : 'bg-canvas text-muted'}`}>
+                {done ? <Check size={18}/> : index + 1}
+              </span>
+              <span className="min-w-0">
+                <span className={`block text-xs font-semibold sm:text-sm ${active ? 'text-accent-deep' : 'text-ink'}`}>{name}</span>
+                <span className="hidden text-xs text-muted lg:block">{descriptions[index]}</span>
+              </span>
+            </button>
+          })}
         </div>
-        <button className="mt-4 text-sm font-medium text-accent-deep underline" onClick={onEdit}>
-          {en ? 'Change scenario or bank' : 'Muuda stsenaariumi või panka'}
-        </button>
-      </Card>
+        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-canvas">
+          <div className="h-full rounded-full bg-accent transition-all duration-300" style={{width: ((step + 1) / 3 * 100) + '%'}} />
+        </div>
+      </nav>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(265px,330px)]">
+        <main className="min-w-0 space-y-5">
+          {step === 0 && <>
+            <div className="rounded-2xl border border-accent/15 bg-accent-soft/50 p-4 text-sm text-accent-deep">
+              <LockKeyhole size={17} className="mr-2 inline"/>
+              {en ? 'Enter your contact details securely. Errors appear next to the relevant field.'
+                : 'Sisesta oma kontaktandmed turvaliselt. Vigade selgitused ilmuvad iga välja juurde.'}
+            </div>
       <Card>
         <h2 className="text-xl font-semibold">{en ? 'Personal and employment details' : 'Isiku- ja tööandmed'}</h2>
         <p className="mt-2 text-sm text-muted">{en ? 'Complete these details to continue.' : 'Jätkamiseks täida järgmised andmed.'}</p>
@@ -384,6 +432,12 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           {error && <p role="alert" className="w-full rounded-xl border border-red-400 p-3 text-sm text-red-700">{error}</p>}
         </div>
       </Card>
+
+            <details open={docs.some((doc) => Boolean(doc.fileName))} className="rounded-2xl border border-line bg-white">
+              <summary className="cursor-pointer p-4 text-sm font-semibold text-accent-deep">
+                {en ? 'Want to attach files now? (optional)' : 'Soovid dokumendid juba lisada? (valikuline)'}
+              </summary>
+              <div className="px-3 pb-3">
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
         <p className="mt-2 text-sm text-muted">{en ? 'Text-based PDF or TXT · up to 5 MB' : 'Tekstipõhine PDF või TXT · kuni 5 MB'}</p>
@@ -440,6 +494,85 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         </section>)}
         {!saved && <p className="mt-3 text-sm text-muted">{en ? 'Files can be uploaded now; comparison with your application starts after you save personal details.' : 'Faile saad kohe lisada; võrdlus taotlusega algab pärast isikuandmete salvestamist.'}</p>}
       </Card>
+              </div>
+            </details>
+          </>}
+          {step === 1 && <>
+            <div className="rounded-2xl border border-accent/15 bg-accent-soft/50 p-4 text-sm text-accent-deep">
+              <FileUp size={17} className="mr-2 inline"/>
+              {en ? 'Add documents now. Automatic analysis is available for income evidence only.'
+                : 'Lisa dokumendid. Automaatne analüüs on saadaval ainult sissetuleku tõenditele.'}
+            </div>
+      <Card>
+        <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
+        <p className="mt-2 text-sm text-muted">{en ? 'Text-based PDF or TXT · up to 5 MB' : 'Tekstipõhine PDF või TXT · kuni 5 MB'}</p>
+        <p className="mt-2 text-sm text-muted">{en
+          ? 'AI can analyze payslips and employer income confirmations. Bank statements, purchase contracts and valuation reports are accepted as attachments but are not automatically verified.'
+          : 'AI analüüsib palgalehti ja tööandja palgatõendeid. Konto väljavõtted, ostulepingud ja hindamisaktid saab lisada, kuid neid automaatselt ei kontrollita.'}</p>
+        <div className="mt-4 space-y-3">
+          {docs.map((doc) => <label key={doc.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 transition hover:border-accent/50">
+            <span className="min-w-0">
+              <strong>{docLabels[doc.id]?.[locale] ?? doc.title}</strong>
+              <span className="block text-xs text-muted">{doc.id === 'employment'
+                ? (en ? 'AI review for payslips and salary confirmations' : 'AI-kontroll palgalehtedele ja palgatõenditele')
+                : (en ? 'Attachment only · manual review' : 'Lisa · vajalik käsitsi kontroll')}</span>
+              <span className="block text-sm text-muted">{doc.fileName || (en ? 'No file selected' : 'Fail valimata')}</span>
+              {doc.feedback && <span className="block text-xs text-muted">{doc.feedback}</span>}
+            </span>
+            <span className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-canvas">
+              {busy ? (en ? 'Uploading…' : 'Laadin…') : (en ? 'Upload' : 'Laadi üles')}
+              <input type="file" accept=".pdf,.txt,application/pdf,text/plain"
+                className="sr-only" disabled={busy}
+                onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(doc, file); event.currentTarget.value = '' }}/>
+            </span>
+          </label>)}
+        </div>
+        {Object.entries(analyses).map(([key, analysis]) => <section key={key} className="mt-4 rounded-2xl border border-line bg-canvas p-4" aria-label={en ? 'Document analysis' : 'Dokumendianalüüs'}>
+          <h3 className="font-semibold">{en ? 'AI document review' : 'AI dokumendikontroll'} · {docLabels[key]?.[locale] ?? key}</h3>
+          <p className="mt-1 text-sm text-muted">{en ? 'Document type' : 'Dokumendi tüüp'}: {analysis.documentType === 'payslip' ? (en ? 'Payslip' : 'Palgaleht')
+              : analysis.documentType === 'employment_confirmation' ? (en ? 'Employer income confirmation' : 'Tööandja palgatõend')
+              : (en ? 'Not automatically supported' : 'Automaatne analüüs pole toetatud')}</p>
+          {['payslip', 'employment_confirmation'].includes(analysis.documentType) && <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+            <div><dt className="text-muted">{en ? 'Employee' : 'Töötaja'}</dt><dd>{analysis.extractedFields.employeeName.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Employer' : 'Tööandja'}</dt><dd>{analysis.extractedFields.employerName.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Period' : 'Periood'}</dt><dd>{analysis.extractedFields.documentPeriod.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Net income' : 'Netosissetulek'}</dt><dd>{analysis.extractedFields.netIncome.amount == null ? '—' : `${analysis.extractedFields.netIncome.amount} ${analysis.extractedFields.netIncome.currency ?? ''} / ${analysis.extractedFields.netIncome.period ?? ''}`}</dd></div>
+          </dl>}
+          {analysis.comparisonResults.length > 0 && <div className="mt-3 space-y-2 border-t border-line pt-3">
+            {analysis.comparisonResults.map((comparison) => <p key={comparison.fieldPath} className="text-sm">
+              <strong>{comparison.status === 'match' ? '✓' : '!'}</strong> {comparison.explanation}
+              {comparison.status === 'mismatch' && <span className="block text-xs text-muted">{en ? 'Application' : 'Taotlus'}: {comparison.applicationValue} · {en ? 'Document' : 'Dokument'}: {comparison.documentValue}</span>}
+            </p>)}
+          </div>}
+          {analysis.suggestedChanges.filter((change) => change.fieldPath === 'employmentInfo.monthlyNetIncome').map((change) =>
+            <div key={change.fieldPath} className="mt-3 rounded-xl border border-line bg-white p-3">
+              <p className="text-sm">{en ? 'Suggested income correction' : 'Soovitatud sissetuleku parandus'}: <strong>{change.currentValue || '—'} → {change.suggestedValue} €</strong></p>
+              <p className="mt-1 text-xs text-muted">{change.reason}</p>
+              <Button className="mt-2" disabled={busy} onClick={() => void applySuggestedIncome(analysis, change.suggestedValue)}>
+                {en ? 'Confirm and recalculate offer' : 'Kinnita ja arvuta pakkumine uuesti'}
+              </Button>
+            </div>)}
+          {analysis.warnings.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-muted">
+            {analysis.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+          </ul>}
+        </section>)}
+        {!saved && <p className="mt-3 text-sm text-muted">{en ? 'Files can be uploaded now; comparison with your application starts after you save personal details.' : 'Faile saad kohe lisada; võrdlus taotlusega algab pärast isikuandmete salvestamist.'}</p>}
+      </Card>
+            <div className="flex flex-wrap justify-between gap-3">
+              <Button variant="soft" onClick={() => changeStep(0)}><ArrowLeft size={16}/>{en ? 'Back' : 'Tagasi'}</Button>
+              <Button onClick={() => changeStep(2)}>{en ? 'Continue to review' : 'Jätka kontrollimisega'}<ArrowRight size={16}/></Button>
+            </div>
+          </>}
+          {step === 2 && <>
+            {saved && <p className="inline-flex items-center gap-2 text-sm font-semibold text-accent-deep">
+              <CheckCircle2 size={17}/>{en ? 'Details saved' : 'Andmed salvestatud'}
+            </p>}
+            <div className="rounded-2xl border border-accent/15 bg-accent-soft/50 p-4 text-sm text-accent-deep">
+              <ShieldCheck size={17} className="mr-2 inline"/>
+              {en ? 'Check your information and acknowledge any document warnings before submission.'
+                : 'Kontrolli andmed ja tutvu dokumendihoiatustega enne esitamist.'}
+            </div>
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><ShieldCheck size={20}/>{en ? 'Review and submit' : 'Kontrolli ja esita'}</h2>
         {saved && review?.blockingIssues?.length
@@ -464,6 +597,56 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           {en ? 'Submit application' : 'Esita taotlus'}
         </Button>
       </Card>
+            <div className="flex flex-wrap gap-3">
+              <Button variant="soft" onClick={() => changeStep(1)}><ArrowLeft size={16}/>{en ? 'Back to documents' : 'Tagasi dokumentide juurde'}</Button>
+              <Button variant="soft" onClick={() => changeStep(0)}>{en ? 'Edit personal details' : 'Muuda isikuandmeid'}</Button>
+            </div>
+          </>}
+        </main>
+        <aside className="min-w-0 lg:sticky lg:top-24" aria-label={en ? 'Your mortgage summary' : 'Sinu laenu kokkuvõte'}>
+          <div className="overflow-hidden rounded-[1.6rem] border border-[#d5e5da] bg-white shadow-sm">
+            <div className="bg-[#e8f2ed] px-5 py-5 sm:px-6">
+              <div className="flex items-center gap-3">
+                <span className="grid size-11 place-items-center rounded-2xl bg-white/80 text-accent-deep"><Landmark size={22}/></span>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-accent-deep">
+                    {en ? 'Your mortgage at a glance' : 'Sinu kodulaen'}
+                  </p>
+                  <h2 className="text-lg font-semibold">{selectedBank || (en ? 'Selected offer' : 'Valitud pank')}</h2>
+                </div>
+              </div>
+              <p className="mt-6 text-xs font-medium text-muted">{en ? 'Loan amount' : 'Laenusumma'}</p>
+              <p className="mt-1 text-3xl font-semibold tabular-nums text-[#163f32]">{euro(app.laenusumma)}</p>
+              <p className="mt-1 text-xs text-muted">{en ? 'Indicative, subject to bank assessment' : 'Näitlik summa, sõltub panga otsusest'}</p>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-5 px-5 py-6 text-sm sm:px-6">
+              {[
+                [en ? 'Property price' : 'Kodu hind', euro(app.kinnisvara_ostu_muugi_hind)],
+                [en ? 'Down payment' : 'Sissemakse', euro(app.omafinantseering)],
+                [en ? 'Term' : 'Periood', app.laenu_tahtaeg_aastates + (en ? ' years' : ' aastat')],
+                [en ? 'Property' : 'Vara tüüp', app.kinnisvara_tyyp || '—'],
+                [en ? 'Location' : 'Asukoht', app.asukoht || '—'],
+                [en ? 'Net income' : 'Netosissetulek', euro(app.igakuine_netosissetulek)],
+                [en ? 'Existing loans' : 'Laenumaksed', euro(app.praegused_laenumaksed)],
+              ].map(([label, value]) => <div key={label}>
+                <dt className="text-xs text-muted">{label}</dt>
+                <dd className="mt-1 font-semibold tabular-nums">{value}</dd>
+              </div>)}
+            </dl>
+            <div className="border-t border-line px-5 py-4 sm:px-6">
+              <button type="button" onClick={onEdit} className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-deep underline underline-offset-4">
+                {en ? 'Change scenario or bank' : 'Muuda stsenaariumi või panka'}
+                <ArrowRight size={14}/>
+              </button>
+            </div>
+          </div>
+          <div className="mt-4 flex gap-2 rounded-2xl bg-white/70 p-4 text-xs leading-relaxed text-muted">
+            <ShieldCheck size={18} className="shrink-0 text-accent-deep"/>
+            <p>{en ? 'You review the information before any submission. The assistant cannot submit on your behalf.'
+              : 'Enne esitamist kontrollid andmed ise. Assistent ei saa taotlust sinu eest esitada.'}</p>
+          </div>
+        </aside>
+      </div>
     </>}
   </div>
 }

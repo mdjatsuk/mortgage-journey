@@ -2,13 +2,14 @@ import type { Application } from '../data'
 import type { Locale } from '../i18n'
 import type { FieldKey, Extraction } from './extract'
 import { scenarioFields } from './validate'
-import { getApiToken } from './api'
+import { getApiToken, type GuestSimulation } from './api'
 
-export type IntakeIntent = 'provide_data' | 'question' | 'hypothetical' | 'unclear'
+export type IntakeIntent = 'provide_data' | 'question' | 'what_if' | 'clarify'
 export type IntakeInterpretation = {
   intent: IntakeIntent
   reply: string
   requiresConfirmation: boolean
+  simulation?: GuestSimulation
   updates: { field: FieldKey; value: string }[]
 }
 const API = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
@@ -24,11 +25,17 @@ export function toStructuredContext(app: Application): Record<string, string> {
 export async function interpretIntakeMessage(
   message: string, language: Locale, expecting: FieldKey | null, app: Application,
 ): Promise<IntakeInterpretation> {
-  const response = await fetch(API + '/api/copilot/intake', {
+  const storageKey = 'kl.copilotSession'
+  let sessionId = sessionStorage.getItem(storageKey)
+  if (!sessionId) {
+    sessionId = crypto.randomUUID()
+    sessionStorage.setItem(storageKey, sessionId)
+  }
+  const response = await fetch(API + '/api/copilot/conversation', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      message, language,
+      message, language, sessionId, scenarioId: localStorage.getItem('kl.scenarioId') || null,
       expectedField: expecting && permissible.has(expecting) ? expecting : null,
       currentFields: toStructuredContext(app),
     }),
@@ -38,10 +45,18 @@ export async function interpretIntakeMessage(
     throw new Error(body.code ?? ('INTAKE_HTTP_' + response.status))
   }
   const result = await response.json() as IntakeInterpretation
-  if (!['provide_data', 'question', 'hypothetical', 'unclear'].includes(result.intent) ||
+  if (!['provide_data', 'question', 'what_if', 'clarify'].includes(result.intent) ||
       !Array.isArray(result.updates)) throw new Error('INTAKE_INVALID_RESPONSE')
   return {
     ...result,
+    simulation: result.simulation ? {
+      ...result.simulation,
+      baseline: result.simulation.baseline.map(mapConversationOffer),
+      simulated: result.simulation.simulated.map(mapConversationOffer),
+      alternatives: result.simulation.alternatives?.map((option) => ({
+        ...option, offers: option.offers.map(mapConversationOffer),
+      })) ?? [],
+    } : undefined,
     updates: result.updates.filter((update) =>
       permissible.has(update.field) && typeof update.value === 'string' && update.value.length <= 120),
   }
@@ -61,6 +76,14 @@ export async function askMortgageGuidance(message: string, language: Locale): Pr
   })
   if (!response.ok) throw new Error('GUIDANCE_HTTP_' + response.status)
   return ((await response.json()) as { message: string }).message
+}
+
+function mapConversationOffer(offer: import('./api').ApiOffer): import('./api').ApiOffer {
+  const names: Record<string,string> = {
+    'Bank A (Simulated)': 'Luminor', 'Bank B (Simulated)': 'SEB',
+    'Bank C (Simulated)': 'Swedbank',
+  }
+  return { ...offer, bankName: names[offer.bankName] ?? offer.bankName }
 }
 
 /** Model proposes values; deterministic client and server validation decide whether they can be used. */

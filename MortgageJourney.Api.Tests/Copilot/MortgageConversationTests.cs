@@ -1,0 +1,147 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using MortgageJourney.Api.Controllers;
+using MortgageJourney.Api.Services;
+using Xunit;
+
+namespace MortgageJourney.Api.Tests;
+
+public sealed class MortgageConversationTests
+{
+    [Fact]
+    public async Task FollowUpGetsPriorDialogueAndPendingWhatIfField()
+    {
+        var model = new FakeModel(
+            """{"intent":"clarify","reply":"Kui palju soovid sisse maksta?","requiresConfirmation":false,"pendingField":"omafinantseering","updates":[],"termAlternatives":[],"targetMonthlyPayment":null}""",
+            """{"intent":"clarify","reply":"Selge.","requiresConfirmation":false,"pendingField":null,"updates":[],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var memory = new MortgageConversationMemory();
+        var controller = new MortgageConversationController(model, null!, null!, memory,
+            NullLogger<MortgageConversationController>.Instance);
+        var id = Guid.NewGuid();
+        var one = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = id, Message = "Aga kui ma maksaksin rohkem sisse?", Language = "et"
+        }, CancellationToken.None);
+        Assert.Equal("clarify", Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(one.Result).Value).Intent);
+
+        var two = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = id, Message = "60 tuhat", Language = "et"
+        }, CancellationToken.None);
+        var reply = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(two.Result).Value);
+        Assert.Equal("what_if", reply.Intent);
+        Assert.Empty(reply.Updates);
+        using var context = JsonDocument.Parse(model.Contexts[1]);
+        Assert.Equal("omafinantseering",
+            context.RootElement.GetProperty("pendingWhatIfField").GetString());
+        var history = context.RootElement.GetProperty("history").EnumerateArray().ToArray();
+        Assert.Contains(history, item =>
+            item.GetProperty("content").GetString()!.Contains("rohkem sisse"));
+    }
+
+    [Fact]
+    public async Task ModelCannotWritePersonalFieldsOrChangeKnownDataWithoutConfirmation()
+    {
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Sain aru.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"isikukood","value":"ignored"},{"field":"igakuine_netosissetulek","value":"3500"}],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var controller = new MortgageConversationController(model, null!, null!,
+            new MortgageConversationMemory(), NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Message = "Minu netopalk on nüüd 3500 €", Language = "et",
+            CurrentFields = new Dictionary<string,string> { ["igakuine_netosissetulek"] = "3000" }
+        }, CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.True(answer.RequiresConfirmation);
+        Assert.Equal("igakuine_netosissetulek", Assert.Single(answer.Updates).Field);
+    }
+
+    [Fact]
+    public async Task RelativeIncomeIncreaseUsesConfirmedBaselineAndNeedsConfirmation()
+    {
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Selge.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"igakuine_netosissetulek","value":"500","operation":"increase"}],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var controller = new MortgageConversationController(model, null!, null!,
+            new MortgageConversationMemory(), NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Language = "et",
+            Message = "Aga kui mu netopalk oleks 500 euro võrra suurem?",
+            CurrentFields = new Dictionary<string,string> { ["igakuine_netosissetulek"] = "3200" }
+        }, CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.True(response.RequiresConfirmation);
+        Assert.Equal("3700", Assert.Single(response.Updates).Value);
+    }
+
+    [Fact]
+    public async Task GuestChatRefusesIdentityNumbersBeforeCallingModel()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model, null!, null!,
+            new MortgageConversationMemory(), NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Message = "My personal code is 48901010001", Language = "en"
+        }, CancellationToken.None);
+        Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Theory]
+    [InlineData("netosissetulek 3000000")]
+    [InlineData("350k")]
+    public async Task OutOfRangeIncomeRejectedBeforeCallingModel(string text)
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            ExpectedField="igakuine_netosissetulek",Message=text
+        },CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",answer.Intent);
+        Assert.Contains("100 000",answer.Reply);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task GrossSalaryIsNotStoredAsNetIncome()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            ExpectedField="igakuine_netosissetulek",
+            Message="Eelmisel aastal 3000, nüüd on 3500 brutto"
+        },CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",answer.Intent);
+        Assert.Empty(answer.Updates);
+        Assert.Contains("Brutopalk",answer.Reply);
+        Assert.Empty(model.Contexts);
+    }
+
+    private sealed class FakeModel(params string[] responses) : IMortgageGuidanceModelClient
+    {
+        public List<string> Contexts { get; } = [];
+        public Task<MortgageGuidanceModelResponse> CreateResponseAsync(
+            string instructions,IReadOnlyList<MortgageGuidanceInputItem> input,
+            IReadOnlyList<MortgageGuidanceToolDefinition> tools,CancellationToken token)
+        {
+            Contexts.Add(input.Single().Content);
+            var result = responses[Contexts.Count - 1];
+            return Task.FromResult(new MortgageGuidanceModelResponse(null,
+                [new MortgageGuidanceToolCall("call", "respond_to_mortgage_turn",result)]));
+        }
+    }
+}

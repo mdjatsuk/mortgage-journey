@@ -85,7 +85,16 @@ export type SectionPath = 'personal-info' | 'employment' | 'financial-info' | 'p
 export const SECTION_PATH: Record<keyof Sections, SectionPath> = { personalInfo: 'personal-info', employmentInfo: 'employment', financialInfo: 'financial-info', propertyInfo: 'property' }
 
 export type Simulation = { loanAmount: number; offers: ApiOffer[] }
-export type GuestSimulation = { baseline: ApiOffer[]; simulated: ApiOffer[]; isIndicativeSimulation: boolean }
+export type GuestScenarioInputs = {
+  propertyPrice?: number; downPayment?: number; loanPeriodYears?: number
+  monthlyNetIncome?: number; existingLoanPayments?: number; otherMonthlyIncome?: number
+}
+export type GuestSimulation = {
+  baseline: ApiOffer[]; simulated: ApiOffer[]; isIndicativeSimulation: boolean
+  alternatives?: { loanPeriodYears: number; offers: ApiOffer[] }[]
+  inputs?: GuestScenarioInputs
+  suggestedDownPayment?: number | null
+}
 type ScenarioOfferRaw = {
   bankName: string; id: string; totalInterestRate: number; monthlyPayment: number
   totalRepayment: number; loanAmount: number; loanPeriodYears: number
@@ -100,7 +109,11 @@ function mapScenarioOffer(o: ScenarioOfferRaw): ApiOffer {
     affordability: o.affordability,
   }
 }
-export async function simulateGuestScenario(overrides: { propertyPrice?: number; downPayment?: number; loanTermYears?: number }): Promise<GuestSimulation> {
+export async function simulateGuestScenario(overrides: {
+  propertyPrice?: number; downPayment?: number; loanPeriodYears?: number
+  monthlyNetIncome?: number; existingLoanPayments?: number; otherMonthlyIncome?: number
+  termAlternatives?: number[]; targetMonthlyPayment?: number
+}): Promise<GuestSimulation> {
   const id = localStorage.getItem('kl.scenarioId')
   if (!id) throw new ApiError(409, 'SCENARIO_MISSING', 'Calculate your offers first to compare a what-if scenario.')
   const baseUrl = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
@@ -112,8 +125,22 @@ export async function simulateGuestScenario(overrides: { propertyPrice?: number;
     const err = await response.json().catch(() => ({}))
     throw new ApiError(response.status, err.code ?? 'SIMULATION_FAILED', err.message ?? 'What-if simulation failed.', err.issues ?? [])
   }
-  const json = await response.json() as { baseline: ScenarioOfferRaw[]; simulated: ScenarioOfferRaw[]; isIndicativeSimulation: boolean }
-  return { baseline: json.baseline.map(mapScenarioOffer), simulated: json.simulated.map(mapScenarioOffer), isIndicativeSimulation: json.isIndicativeSimulation }
+  const json = await response.json() as {
+    baseline: ScenarioOfferRaw[]; simulated: ScenarioOfferRaw[]
+    isIndicativeSimulation: boolean
+    alternatives?: { loanPeriodYears: number; offers: ScenarioOfferRaw[] }[]
+    suggestedDownPayment?: number | null; inputs?: GuestScenarioInputs
+  }
+  return {
+    baseline: json.baseline.map(mapScenarioOffer),
+    simulated: json.simulated.map(mapScenarioOffer),
+    isIndicativeSimulation: json.isIndicativeSimulation,
+    alternatives: json.alternatives?.map((option) => ({
+      loanPeriodYears: option.loanPeriodYears, offers: option.offers.map(mapScenarioOffer),
+    })),
+    suggestedDownPayment: json.suggestedDownPayment,
+    inputs: json.inputs,
+  }
 }
 
 

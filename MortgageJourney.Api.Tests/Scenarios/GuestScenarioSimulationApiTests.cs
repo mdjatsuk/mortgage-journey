@@ -28,7 +28,8 @@ public sealed class GuestScenarioSimulationApiTests(DevelopmentApiFactory factor
         using var simulation = await client.PostAsJsonAsync(
             "/api/scenarios/" + id + "/simulate",
             new { downPayment = 50000, loanPeriodYears = 30 });
-        Assert.Equal(HttpStatusCode.OK, simulation.StatusCode);
+        Assert.True(simulation.StatusCode == HttpStatusCode.OK,
+            await simulation.Content.ReadAsStringAsync());
         using var response = await JsonDocument.ParseAsync(await simulation.Content.ReadAsStreamAsync());
         var body = response.RootElement;
         Assert.True(body.GetProperty("isIndicativeSimulation").GetBoolean());
@@ -45,6 +46,67 @@ public sealed class GuestScenarioSimulationApiTests(DevelopmentApiFactory factor
         using var persisted = await JsonDocument.ParseAsync(await stored.Content.ReadAsStreamAsync());
         Assert.Equal(40000m, persisted.RootElement.GetProperty("downPayment").GetDecimal());
         Assert.Equal(25, persisted.RootElement.GetProperty("loanPeriodYears").GetInt32());
+    }
+
+    [Fact]
+    public async Task WhatIf_ComparesIncomeAndTermsWithoutUpdatingStoredValues()
+    {
+        using var client = factory.CreateClient();
+        using var created = await client.PostAsJsonAsync("/api/scenarios", new
+        {
+            propertyPrice = 200000, downPayment = 40000,
+            loanPeriodYears = 25, monthlyNetIncome = 3200,
+            existingLoanPayments = 0, otherMonthlyIncome = 0
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var createdData = await JsonDocument.ParseAsync(await created.Content.ReadAsStreamAsync());
+        var id = createdData.RootElement.GetProperty("id").GetGuid();
+
+        using var simulated = await client.PostAsJsonAsync(
+            "/api/scenarios/" + id + "/simulate",
+            new { monthlyNetIncome = 4500, existingLoanPayments = 200,
+                  termAlternatives = new [] {25, 30} });
+        Assert.Equal(HttpStatusCode.OK, simulated.StatusCode);
+        using var data = await JsonDocument.ParseAsync(await simulated.Content.ReadAsStreamAsync());
+        var root = data.RootElement;
+        var alternatives = root.GetProperty("alternatives").EnumerateArray().ToArray();
+        Assert.Equal(2, alternatives.Length);
+        Assert.Equal(25, alternatives[0].GetProperty("loanPeriodYears").GetInt32());
+        Assert.Equal(30, alternatives[1].GetProperty("loanPeriodYears").GetInt32());
+        Assert.Equal(4500m, root.GetProperty("inputs").GetProperty("monthlyNetIncome").GetDecimal());
+        Assert.Equal(200m, root.GetProperty("inputs").GetProperty("existingLoanPayments").GetDecimal());
+
+        using var stored = await client.GetAsync("/api/scenarios/" + id);
+        using var snapshot = await JsonDocument.ParseAsync(await stored.Content.ReadAsStreamAsync());
+        Assert.Equal(3200m, snapshot.RootElement.GetProperty("monthlyNetIncome").GetDecimal());
+        Assert.Equal(0m, snapshot.RootElement.GetProperty("existingLoanPayments").GetDecimal());
+    }
+
+    [Fact]
+    public async Task WhatIf_TargetMonthlyPaymentIsComputedByBackendNotByModel()
+    {
+        using var client = factory.CreateClient();
+        using var created = await client.PostAsJsonAsync("/api/scenarios", new
+        {
+            propertyPrice = 200000, downPayment = 40000,
+            loanPeriodYears = 25, monthlyNetIncome = 3600,
+            existingLoanPayments = 0, otherMonthlyIncome = 0
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var createdData = await JsonDocument.ParseAsync(await created.Content.ReadAsStreamAsync());
+        var id = createdData.RootElement.GetProperty("id").GetGuid();
+
+        using var simulated = await client.PostAsJsonAsync(
+            "/api/scenarios/" + id + "/simulate", new { targetMonthlyPayment = 750 });
+        Assert.Equal(HttpStatusCode.OK, simulated.StatusCode);
+        using var response = await JsonDocument.ParseAsync(await simulated.Content.ReadAsStreamAsync());
+        var body = response.RootElement;
+        var suggestion = body.GetProperty("suggestedDownPayment");
+        Assert.Equal(JsonValueKind.Number, suggestion.ValueKind);
+        Assert.True(suggestion.GetDecimal() > 40000m);
+        Assert.Contains(body.GetProperty("simulated").EnumerateArray(), offer =>
+            offer.GetProperty("monthlyPayment").GetDecimal() <= 750m &&
+            offer.GetProperty("affordability").GetProperty("isWithinThresholds").GetBoolean());
     }
 
     [Fact]
