@@ -309,7 +309,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           <p>{en ? 'Location' : 'Asukoht'}: <strong>{app.asukoht || '—'}</strong></p>
           <p>{en ? 'Net monthly income' : 'Igakuine netosissetulek'}: <strong>{app.igakuine_netosissetulek.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>
           <p>{en ? 'Existing monthly loan payments' : 'Olemasolevad laenumaksed'}: <strong>{app.praegused_laenumaksed.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>
-          {app.teada.includes('muu_sissetulek') && <p>{en ? 'Other monthly income' : 'Muu igakuine sissetulek'}: <strong>{app.muu_sissetulek.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>
+          {app.teada.includes('muu_sissetulek') && <p>{en ? 'Other monthly income' : 'Muu igakuine sissetulek'}: <strong>{app.muu_sissetulek.toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')} €</strong></p>}
         </div>
         <button className="mt-4 text-sm font-medium text-accent-deep underline" onClick={onEdit}>
           {en ? 'Change scenario or bank' : 'Muuda stsenaariumi või panka'}
