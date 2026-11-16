@@ -108,15 +108,15 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   const take = (n?: Num) => (n && !used.has(n) ? (used.add(n), n) : undefined)
 
   // Other income first so "renditulu 300" doesn't count as salary
-  const other = take(near(t, /renditul\w*|lisatul\w*|muu(d)? (sisse)?tul\w*|kõrvaltul\w*/, nums))
+  const other = take(near(t, /renditul\w*|lisatul\w*|muu(d)? (sisse)?tul\w*|kõrvaltul\w*|rental income|other income/, nums))
   if (other) put('muu_sissetulek', other.value, 'muu_sissetulek')
   else if (/(muud?|lisa)\s*tulu(t)? (ei ole|pole)|pole (muud?|lisa)\s*tulu/.test(t)) put('muu_sissetulek', 0, 'muu_sissetulek')
 
-  const income = take(near(t, /netopalk\w*|palk\w*|sissetulek\w*|teenin|saan (kätte|kuus)|kätte saan/, nums))
+  const income = take(near(t, /netopalk\w*|palk\w*|sissetulek\w*|teenin|saan (kätte|kuus)|kätte saan|net income|monthly income|salary|i earn|i make/, nums))
   if (income && !income.pct) put('igakuine_netosissetulek', income.value, 'igakuine_netosissetulek')
 
   // Loans / card limits
-  if (/(laen\w*|kohustus\w*|liising\w*) (ei ole|pole)|pole (\w+ )?(laen|kohustus|liising)|ei ole (\w+ )?laen|laene pole|võlgu pole/.test(t)) put('praegused_laenumaksed', 0, 'praegused_laenumaksed')
+  if (/(laen\w*|kohustus\w*|liising\w*) (ei ole|pole)|pole (\w+ )?(laen|kohustus|liising)|ei ole (\w+ )?laen|laene pole|võlgu pole|no (existing )?(loans?|debt)|without loans/.test(t)) put('praegused_laenumaksed', 0, 'praegused_laenumaksed')
   else {
     const loan = take(near(t, /autoliising\w*|liising\w*|järelmaks\w*|laenumaks\w*|väikelaen\w*|tarbimislaen\w*|õppelaen\w*|maksan .{0,20}laen\w*/, nums))
     if (loan && !loan.pct) put('praegused_laenumaksed', loan.value, 'praegused_laenumaksed')
@@ -138,8 +138,8 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   }
 
   // Price & down payment
-  const down = take(near(t, /sissemaks\w*|omafinantseering\w*|omaosalus\w*|säästud|kogunud|oma raha\w*/, nums))
-  const price = take(near(t, /maksab|hind\w*|ostan|ostame|maksumus\w*|eest\b|väärt\w*/, nums.filter((n) => n.value >= 10000)))
+  const down = take(near(t, /sissemaks\w*|omafinantseering\w*|omaosalus\w*|säästud|kogunud|oma raha\w*|down payment|deposit|savings/, nums))
+  const price = take(near(t, /maksab|hind\w*|ostan|ostame|maksumus\w*|eest\b|väärt\w*|home price|property price|house price|costs?|buy|worth/, nums.filter((n) => n.value >= 10000)))
   const priceVal = price ? price.value : app.kinnisvara_ostu_muugi_hind
   if (price) put('kinnisvara_ostu_muugi_hind', price.value, 'kinnisvara_ostu_muugi_hind')
   if (down) {
@@ -148,7 +148,7 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   }
 
   // Property type & location
-  const type = /korter|kahetoali|kolmetoali|\d-toali/.test(t) ? 'Korter' : /ridaelam|ridamaja|paarismaja/.test(t) ? 'Ridaelamu' : /\bmaja(s|t|ja|le)?\b|eramaja|eramu/.test(t) ? 'Maja' : /krunt|krundi|\bmaa\b/.test(t) ? 'Krunt' : ''
+  const type = /korter|kahetoali|kolmetoali|\d-toali|apartment|flat/.test(t) ? 'Korter' : /ridaelam|ridamaja|paarismaja|terraced house|townhouse/.test(t) ? 'Ridaelamu' : /\bmaja(s|t|ja|le)?\b|eramaja|eramu|\bhouse\b/.test(t) ? 'Maja' : /krunt|krundi|\bmaa\b|\bplot\b/.test(t) ? 'Krunt' : ''
   if (type) put('kinnisvara_tyyp', type, 'kinnisvara_tyyp')
   const city = CITIES.find((c) => new RegExp(`\\b${c.toLowerCase().slice(0, Math.max(4, c.length - 1))}`).test(t))
   if (city) put('asukoht', city, 'asukoht')
@@ -190,7 +190,7 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
         const [fi, la] = [first(app), last(app)]
         put('nimi', expecting === 'eesnimi' ? `${s} ${la}`.trim() : `${fi} ${s}`.trim(), expecting)
       }
-    } else if (/^(ei|pole|ei ole|0|null|puudub)\b/.test(text.trim().toLowerCase()) && ['muu_sissetulek', 'praegused_laenumaksed', 'krediitkaardi_limiidid', 'ulalpeetavate_arv'].includes(expecting)) {
+    } else if (/^(ei|pole|ei ole|0|null|puudub|none|no loans|no debt)\b/.test(text.trim().toLowerCase()) && ['muu_sissetulek', 'praegused_laenumaksed', 'krediitkaardi_limiidid', 'ulalpeetavate_arv'].includes(expecting)) {
       put(expecting as 'muu_sissetulek', 0, expecting)
     } else if (expecting === 'laenu_tahtaeg_aastates' && free && free.value <= 30) {
       put('laenu_tahtaeg_aastates', free.value, expecting)
