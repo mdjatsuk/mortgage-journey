@@ -56,7 +56,7 @@ try {
   await page.getByRole('button', { name: 'Salvesta ja jätka' }).click()
   await page.getByText('Andmed salvestatud').waitFor({ timeout: 30_000 })
   await page.screenshot({ path: 'smoke-03-application-desktop.png', fullPage: true })
-  await page.getByRole('checkbox').first().check()
+  for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check()
   await page.getByRole('button', { name: 'Esita taotlus' }).click()
   await page.getByRole('heading', { name: 'Taotlus esitatud' }).waitFor({ timeout: 90_000 })
   await page.screenshot({ path: 'smoke-04-submitted-desktop.png', fullPage: true })
