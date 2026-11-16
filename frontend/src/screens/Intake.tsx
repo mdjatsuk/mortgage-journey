@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Award, Check, FileText, Loader2, Paperclip, Pencil, Send, Sparkles, Trash2, UploadCloud } from 'lucide-react'
-import { BANKS, DOC_FEEDBACK, answer, type Application, type Bank, type Doc } from '../data'
+import { BANKS, OFFERS, DOC_FEEDBACK, answer, type Application, type Bank, type Doc } from '../data'
 import { AgentAvatar, Button, Typing, cx } from '../components/ui'
-import { calculate, eur, pct, type EuriborState } from '../lib/loan'
+import { annuity, calculate, eur, pct, type EuriborState } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
 import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
 import { appCopy, type Locale } from '../i18n'
@@ -305,32 +305,10 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   }
 
   const upload = async (file: File, docId = nextDoc?.id) => {
-    const doc = docs.find((d) => d.id === docId)
-    if (!doc || busy) return
-    setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: documentTitle(doc.id, doc.title), file: file.name }] }))
-    setBusy(true)
-    const ok = /\.(pdf|jpe?g|png|asice|bdoc)$/i.test(file.name)
-    setDocs((ds) => ds.map((d) => (d.id === doc.id ? { ...d, status: 'checking', fileName: file.name, feedback: undefined } : d)))
-    await new Promise((res) => setTimeout(res, 1500))
-    const feedback = ok
-      ? (locale === 'en'
-        ? `${documentTitle(doc.id, doc.title)} looks suitable.`
-        : DOC_FEEDBACK[doc.id])
-      : (locale === 'en' ? 'This does not appear to be a supported file type. Please add a PDF or image.' : 'See fail ei tundu olevat õiget tüüpi. Palun lisa PDF või pilt.')
-    const updated = docs.map((d) => (d.id === doc.id ? { ...d, status: ok ? ('verified' as const) : ('invalid' as const), fileName: file.name, feedback } : d))
-    setDocs(() => updated)
-    const next = updated.find((d) => !d.optional && d.status !== 'verified')
-    try {
-      if (!ok) await say({ text: feedback, ask: doc.id }, 400)
-      else if (next) await say({ text: `${feedback}\n\n${locale === 'et' ? `Nüüd palun ${documentTitle(next.id, next.title).toLowerCase()}.` : `Next, please add the ${documentTitle(next.id, next.title).toLowerCase()}.`}`, ask: next.id }, 400)
-      else if (!fieldsDone) await say({ text: `${feedback}\n\n${locale === 'en' ? 'The documents are ready, but some information is still missing. Please check the details on the right.' : 'Dokumendid on olemas – mõned andmed on veel puudu (vaata paremalt).'}` }, 400)
-      else await say({ text: `${feedback}\n\n${locale === 'en'
-        ? 'Everything required is ready! You can also add a sale or reservation contract or a valuation report with the paperclip – these are optional.'
-        : 'Kõik vajalik on koos! Kui sul on müügi- või broneerimisleping või hindamisakt, võid need lisada kirjaklambriga – see pole kohustuslik.'}\n\n${locale === 'en' ? 'When you are ready, I will send the application to the banks and bring their offers here.' : 'Kui oled valmis, saadan taotluse pankadele ja toon nende pakkumised siia.'}`, action: 'send' }, 400)
-    } finally {
-      setBusy(false)
-    }
-
+    if (!docId || !file) return
+    await say({ text: locale === 'en'
+      ? 'For your privacy, documents are uploaded only after Smart-ID sign-in and after choosing a bank. You can attach this file on the final application screen.'
+      : 'Sinu privaatsuse huvides laaditakse dokumendid üles alles pärast panga valimist ja Smart-IDga sisselogimist. Saad faili lisada taotluse viimases etapis.' }, 300)
   }
 
   const removeDocument = (docId: string) => {
@@ -342,31 +320,14 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
 
   // ---- Send to banks → real offers arrive in the chat, user decides here ----
 
+  // Anonymous pre-qualification: indicative mock offers, no personal data sent to banks.
   const sendToBanks = async (banks: Bank[]) => {
-    setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: `${locale === 'en' ? 'Send application' : 'Saada taotlus'}: ${banks.join(', ')}` }] }))
-    setBusy(true)
-    try {
-      await say({ text: locale === 'en'
-        ? `I sent the application to ${banks.join(', ')}. Waiting for their responses…`
-        : `Saatsin taotluse ${banks.length === 1 ? 'pangale' : 'pankadele'} ${banks.join(', ')}. Ootan vastuseid…` }, 600)
-      const aid = await ensureId(appRef.current)
-      const all = await apiRef.current.generateOffers(aid)
-      const list = all.filter((o) => banks.includes(o.bankName as Bank))
-      for (const o of list) await say({ text: locale === 'en'
-        ? `${o.bankName} responded: ${pct(o.interestRate, 2)}, monthly payment ${eur(o.monthlyPayment)}.`
-        : `${o.bankName} vastas: ${pct(o.interestRate, 2)}, kuumakse ${eur(o.monthlyPayment)}.` }, 1100)
-      const rec = await apiRef.current.recommendation(aid)
-      const best = list.find((o) => o.bankName === rec.bankName) ?? [...list].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
-      setStatus('OffersGenerated')
-      const why = best.bankName === rec.bankName ? rec.reasonCodes.map((r) => REASON_TEXT[r] ?? r).join(', ') || 'parim kogutulemus' : 'madalaim kogukulu'
-      await say({ text: locale === 'en'
-        ? `All offers have arrived. I recommend ${best.bankName} – ${why}. The decision is yours: choose the bank you would like to continue with.`
-        : `Kõik pakkumised on käes. Minu soovitus on ${best.bankName} – ${why}. Otsus on sinu: vali pank, kellega jätkata.`, offers: { list, rec: { ...rec, bankName: best.bankName }, final: true } }, 900)
-    } catch {
-      await say({ text: locale === 'en' ? 'Sending failed. Please try again.' : 'Saatmine ebaõnnestus. Proovi uuesti.', action: 'send' })
-    } finally {
-      setBusy(false)
-    }
+    const list = buildPreviewOffers(appRef.current, euribor.rate).filter((offer) => banks.includes(offer.bankName as Bank))
+    const best = [...list].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
+    if (!best) return
+    const rec: Recommendation = { bankName: best.bankName, score: 100, reasonCodes: ['LOWEST_TOTAL_REPAYMENT'] }
+    setChat((current) => ({ ...current, msgs: [...current.msgs, { id: ++id.current, from: 'user', text: banks.join(', ') }] }))
+    await say({ text: locale === 'en' ? 'These are simulated indicative offers, not offers issued by banks. I recommend the lowest total repayment, but you may choose any bank.' : 'Need on näitlikud eelpakkumised, mitte pankade väljastatud pakkumised. Soovitan väikseima kogutagasimaksega varianti, kuid võid valida ükskõik millise panga.', offers: { list, rec, final: true } }, 350)
   }
 
   const send = async (text: string, expecting = chat.expecting) => {
@@ -383,21 +344,11 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   }
 
   const genOffers = async () => {
-    setBusy(true)
-    try {
-      const aid = await ensureId(app)
-      const list = await apiRef.current.generateOffers(aid)
-      const rec = await apiRef.current.recommendation(aid)
-      setStatus('OffersGenerated')
-      const why = rec.reasonCodes.map((r) => REASON_TEXT[r] ?? r).join(', ') || 'parim kogutulemus'
-      await say({ text: locale === 'en'
-        ? `I calculated preliminary offers from ${list.length} banks. I recommend ${rec.bankName} – ${why}. I weighted the interest rate (40%), monthly payment (30%), and total repayment (30%).`
-        : `Arvutasin ${list.length} panga eelpakkumised. Soovitan ${rec.bankName} – ${why}. Hindasin intressi (40%), kuumakset (30%) ja kogu tagasimakset (30%).\n\nPäris pakkumised teevad pangad pärast dokumente.`, offers: { list, rec } }, 900)
-    } catch (e) {
-      await say({ text: e instanceof ApiError && e.issues.length ? e.issues.map(issueText).join(' ') : (locale === 'en' ? 'Calculating offers failed. Please try again.' : 'Pakkumiste arvutamine ebaõnnestus. Proovi uuesti.') })
-    } finally {
-      setBusy(false)
-    }
+    const list = buildPreviewOffers(appRef.current, euribor.rate)
+    const best = [...list].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
+    const rec: Recommendation = { bankName: best.bankName, score: 100, reasonCodes: ['LOWEST_TOTAL_REPAYMENT'] }
+    setStatus('OffersGenerated')
+    await say({ text: locale === 'en' ? 'Here are three illustrative offers. The lowest total repayment is highlighted; this is not a bank approval. Select any offer to continue with Smart-ID.' : 'Siin on kolm näitlikku eelpakkumist. Soovitus põhineb väikseimal kogutagasimaksel; see ei ole panga otsus. Vali jätkamiseks sobiv pakkumine.', offers: { list, rec, final: true } }, 350)
   }
 
   const lastBot = [...chat.msgs].reverse().find((m): m is BotMsg => m.from === 'bot')
@@ -409,7 +360,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
       <div className="sticky top-16 z-10 -mx-4 flex items-center gap-3 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur lg:hidden">
         <Ring value={known} total={REQUIRED.length} size={36} />
         <span className="text-sm">
-          <b>{known}/{REQUIRED.length}</b> {copy.intake.requiredKnown}
+          <b>{known}/{REQUIRED.length}</b> {locale === 'en' ? 'required fields known' : 'kohustuslikku teada'}
         </span>
         {complete && (
           <Button className="ml-auto px-4! py-2! text-sm" onClick={onDone}>
@@ -854,4 +805,16 @@ function SimCard({ result, base, locale }: { result: Simulation; base: number; l
       </div>
     </div>
   )
+}
+
+function buildPreviewOffers(app: Application, euribor: number): ApiOffer[] {
+  return BANKS.map((bank) => {
+    const offer = OFFERS[bank]
+    if (offer === 'declined') throw new Error('Offer configuration missing')
+    const loanAmount = Math.max(0, app.laenusumma)
+    const years = Math.max(1, app.laenu_tahtaeg_aastates)
+    const rate = euribor + offer.margin + (offer.fixed ? 0.35 : 0)
+    const monthlyPayment = annuity(loanAmount, rate, years)
+    return { bankName: bank, interestRate: rate, monthlyPayment, totalRepayment: monthlyPayment * years * 12 + offer.fees, loanAmount, loanTermYears: years }
+  })
 }

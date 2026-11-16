@@ -9,18 +9,19 @@ import { localizeBankEvent, useMockEventStream, type BankEvent } from '../../lib
 import { getApiToken } from '../../lib/api'
 import { scoreOffers, type Scored } from '../../screens/Offers'
 
-export type Screen = 'landing' | 'login' | 'intake' | 'review' | 'status' | 'offers' | 'decision'
+export type Screen = 'landing' | 'login' | 'intake' | 'review' | 'status' | 'offers' | 'decision' | 'application'
 
 export const SCREEN_ORDER: Screen[] = ['landing', 'login', 'intake', 'review', 'status', 'offers', 'decision']
 
 export const STEPPER: Record<Screen, number> = {
-  landing: -1,
+  landing: 0,
   login: -1,
   intake: 0,
   review: 1,
   status: 2,
   offers: 2,
   decision: 3,
+  application: 4,
 }
 
 export const SCREEN_AGENT: Record<Screen, AgentId> = {
@@ -31,6 +32,7 @@ export const SCREEN_AGENT: Record<Screen, AgentId> = {
   status: 'analysis',
   offers: 'explainer',
   decision: 'explainer',
+  application: 'document',
 }
 
 const INTRO: Partial<Record<Screen, [AgentId, string]>> = {
@@ -72,9 +74,7 @@ export function useMortgageJourney() {
   }, [location.pathname])
 
   const [locale, setLocale] = useState<Locale>(() => {
-    clearJourneyOnPageLoad()
-    localStorage.removeItem('kl.lang')
-    return 'et'
+    return load('kl.lang', 'et')
   })
   const [appState, setAppState] = useState<AppState>(() => load('kl.state', 'draft'))
   const [app, setApp] = useState<Application>(() => {
@@ -82,8 +82,7 @@ export function useMortgageJourney() {
     return { ...EMPTY_APP, ...stored, ...(getApiToken() ? {} : { nimi: '', isikukood: '' }) }
   })
   const [docs, setDocs] = useState<Doc[]>(() => {
-    localStorage.removeItem('kl.docs')
-    return DOCS.map((doc) => ({ ...doc, status: 'missing' as const, fileName: undefined, feedback: undefined, optional: true }))
+    return load('kl.docs', DOCS.map((doc) => ({ ...doc, status: 'missing' as const, fileName: undefined, feedback: undefined, optional: true })))
   })
   const [banks, setBanks] = useState<Bank[]>(() => load('kl.banks', [...BANKS]))
   const [chosen, setChosen] = useState<Bank | null>(() => load('kl.chosen', null))
@@ -204,7 +203,7 @@ export function useMortgageJourney() {
     setScreen(target)
   }, [screen, setScreen])
 
-  const showBack = ['review', 'status', 'offers', 'decision'].includes(screen)
+  const showBack = ['review', 'status', 'offers', 'decision', 'application'].includes(screen)
 
   useEffect(() => {
     if (!(screen in STEPPER)) {

@@ -62,7 +62,8 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
   const [phase, setPhase] = useState<'code' | 'verify'>('code')
   const method = 'Smart-ID'
   const [code, setCode] = useState('')
-  const valid = code.length > 0
+  const [error, setError] = useState('')
+  const valid = /^\\d{11}$/.test(code)
 
   const done = useRef(onDone)
   done.current = onDone
@@ -73,7 +74,8 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
         try {
           const identity = await authenticateWithSmartId(code)
           done.current(identity.displayName, code)
-        } catch {
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : (locale === 'et' ? 'Sisselogimine ebaõnnestus' : 'Authentication failed'))
           setPhase('code')
         }
       })()
@@ -92,6 +94,8 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
                 <input inputMode="numeric" maxLength={11} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className={cx(inputCls, 'tracking-widest')} />
               </Field>
             </div>
+            {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
+            <p className="mt-3 text-xs text-muted">{locale === 'et' ? 'Demo: Smart-ID autentimine on simuleeritud.' : 'Demo: Smart-ID authentication is simulated.'}</p>
             <Button className="mt-6 w-full" disabled={!valid} onClick={() => setPhase('verify')}>
               {copy.continue}
             </Button>

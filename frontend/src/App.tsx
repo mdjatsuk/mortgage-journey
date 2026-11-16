@@ -30,7 +30,6 @@ export default function App() {
     euribor,
     messages,
     setAppState,
-    hasJourney,
   } = useMortgageJourney()
 
   const body = renderScreen({
@@ -52,7 +51,6 @@ export default function App() {
     stream,
     euribor,
     messages,
-    hasJourney,
   })
 
   const toggleLanguage = () => {

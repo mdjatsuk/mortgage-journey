@@ -10,7 +10,7 @@ export type EmploymentInfo = { employmentType: string | null; monthlyNetIncome: 
 export type FinancialInfo = { existingLoanPayments: number | null; creditCardLimits: number | null }
 export type PropertyInfo = { propertyType: string | null; location: string | null; propertyPrice: number | null; downPayment: number | null }
 
-export type ApiOffer = { bankName: string; interestRate: number; monthlyPayment: number; totalRepayment: number; loanAmount: number; loanTermYears: number }
+export type ApiOffer = { id?: string; isEligible?: boolean; bankName: string; interestRate: number; monthlyPayment: number; totalRepayment: number; loanAmount: number; loanTermYears: number }
 export type Recommendation = { bankName: string; score: number; reasonCodes: string[]; explanation?: string }
 
 export type ApplicationResponse = {
@@ -86,6 +86,7 @@ export interface MortgageApi {
   generateOffers(id: string): Promise<ApiOffer[]>
   recommendation(id: string): Promise<Recommendation>
   simulate(id: string, body: { propertyPrice?: number; downPayment?: number; loanTermYears?: number }): Promise<Simulation>
+  selectOffer(id: string, offerId: string): Promise<ApplicationResponse>
   submit(id: string): Promise<ApplicationResponse>
 }
 
@@ -138,7 +139,8 @@ export function httpApi(baseUrl: string): MortgageApi {
     generateOffers: async (id) => list<ApiOffer>(await call('POST', `/${id}/offers`), 'offers'),
     recommendation: (id) => call('GET', `/${id}/recommendation`),
     simulate: (id, body) => call('POST', `/${id}/simulate`, body),
-    submit: (id) => call('POST', `/${id}/submit`),
+    selectOffer: (id, offerId) => call('PUT', `/${id}/selected-offer`, { offerId }),
+    submit: (id) => call('POST', `/${id}/submit`, { confirmed: true, acknowledgeDocumentWarnings: true }),
   }
 }
 
