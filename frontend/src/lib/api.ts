@@ -182,12 +182,38 @@ const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/
 export const api: MortgageApi = httpApi(BASE || 'http://localhost:5044')
 
 export async function createAuthenticatedApplication(application: Application): Promise<string> {
-  const created = await api.create()
-  const sections = toApiSections(application)
-  for (const key of Object.keys(sections) as (keyof Sections)[]) {
-    await api.update(created.id, SECTION_PATH[key], sections[key])
+  let created: ApplicationResponse | undefined
+  const scenarioId = localStorage.getItem('kl.scenarioId')
+  const conversionToken = localStorage.getItem('kl.conversionToken')
+  if (scenarioId && conversionToken) {
+    const response = await fetch(`${BASE || 'http://localhost:5044'}/api/applications/from-scenario`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getApiToken()}` },
+      body: JSON.stringify({ scenarioId, conversionToken }),
+    })
+    if (response.ok) {
+      created = await response.json() as ApplicationResponse
+      localStorage.removeItem('kl.conversionToken')
+    }
   }
+  created ??= await api.create()
   localStorage.setItem('kl.apiId', created.id)
+  const sections = toApiSections(application)
+  // A guest only provides scenario data. Required personal/employment fields are
+  // completed after authentication, not sent as invalid empty section updates.
+  if (sections.propertyInfo.propertyType && sections.propertyInfo.location) {
+    await api.update(created.id, 'property', sections.propertyInfo)
+  }
+  if (sections.financialInfo.existingLoanPayments !== null) {
+    await api.update(created.id, 'financial-info', sections.financialInfo)
+  }
+  if (sections.employmentInfo.employmentType && sections.employmentInfo.monthlyNetIncome !== null) {
+    await api.update(created.id, 'employment', sections.employmentInfo)
+  }
+  if (sections.personalInfo.firstName && sections.personalInfo.lastName && sections.personalInfo.birthDate &&
+      sections.personalInfo.email && sections.personalInfo.phone && sections.personalInfo.maritalStatus) {
+    await api.update(created.id, 'personal-info', sections.personalInfo)
+  }
   return created.id
 }
 
