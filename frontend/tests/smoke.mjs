@@ -22,6 +22,7 @@ try {
   await page.screenshot({ path: 'smoke-01-home-desktop.png', fullPage: true })
 
   await send('0')
+  await page.getByText('Kinnisvara hind peab olema vähemalt 15 000 €', { exact: false }).first().waitFor()
   await send('Soovin osta korterit Tallinnas, hind 200000 eurot.')
   await send('Sissemakse 40000 eurot.')
   await send('Netopalk 3200 eurot.')
