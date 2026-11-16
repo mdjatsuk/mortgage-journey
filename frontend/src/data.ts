@@ -18,7 +18,7 @@ export const AGENTS: Record<AgentId, { name: string; role: string }> = {
   explainer: { name: 'Selgitaja', role: 'Selgitab mõisteid' },
 }
 
-export const BANKS = ['Pank A', 'Pank B', 'Pank C'] as const
+export const BANKS = ['Luminor', 'SEB', 'Swedbank'] as const
 export type Bank = (typeof BANKS)[number]
 
 export const ENUMS = {
@@ -85,7 +85,7 @@ export const EMPTY_APP: Application = {
   laenu_eesmark: 'Kinnisvara ost, vara valitud',
   kuulutuse_link: '',
   praegused_laenumaksed: 0,
-  laenu_tahtaeg_aastates: 30,
+  laenu_tahtaeg_aastates: 0,
   kinnisvara_ostu_muugi_hind: 0,
   sissemakse_protsent: '15',
   omafinantseering: 0,
@@ -136,10 +136,10 @@ export type Doc = {
 }
 
 export const DOCS: Doc[] = [
-  { id: 'statement', title: 'Pangaväljavõte (6 kuud)', description: 'Kõigi kontode liikumised viimase 6 kuu kohta.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
-  { id: 'employment', title: 'Tööleping', description: 'Kehtiv tööleping, kust on näha ametikoht ja töötasu.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
-  { id: 'contract', title: 'Müügileping või broneerimisleping', description: 'Dokument, mis näitab vara hinda ja müüjat.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
-  { id: 'valuation', title: 'Kinnisvara hindamisakt', description: 'Litsentseeritud hindaja hinnang vara väärtusele.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
+  { id: 'statement', title: 'Pangaväljavõte (6 kuud)', description: 'Kõigi kontode liikumised viimase 6 kuu kohta.', banks: ['Luminor', 'SEB', 'Swedbank'], status: 'missing', optional: true },
+  { id: 'employment', title: 'Tööleping', description: 'Kehtiv tööleping, kust on näha ametikoht ja töötasu.', banks: ['Luminor', 'SEB', 'Swedbank'], status: 'missing', optional: true },
+  { id: 'contract', title: 'Müügileping või broneerimisleping', description: 'Dokument, mis näitab vara hinda ja müüjat.', banks: ['Luminor', 'SEB', 'Swedbank'], status: 'missing', optional: true },
+  { id: 'valuation', title: 'Kinnisvara hindamisakt', description: 'Litsentseeritud hindaja hinnang vara väärtusele.', banks: ['Luminor', 'SEB', 'Swedbank'], status: 'missing', optional: true },
 ]
 
 export const DOC_FEEDBACK: Record<string, string> = {
@@ -160,9 +160,9 @@ export type Offer = {
 }
 
 export const OFFERS: Record<Bank, Offer | 'declined'> = {
-  'Pank A': { bank: 'Pank A', margin: 1.65, fixed: false, apr: 4.31, fees: 450, flexibility: 0.6, conditions: ['Palgakonto Pank A-s', 'Kodukindlustus kohustuslik'] },
-  'Pank B': { bank: 'Pank B', margin: 1.49, fixed: false, apr: 4.12, fees: 690, flexibility: 0.4, conditions: ['Elukindlustus kohustuslik', 'Lepingutasu 0,5%'] },
-  'Pank C': { bank: 'Pank C', margin: 1.95, fixed: true, apr: 4.58, fees: 300, flexibility: 0.9, conditions: ['5 a fikseeritud intress', 'Tasuta ennetähtaegne tagastus'] },
+  'Luminor': { bank: 'Luminor', margin: 1.65, fixed: false, apr: 4.31, fees: 450, flexibility: 0.6, conditions: ['Palgakonto Luminoris', 'Kodukindlustus kohustuslik'] },
+  'SEB': { bank: 'SEB', margin: 1.49, fixed: false, apr: 4.12, fees: 690, flexibility: 0.4, conditions: ['Elukindlustus kohustuslik', 'Lepingutasu 0,5%'] },
+  'Swedbank': { bank: 'Swedbank', margin: 1.95, fixed: true, apr: 4.58, fees: 300, flexibility: 0.9, conditions: ['5 a fikseeritud intress', 'Tasuta ennetähtaegne tagastus'] },
 }
 
 export const GLOSSARY: Record<string, string> = {
