@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Award, Check, FileText, Loader2, Paperclip, Pencil, Send, Sparkles, Trash2, UploadCloud } from 'lucide-react'
 import { BANKS, DOC_FEEDBACK, answer, type Application, type Bank, type Doc } from '../data'
 import { AgentAvatar, Button, Typing, cx } from '../components/ui'
+import { validateScenario, scenarioFields } from '../lib/validate'
 import { calculate, eur, pct, type EuriborState } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
 import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
@@ -19,11 +20,7 @@ type Props = {
   onChoose: (bank: Bank) => void
 }
 
-const GUEST_REQUIRED: FieldKey[] = [
-  'kinnisvara_ostu_muugi_hind', 'omafinantseering',
-  'kinnisvara_tyyp', 'asukoht',
-  'igakuine_netosissetulek', 'praegused_laenumaksed',
-]
+const GUEST_REQUIRED: FieldKey[] = scenarioFields
 
 export function useLoanFigures(app: Application, euribor: number) {
   const tulud_kokku = app.igakuine_netosissetulek + (app.muud_sissetulekud_olemas ? app.renditulu + app.sotsiaaltoetused + app.muu_sissetulek : app.muu_sissetulek)
@@ -184,7 +181,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
   }, [chat.msgs.length, busy])
 
   const known = GUEST_REQUIRED.filter((key) => isKnown(app, key)).length
-  const fieldsDone = known === GUEST_REQUIRED.length && issues.length === 0
+  const fieldsDone = known === GUEST_REQUIRED.length && !validateScenario(app, app.teada, locale) && issues.length === 0
   const reqDocs: Doc[] = []
   const docsDone = reqDocs.every((d) => d.status === 'verified')
   const nextDoc = undefined as Doc | undefined
@@ -273,6 +270,17 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
     }
 
     const after: Application = { ...before, ...patch, teada: [...new Set([...(before.teada ?? []), ...found])] }
+    const invalid = validateScenario(after, after.teada, locale)
+    if (invalid) {
+      await say({ text: invalid + (expecting ? '\n\n' + questionText(expecting) : '') })
+      return
+    }
+    if (status === 'OffersGenerated') {
+      localStorage.removeItem('kl.scenarioId')
+      localStorage.removeItem('kl.conversionToken')
+      setStatus('Draft')
+      setChat((current) => ({ ...current, msgs: current.msgs.filter((m) => !('offers' in m && m.offers)) }))
+    }
     set({ ...patch, teada: after.teada })
     setFlash(found)
     setTimeout(() => setFlash([]), 1800)
@@ -347,15 +355,22 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
 
   const genOffers = async (selectedBanks: Bank[] = [...BANKS]) => {
     if (busy) return
+    const missing = GUEST_REQUIRED.filter((key) => !isKnown(appRef.current, key))
+    const invalid = validateScenario(appRef.current, appRef.current.teada, locale)
+    if (missing.length || invalid) {
+      await say({ text: invalid ?? (locale === 'et' ? 'Täida kõigepealt kõik väljad, sealhulgas laenuperiood.' : 'Complete all fields, including the loan term, first.') })
+      return
+    }
     setBusy(true)
     try {
       const all = await apiRef.current.previewOffers(appRef.current)
-      const list = all.filter((offer) => selectedBanks.includes(offer.bankName as Bank) && offer.isEligible !== false)
-      if (!list.length) {
+      const list = all.filter((offer) => selectedBanks.includes(offer.bankName as Bank))
+      const eligible = list.filter((offer) => offer.isEligible !== false)
+      if (!eligible.length) {
         await say({ text: locale === 'et' ? 'Praegu ei leitud sobivaid pakkumisi. Kontrolli sisestatud andmeid.' : 'No eligible offers were found. Please review your details.' })
         return
       }
-      const best = [...list].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
+      const best = [...eligible].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
       const rec: Recommendation = { bankName: best.bankName, score: 100, reasonCodes: ['LOWEST_TOTAL_REPAYMENT'] }
       setStatus('OffersGenerated')
       await say({
@@ -436,7 +451,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
                     </div>
                   )}
                   {m.sim && <SimCard {...m.sim} locale={locale} />}
-                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final ? onChoose : undefined} />}
+                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final && m.id === lastBot?.id ? onChoose : undefined} />}
                   {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
                   {m.action === 'offers' && m.id === lastBot?.id && (
                     <Button variant="soft" disabled={busy} onClick={() => void genOffers()}>
@@ -520,7 +535,7 @@ export function Intake({ locale, app, set, onDone, euribor, docs, setDocs, onDoc
           )}
         </div>
 
-        {GROUPS.map((g) => (
+        {GROUPS.filter((g) => FIELDS.some((x) => x.group === g && GUEST_REQUIRED.includes(x.key))).map((g) => (
           <div key={g} className="rounded-3xl border border-line bg-white p-5">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">{groupLabel(g)}</p>
             <ul className="divide-y divide-line">
@@ -695,6 +710,7 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
   const ex = openOffer && explainOffer(openOffer, list, openOffer.bankName === rec.bankName, locale)
   return (
     <div className="space-y-3 font-sans">
+      <p className="text-xs text-muted">{locale === 'et' ? 'Näitlikud arvutused, mitte pankade kinnitatud pakkumised.' : 'Illustrative calculations, not confirmed bank offers.'}</p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {sorted.map((o) => {
           const top = o.bankName === rec.bankName
@@ -728,8 +744,8 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
                   <Sparkles size={14} /> {open === o.bankName ? appCopy[locale].hideExplanation : appCopy[locale].why}
                 </button>
                 {onChoose && (
-                  <Button variant={top ? 'primary' : 'soft'} className="min-h-11 w-full py-2! text-sm" onClick={() => onChoose(o.bankName as Bank)}>
-                    {locale === 'en' ? 'Choose' : 'Vali'} {o.bankName}
+                  <Button variant={top ? 'primary' : 'soft'} disabled={o.isEligible === false} className="min-h-11 w-full py-2! text-sm" onClick={() => onChoose(o.bankName as Bank)}>
+                    {o.isEligible === false ? (locale === 'et' ? 'Ei sobi tingimustele' : 'Not eligible') : (locale === 'en' ? 'Choose ' : 'Vali ') + o.bankName}
                   </Button>
                 )}
               </div>
