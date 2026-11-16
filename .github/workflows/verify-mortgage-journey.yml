@@ -33,7 +33,7 @@ jobs:
       - run: dotnet test MortgageJourney.Api.Tests/MortgageJourney.Api.Tests.csproj --configuration Release
 
   end-to-end:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
       ASPNETCORE_ENVIRONMENT: Development
