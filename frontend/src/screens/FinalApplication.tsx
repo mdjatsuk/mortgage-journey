@@ -90,6 +90,9 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   }))
   const id = localStorage.getItem('kl.apiId') ?? ''
   const selectedBank = localStorage.getItem('kl.preferredBank') ?? ''
+  const unreviewedDocuments = docs.some((doc) => doc.status === 'uploaded' && !analyses[doc.id])
+  const needsWarningAcknowledgment = Boolean(review?.warnings?.length || unreviewedDocuments || Object.values(analyses).some((a) => a.warnings.length > 0 || a.comparisonResults.some((c) => c.status !== 'match')))
+
 
   const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
     const response = await fetch(`${base()}/api/applications/${id}${path}`, {
@@ -262,7 +265,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   }
 
   const submit = async () => {
-    if (!consent || !saved || !review?.canSubmit || busy) return
+    if (!consent || !saved || !review?.canSubmit || (needsWarningAcknowledgment && !warningConsent) || busy) return
     setBusy(true)
     setError('')
     try {
@@ -414,12 +417,13 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           <input type="checkbox" className="mt-1" checked={consent} onChange={(event) => setConsent(event.target.checked)}/>
           {en ? 'I confirm that my application information is correct.' : 'Kinnitan, et minu taotluse andmed on õiged.'}
         </label>
-        {Boolean(review?.warnings?.length) && <label className="mt-3 flex items-start gap-2 text-sm">
+        {unreviewedDocuments && <p className="mt-3 text-sm text-muted">{en ? 'One or more uploaded documents have not been analyzed. Confirm that you have reviewed them before submitting.' : 'Ühte või mitut dokumenti ei saanud analüüsida. Vaata need enne esitamist ise üle.'}</p>}
+        {needsWarningAcknowledgment && <label className="mt-3 flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={warningConsent} onChange={(event) => setWarningConsent(event.target.checked)}/>
           {en ? 'I acknowledge the document warnings.' : 'Olen dokumendihoiatustega tutvunud.'}
         </label>}
         <Button className="mt-5 min-h-11"
-          disabled={busy || !saved || !consent || !review?.canSubmit || (Boolean(review?.warnings?.length) && !warningConsent)}
+          disabled={busy || !saved || !consent || !review?.canSubmit || (needsWarningAcknowledgment && !warningConsent)}
           onClick={() => void submit()}>
           {busy ? <Loader2 className="animate-spin" size={18}/> : null}
           {en ? 'Submit application' : 'Esita taotlus'}
