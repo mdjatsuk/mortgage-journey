@@ -53,6 +53,9 @@ try {
     buffer: Buffer.from('Employment agreement: Mari Tamm. Monthly salary 3200 EUR. Employer: Example Ltd.'),
   })
   await page.getByText('employment.txt').waitFor({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Salvesta ja jätka' }).click()
+  await page.getByText('Andmed salvestatud').waitFor({ timeout: 30_000 })
+  await page.screenshot({ path: 'smoke-03-application-desktop.png', fullPage: true })
   await page.getByRole('checkbox').first().check()
   await page.getByRole('button', { name: 'Esita taotlus' }).click()
   await page.getByRole('heading', { name: 'Taotlus esitatud' }).waitFor({ timeout: 90_000 })
