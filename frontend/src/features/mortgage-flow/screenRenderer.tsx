@@ -4,7 +4,7 @@ import { FinalApplication } from '../../screens/FinalApplication'
 import { Intake } from '../../screens/Intake'
 import { Login } from '../../screens/Start'
 import type { Screen } from './useMortgageJourney'
-import { api, createAuthenticatedApplication } from '../../lib/api'
+import { createAuthenticatedApplication } from '../../lib/api'
 
 export type ScreenRenderProps = {
   screen: Screen
@@ -78,18 +78,13 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
             set({ nimi, isikukood })
             try {
               const application = { ...app, nimi, isikukood }
-              const applicationId = await createAuthenticatedApplication(application)
-              const offers = await api.generateOffers(applicationId)
-              const preferred = localStorage.getItem('kl.preferredBank')
-              const selected = offers.find((offer) => offer.bankName === preferred && offer.isEligible)
-              if (!selected?.id) throw new Error(locale === 'et' ? 'Valitud pangale ei leitud sobivat pakkumist. Kontrolli andmeid.' : 'No matching offer was found for the selected bank. Please check the details.')
-              await api.selectOffer(applicationId, selected.id)
+              await createAuthenticatedApplication(application)
               setAppState('ready_to_send')
               setScreen('application')
-              say('document', locale === 'et' ? 'Identiteet kinnitatud. Lisa vajadusel dokumendid ja kontrolli taotlust enne saatmist.' : 'Identity confirmed. Upload documents if needed and review your application before submission.')
+              say('document', locale === 'et' ? 'Jätka oma isikuandmete ja dokumentidega.' : 'Continue with your personal details and documents.')
             } catch (error) {
               say('analysis', error instanceof Error ? error.message : (locale === 'et' ? 'Taotluse saatmine ebaõnnestus.' : 'Application submission failed.'))
-              say('analysis', locale === 'et' ? 'Kontrolli sisestatud andmeid ja proovi uuesti.' : 'Please check the details and try again.')
+              throw error
             }
           }}
         />
@@ -100,7 +95,7 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     case 'decision':
       return <p className="mx-auto max-w-xl px-4 py-16 text-center text-muted">{locale === 'et' ? 'Jätkamiseks ava avaleht.' : 'Return to the home page to continue.'}</p>
     case 'application':
-      return <FinalApplication locale={locale} app={app} docs={docs} setDocs={setDocs} onEdit={() => setScreen('intake')} onComplete={() => setAppState('sent_to_banks')} />
+      return <FinalApplication locale={locale} app={app} set={set} docs={docs} setDocs={setDocs} onEdit={() => setScreen('intake')} onComplete={() => setAppState('sent_to_banks')} />
     default:
       return null
   }
