@@ -57,13 +57,13 @@ export function Landing({ onStart, locale, hasJourney }: { onStart: () => void; 
   )
 }
 
-export function Login({ onDone, locale }: { onDone: (name: string, code: string) => void; locale: Locale }) {
+export function Login({ onDone, locale }: { onDone: (name: string, code: string) => void | Promise<void>; locale: Locale }) {
   const copy = appCopy[locale]
   const [phase, setPhase] = useState<'code' | 'verify'>('code')
   const method = 'Smart-ID'
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
-  const valid = /^\\d{11}$/.test(code)
+  const valid = /^\d{11}$/.test(code)
 
   const done = useRef(onDone)
   done.current = onDone
@@ -73,7 +73,7 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
       void (async () => {
         try {
           const identity = await authenticateWithSmartId(code)
-          done.current(identity.displayName, code)
+          await done.current(identity.displayName, code)
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : (locale === 'et' ? 'Sisselogimine ebaõnnestus' : 'Authentication failed'))
           setPhase('code')
@@ -95,7 +95,7 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
               </Field>
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
-            <p className="mt-3 text-xs text-muted">{locale === 'et' ? 'Demo: Smart-ID autentimine on simuleeritud.' : 'Demo: Smart-ID authentication is simulated.'}</p>
+
             <Button className="mt-6 w-full" disabled={!valid} onClick={() => setPhase('verify')}>
               {copy.continue}
             </Button>
@@ -107,7 +107,7 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
             </span>
             <h1 className="mt-5 font-display text-3xl">{copy.verifyTitle}</h1>
             <p className="mt-2 text-muted">{locale === 'et' ? `Veendu, et ${method} rakenduses kuvatav kood on sama:` : `Make sure the code displayed in the ${method} app matches:`}</p>
-            <p className="my-6 font-display text-6xl tracking-[0.2em] tabular-nums">4821</p>
+            <p className="my-6 text-sm text-muted">{locale === 'et' ? 'Palun oota kinnituse lõpuni.' : 'Please wait for confirmation.'}</p>
             <p className="flex items-center justify-center gap-2 text-muted">
               <Loader2 size={18} className="animate-spin" /> {copy.waiting}
             </p>
