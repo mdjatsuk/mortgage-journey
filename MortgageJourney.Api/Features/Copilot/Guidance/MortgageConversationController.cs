@@ -165,6 +165,61 @@ public sealed class MortgageConversationController(
             var reply = await memory.WithSession(request.SessionId, request.ScenarioId,
                 async (history,pending) =>
                 {
+                    // Non-negotiable financial and property-type safeguards run
+                    // independently from LLM language understanding.
+                    var message = request.Message.Trim().ToLowerInvariant();
+                    var expectsIncome = request.ExpectedField == "igakuine_netosissetulek";
+                    var explicitlyIncome = Regex.IsMatch(message,
+                        @"\b(netopalk|netosissetulek|monthly net income|net income)\b");
+                    ConversationTurnResponse? restriction = null;
+                    if (request.ExpectedField == "kinnisvara_tyyp" &&
+                        (message.Contains("majaosa") || message.Contains("part of a house")))
+                        restriction = new("clarify",request.Language == "et"
+                            ? "Kas majaosa on kinnistusraamatus registreeritud korteriomandina või eraldi majana?"
+                            : "Is the house portion legally registered as an apartment or a separate house?",
+                            [],false);
+                    if (restriction is null && (expectsIncome || explicitlyIncome) &&
+                        (message.Contains("brutto") || message.Contains("gross")) &&
+                        Regex.IsMatch(message,@"\d"))
+                        restriction = new("clarify",request.Language == "et"
+                            ? "Brutopalk ei ole netopalk. Kui suur on sinu kuine sissetulek pärast makse?"
+                            : "Gross pay is not net pay. What is your monthly take-home salary after tax?",
+                            [],false);
+                    if (restriction is null && (expectsIncome || explicitlyIncome) &&
+                        Regex.IsMatch(message,@"\$|\busd\b|\bdollar"))
+                        restriction = new("clarify",request.Language == "et"
+                            ? "Kas see summa on dollarites? Palun sisesta kuine netosissetulek eurodes."
+                            : "Is this amount in dollars? Please enter monthly net income in euros.",
+                            [],false);
+                    if (restriction is null && (expectsIncome || explicitlyIncome))
+                    {
+                        var numbers = Regex.Matches(message,
+                            @"(?<!\d)(\d{1,9}(?:[.,]\d{1,2})?)\s*(k\b|tuhat\b)?");
+                        if (numbers.Count == 1)
+                        {
+                            var match = numbers[0];
+                            if (decimal.TryParse(match.Groups[1].Value.Replace(',','.'),
+                                NumberStyles.Number,CultureInfo.InvariantCulture,out var amount))
+                            {
+                                if (match.Groups[2].Success) amount *= 1000m;
+                                if (amount > 100000m || amount <= 0m)
+                                    restriction = new("clarify",request.Language == "et"
+                                        ? "Igakuine netosissetulek peab olema suurem kui 0 € ja kuni 100 000 €. Kontrolli summat ja sisesta see eurodes."
+                                        : "Monthly net income must be above €0 and at most €100,000. Check the amount in euros.",
+                                        [],false);
+                                else if (expectsIncome && amount < 500m &&
+                                    Regex.IsMatch(message,@"^\s*\d+(?:[.,]\d{1,2})?\s*(?:€|eur)?\s*$"))
+                                    restriction = new("provide_data","",
+                                        [new MortgageIntakeUpdate("igakuine_netosissetulek",
+                                            amount.ToString(CultureInfo.InvariantCulture))],true);
+                            }
+                        }
+                    }
+                    if (restriction is not null)
+                    {
+                        memory.Append(request.SessionId,request.Message,restriction.Reply);
+                        return (restriction,pending);
+                    }
                     var context = JsonSerializer.Serialize(new {
                         language = request.Language,
                         currentFields = request.CurrentFields,

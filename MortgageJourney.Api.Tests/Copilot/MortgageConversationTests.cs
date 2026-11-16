@@ -93,6 +93,44 @@ public sealed class MortgageConversationTests
         Assert.Empty(model.Contexts);
     }
 
+    [Theory]
+    [InlineData("netosissetulek 3000000")]
+    [InlineData("350k")]
+    public async Task OutOfRangeIncomeRejectedBeforeCallingModel(string text)
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            ExpectedField="igakuine_netosissetulek",Message=text
+        },CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",answer.Intent);
+        Assert.Contains("100 000",answer.Reply);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task GrossSalaryIsNotStoredAsNetIncome()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            ExpectedField="igakuine_netosissetulek",
+            Message="Eelmisel aastal 3000, nüüd on 3500 brutto"
+        },CancellationToken.None);
+        var answer = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",answer.Intent);
+        Assert.Empty(answer.Updates);
+        Assert.Contains("Brutopalk",answer.Reply);
+        Assert.Empty(model.Contexts);
+    }
+
     private sealed class FakeModel(params string[] responses) : IMortgageGuidanceModelClient
     {
         public List<string> Contexts { get; } = [];
