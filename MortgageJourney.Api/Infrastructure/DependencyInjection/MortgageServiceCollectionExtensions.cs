@@ -134,7 +134,7 @@ public static class MortgageServiceCollectionExtensions
         services.AddSingleton<IMortgageGuidanceModelClient, OpenAIResponsesGuidanceClient>();
         services.AddSingleton<IMortgageGuidanceToolExecutor, MortgageGuidanceToolExecutor>();
         services.AddSingleton<IMortgageGuidanceAgent, MortgageGuidanceAgent>();
-        services.AddSingleton<MortgageConversationMemory>();
+        services.AddSingleton<MortgageJourney.Api.Controllers.MortgageConversationMemory>();
         services.AddSingleton<ICopilotCapability, KnowledgeLookupCopilotCapability>();
         services.AddSingleton<ICopilotCapability, MortgageGuidanceCopilotCapability>();
         services.AddSingleton<ICopilotCapability, ApplicationProgressCopilotCapability>();

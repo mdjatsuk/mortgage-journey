@@ -45,13 +45,14 @@ public sealed class MortgageConversationMemory
         await session.Lock.WaitAsync();
         try
         {
-            if (session.ScenarioId != scenarioId ||
+            if ((session.ScenarioId is not null && scenarioId is not null &&
+                 session.ScenarioId != scenarioId) ||
                 DateTimeOffset.UtcNow - session.LastSeen > TimeSpan.FromHours(1))
             {
                 session.History.Clear();
                 session.PendingWhatIfField = null;
             }
-            session.ScenarioId = scenarioId;
+            session.ScenarioId = scenarioId ?? session.ScenarioId;
             session.LastSeen = DateTimeOffset.UtcNow;
             var (value,pending) = await task(session.History.ToArray(),session.PendingWhatIfField);
             session.PendingWhatIfField = pending;
@@ -191,8 +192,8 @@ public sealed class MortgageConversationController(
                     // A short numeric follow-up in a pending what-if retains that intention,
                     // even when the model labels it as a regular field update.
                     if (pending is not null &&
-                        intent == "provide_data" &&
-                        proposed.Any(x => x.Field == pending))
+                        proposed.Any(x => x.Field == pending) &&
+                        intent is "provide_data" or "clarify")
                         intent = "what_if";
                     if (intent == "what_if" && proposed.Length == 0 && pending is not null)
                     {
@@ -206,7 +207,10 @@ public sealed class MortgageConversationController(
                             if (number.Groups[2].Value is "k" or "tuhat") amount *= 1000;
                             var candidate = amount.ToString(CultureInfo.InvariantCulture);
                             if (ValidValue(pending,candidate))
+                            {
                                 proposed = [new MortgageIntakeUpdate(pending,candidate)];
+                                intent = "what_if";
+                            }
                         }
                     }
                     GuestScenarioSimulationResponse? simulation = null;
@@ -263,9 +267,9 @@ public sealed class MortgageConversationController(
                     }
                     if (intent == "question")
                     {
-                        var result = await guidance.AnswerAsync(
+                        var guidanceResult = await guidance.AnswerAsync(
                             request.Message,request.Language,request.ScenarioId,timeout.Token);
-                        spoken = result.Message ?? (request.Language == "et"
+                        spoken = guidanceResult.Message ?? (request.Language == "et"
                             ? "Ma ei saa hetkel usaldusväärset vastust anda. Proovi uuesti."
                             : "I cannot provide a reliable answer right now. Please try again.");
                         proposed = [];

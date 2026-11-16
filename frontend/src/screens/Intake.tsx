@@ -290,7 +290,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   }, [])
 
 
-  const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction) => {
+  const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction, conversationalReply?: string) => {
     const before = appRef.current
     const { patch, found } = proposal ?? extract(text, before, expecting ?? undefined)
 
@@ -301,7 +301,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           const result = await simulateGuestScenario({
             propertyPrice: patch.kinnisvara_ostu_muugi_hind,
             downPayment: patch.omafinantseering,
-            loanTermYears: patch.laenu_tahtaeg_aastates,
+            loanPeriodYears: patch.laenu_tahtaeg_aastates,
           })
           await say({ text: locale === 'et'
             ? 'Võrdlesin variante; sinu andmed jäid samaks.'
@@ -349,7 +349,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         return locale === 'et' ? 'muu sissetulek puudub' : 'you have no other income'
       return `${fieldLabel(key).toLowerCase()} ${localizedValue(key, field(key).show(after))}`
     }).join(', ')
-    const parts = [`${locale === 'et' ? 'Panin kirja' : 'Recorded'}: ${description}.`]
+    const parts = [conversationalReply?.trim() ||
+      `${locale === 'et' ? 'Panin kirja' : 'Recorded'}: ${description}.`]
     // Bank-specific monthly payments, affordability and DSTI come from the backend.
     if (isKnown(after, 'kinnisvara_ostu_muugi_hind') &&
         isKnown(after, 'omafinantseering') &&
@@ -501,7 +502,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
             fieldLabel(key) + ': ' + localizedValue(key, field(key).show(candidate))).join('\n') }, 160)
         return
       }
-      await applyAnswer(t, expecting, parsed)
+      await applyAnswer(t, expecting, parsed, interpretation.reply)
     } finally {
       setBusy(false)
     }
