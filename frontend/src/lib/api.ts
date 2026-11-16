@@ -12,7 +12,7 @@ export type PropertyInfo = { propertyType: string | null; location: string | nul
 
 export function displayBankName(name: string): string {
   const match = /^Bank ([ABC])(?: \(Simulated\))?$/i.exec(name)
-  return match ? `Pank ${match[1].toUpperCase()}` : name
+  return match ? ({ A: 'Luminor', B: 'SEB', C: 'Swedbank' } as const)[match[1].toUpperCase() as 'A' | 'B' | 'C'] : name
 }
 
 export type ApiOffer = { id?: string; isEligible?: boolean; bankName: string; interestRate: number; monthlyPayment: number; totalRepayment: number; loanAmount: number; loanTermYears: number }
