@@ -433,7 +433,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         </div>
       </Card>
 
-            <details className="rounded-2xl border border-line bg-white">
+            <details open={docs.some((doc) => Boolean(doc.fileName))} className="rounded-2xl border border-line bg-white">
               <summary className="cursor-pointer p-4 text-sm font-semibold text-accent-deep">
                 {en ? 'Want to attach files now? (optional)' : 'Soovid dokumendid juba lisada? (valikuline)'}
               </summary>
@@ -496,12 +496,6 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       </Card>
               </div>
             </details>
-            {docs.filter((doc) => Boolean(doc.fileName)).length > 0 &&
-              <div className="rounded-xl border border-line bg-white px-4 py-3 text-sm text-muted">
-                {en ? 'Files attached' : 'Lisatud failid'}:
-                {docs.filter((doc) => Boolean(doc.fileName)).map((doc) =>
-                  <span key={doc.id} className="ml-2 inline-block font-medium text-accent-deep">{doc.fileName}</span>)}
-              </div>}
           </>}
           {step === 1 && <>
             <div className="rounded-2xl border border-accent/15 bg-accent-soft/50 p-4 text-sm text-accent-deep">
