@@ -23,8 +23,9 @@ export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome 
         </button>
 
         {step >= 0 && progress !== undefined && (
-          <div className="mx-auto flex max-w-xl flex-1 items-center gap-3" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={locale === 'et' ? 'Taotluse valmidus' : 'Application readiness'}>
-            <span className="hidden shrink-0 text-sm text-muted sm:inline">{progress === 100 ? copy.complete : copy.progress}</span>
+          <div className="mx-auto flex max-w-xl flex-1 items-center gap-3" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={locale === 'et' ? 'Kodulaenu teekonna etapid' : 'Mortgage journey stages'}>
+            <span className="shrink-0 text-xs text-muted sm:text-sm">{progress === 100
+              ? copy.complete : (locale === 'et' ? `Samm ${step + 1}/3` : `Step ${step + 1}/3`)}</span>
             <div className="relative flex-1">
               <span className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-line">
                 <span className="block h-full rounded-full bg-accent transition-[width] duration-700 ease-out" style={{ width: `${progress}%` }} />
@@ -49,7 +50,7 @@ export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome 
                 })}
               </div>
             </div>
-            <span className="w-11 shrink-0 text-right text-sm font-semibold tabular-nums text-accent-deep">{progress}%</span>
+            <span className="hidden w-24 shrink-0 text-right text-xs font-semibold text-accent-deep sm:inline">{STEP_LABELS[locale][step] ?? STEP_LABELS[locale][0]}</span>
           </div>
         )}
 

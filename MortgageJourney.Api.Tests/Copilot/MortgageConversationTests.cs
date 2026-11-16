@@ -288,6 +288,122 @@ public sealed class MortgageConversationTests
         Assert.Empty(model.Contexts);
     }
 
+    [Fact]
+    public async Task Short4kAnswerToIncomeQuestionIsStoredWithoutMoreConfirmation()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",ExpectedField="igakuine_netosissetulek",
+            Message="4k",CurrentFields=new Dictionary<string,string> {
+                ["kinnisvara_ostu_muugi_hind"]="300000", ["omafinantseering"]="40000"
+            }
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data",response.Intent);
+        Assert.Equal("4000",Assert.Single(response.Updates).Value);
+        Assert.False(response.RequiresConfirmation);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task ExplicitPriceCorrectionOverridesPriorWhatIfContext()
+    {
+        var model = new FakeModel(
+            """{"intent":"clarify","reply":"Kui suur oleks sissemakse?","requiresConfirmation":false,"pendingField":"omafinantseering","updates":[],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var memory = new MortgageConversationMemory();
+        var controller = new MortgageConversationController(model,null!,null!,memory,
+            NullLogger<MortgageConversationController>.Instance);
+        var session = Guid.NewGuid();
+        var context = new Dictionary<string,string> {
+            ["kinnisvara_ostu_muugi_hind"]="600000",
+            ["omafinantseering"]="40000"
+        };
+        await controller.Turn(new ConversationTurnRequest {
+            SessionId=session,Language="et",
+            Message="Mis siis kui sissemakse muutuks?",CurrentFields=context
+        },CancellationToken.None);
+        var correction = await controller.Turn(new ConversationTurnRequest {
+            SessionId=session,Language="et",
+            Message="ei, minu kodu maksab 100k",CurrentFields=context
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(correction.Result).Value);
+        Assert.Equal("provide_data",response.Intent);
+        Assert.True(response.RequiresConfirmation);
+        Assert.Equal("kinnisvara_ostu_muugi_hind",Assert.Single(response.Updates).Field);
+        Assert.Equal("100000",Assert.Single(response.Updates).Value);
+        Assert.Null(response.Simulation);
+        Assert.Single(model.Contexts);
+    }
+
+    [Theory]
+    [InlineData("600000k eur")]
+    [InlineData("600000k")]
+    public async Task HugeShorthandIsNeverTruncatedToSmallerHousePrice(string message)
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",Message=message,
+            CurrentFields=new Dictionary<string,string> {
+                ["kinnisvara_ostu_muugi_hind"]="100000"
+            }
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",response.Intent);
+        Assert.Empty(response.Updates);
+        Assert.Contains("600",response.Reply);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task ExplicitPriceInFullSentenceIsNotWhatIfEvenAfterOffers()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            Message="kinnisvara ostu-müügi hind on 100000 eurot",
+            CurrentFields=new Dictionary<string,string> {
+                ["kinnisvara_ostu_muugi_hind"]="600000"
+            }, ScenarioId=Guid.NewGuid()
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data",response.Intent);
+        Assert.Equal("100000",Assert.Single(response.Updates).Value);
+        Assert.Null(response.Simulation);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task BareAmountAfterCompletedScenarioAsksWhichFieldInsteadOfAssumingWhatIf()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",Message="600000",
+            CurrentFields=new Dictionary<string,string> {
+                ["kinnisvara_ostu_muugi_hind"]="300000",
+                ["omafinantseering"]="40000",
+                ["igakuine_netosissetulek"]="4000"
+            }
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",response.Intent);
+        Assert.Empty(response.Updates);
+        Assert.Contains("kodu hinda",response.Reply);
+        Assert.Empty(model.Contexts);
+    }
+
     private sealed class FakeModel(params string[] responses) : IMortgageGuidanceModelClient
     {
         public List<string> Contexts { get; } = [];
