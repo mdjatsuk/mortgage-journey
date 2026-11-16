@@ -1,5 +1,6 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { Doc } from '../../data'
+import type { EuriborState } from '../../lib/loan'
 import { FinalApplication } from '../../screens/FinalApplication'
 import { Intake } from '../../screens/Intake'
 import { Login } from '../../screens/Start'
@@ -23,7 +24,7 @@ export type ScreenRenderProps = {
   chosenOffer?: any
   banks: any[]
   stream: any
-  euribor: { rate: number }
+  euribor: EuriborState
   messages: any[]
 }
 
