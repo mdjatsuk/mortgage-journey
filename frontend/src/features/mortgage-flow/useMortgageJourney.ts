@@ -230,7 +230,7 @@ export function useMortgageJourney() {
   const agent = screen === 'status' && lastEventAgent ? lastEventAgent : SCREEN_AGENT[screen] ?? 'intake'
 
   const requiredDocuments = docs.filter((document) => !document.optional)
-  const guestFields = ['kinnisvara_ostu_muugi_hind', 'omafinantseering', 'kinnisvara_tyyp', 'asukoht', 'igakuine_netosissetulek', 'praegused_laenumaksed'] as const
+  const guestFields = ['kinnisvara_ostu_muugi_hind', 'omafinantseering', 'kinnisvara_tyyp', 'asukoht', 'laenu_tahtaeg_aastates', 'igakuine_netosissetulek', 'praegused_laenumaksed'] as const
   const givenRequirements = guestFields.filter((field) => isKnown(app, field)).length + requiredDocuments.filter((document) => document.status === 'verified').length
   const progress = (screen === 'intake' || screen === 'landing')
     ? Math.round((givenRequirements / (guestFields.length + requiredDocuments.length)) * 60)
