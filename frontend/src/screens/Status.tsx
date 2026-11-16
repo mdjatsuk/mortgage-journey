@@ -31,7 +31,7 @@ export function Status({ banks, statuses, events, onRetry, onViewOffers, onLeave
 
       <div className="mt-8 grid gap-4 md:grid-cols-3">
         {banks.map((b) => (
-          <BankCard key={b} bank={b} status={statuses[b] ?? 'sent'} onRetry={onRetry} />
+          <BankCard key={b} bank={b} status={statuses[b] ?? 'sent'} onRetry={onRetry} locale={locale} />
         ))}
       </div>
 
@@ -76,7 +76,7 @@ export function Status({ banks, statuses, events, onRetry, onViewOffers, onLeave
   )
 }
 
-function BankCard({ bank, status, onRetry }: { bank: Bank; status: BankStatus; onRetry: () => void }) {
+function BankCard({ bank, status, onRetry, locale }: { bank: Bank; status: BankStatus; onRetry: () => void; locale: Locale }) {
   const idx = status === 'offer' || status === 'declined' ? 2 : status === 'processing' || status === 'timeout' ? 1 : 0
   return (
     <Card className={cx('fade-up p-5!', status === 'timeout' && 'border-bad/40', status === 'offer' && 'border-accent/50')}>
