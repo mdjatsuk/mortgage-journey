@@ -168,7 +168,9 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       await api.selectOffer(id, offer.id)
       set({ ...patch, teada: updated.teada })
       setSaved(true)
-      setStep(1)
+      // Early attachments are supported. If already attached, move to review;
+      // the documents step remains available from the progress navigation.
+      setStep(Object.keys(uploadedIds).length ? 2 : 1)
       await refresh()
       for (const [docKey, documentId] of Object.entries(uploadedIds)) {
         if (pendingAnalysis[docKey]) await analyzeDocument(docKey, documentId)
@@ -430,6 +432,76 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           {error && <p role="alert" className="w-full rounded-xl border border-red-400 p-3 text-sm text-red-700">{error}</p>}
         </div>
       </Card>
+
+            <details className="rounded-2xl border border-line bg-white">
+              <summary className="cursor-pointer p-4 text-sm font-semibold text-accent-deep">
+                {en ? 'Want to attach files now? (optional)' : 'Soovid dokumendid juba lisada? (valikuline)'}
+              </summary>
+              <div className="px-3 pb-3">
+      <Card>
+        <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
+        <p className="mt-2 text-sm text-muted">{en ? 'Text-based PDF or TXT · up to 5 MB' : 'Tekstipõhine PDF või TXT · kuni 5 MB'}</p>
+        <p className="mt-2 text-sm text-muted">{en
+          ? 'AI can analyze payslips and employer income confirmations. Bank statements, purchase contracts and valuation reports are accepted as attachments but are not automatically verified.'
+          : 'AI analüüsib palgalehti ja tööandja palgatõendeid. Konto väljavõtted, ostulepingud ja hindamisaktid saab lisada, kuid neid automaatselt ei kontrollita.'}</p>
+        <div className="mt-4 space-y-3">
+          {docs.map((doc) => <label key={doc.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 transition hover:border-accent/50">
+            <span className="min-w-0">
+              <strong>{docLabels[doc.id]?.[locale] ?? doc.title}</strong>
+              <span className="block text-xs text-muted">{doc.id === 'employment'
+                ? (en ? 'AI review for payslips and salary confirmations' : 'AI-kontroll palgalehtedele ja palgatõenditele')
+                : (en ? 'Attachment only · manual review' : 'Lisa · vajalik käsitsi kontroll')}</span>
+              <span className="block text-sm text-muted">{doc.fileName || (en ? 'No file selected' : 'Fail valimata')}</span>
+              {doc.feedback && <span className="block text-xs text-muted">{doc.feedback}</span>}
+            </span>
+            <span className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-canvas">
+              {busy ? (en ? 'Uploading…' : 'Laadin…') : (en ? 'Upload' : 'Laadi üles')}
+              <input type="file" accept=".pdf,.txt,application/pdf,text/plain"
+                className="sr-only" disabled={busy}
+                onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(doc, file); event.currentTarget.value = '' }}/>
+            </span>
+          </label>)}
+        </div>
+        {Object.entries(analyses).map(([key, analysis]) => <section key={key} className="mt-4 rounded-2xl border border-line bg-canvas p-4" aria-label={en ? 'Document analysis' : 'Dokumendianalüüs'}>
+          <h3 className="font-semibold">{en ? 'AI document review' : 'AI dokumendikontroll'} · {docLabels[key]?.[locale] ?? key}</h3>
+          <p className="mt-1 text-sm text-muted">{en ? 'Document type' : 'Dokumendi tüüp'}: {analysis.documentType === 'payslip' ? (en ? 'Payslip' : 'Palgaleht')
+              : analysis.documentType === 'employment_confirmation' ? (en ? 'Employer income confirmation' : 'Tööandja palgatõend')
+              : (en ? 'Not automatically supported' : 'Automaatne analüüs pole toetatud')}</p>
+          {['payslip', 'employment_confirmation'].includes(analysis.documentType) && <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+            <div><dt className="text-muted">{en ? 'Employee' : 'Töötaja'}</dt><dd>{analysis.extractedFields.employeeName.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Employer' : 'Tööandja'}</dt><dd>{analysis.extractedFields.employerName.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Period' : 'Periood'}</dt><dd>{analysis.extractedFields.documentPeriod.value ?? '—'}</dd></div>
+            <div><dt className="text-muted">{en ? 'Net income' : 'Netosissetulek'}</dt><dd>{analysis.extractedFields.netIncome.amount == null ? '—' : `${analysis.extractedFields.netIncome.amount} ${analysis.extractedFields.netIncome.currency ?? ''} / ${analysis.extractedFields.netIncome.period ?? ''}`}</dd></div>
+          </dl>}
+          {analysis.comparisonResults.length > 0 && <div className="mt-3 space-y-2 border-t border-line pt-3">
+            {analysis.comparisonResults.map((comparison) => <p key={comparison.fieldPath} className="text-sm">
+              <strong>{comparison.status === 'match' ? '✓' : '!'}</strong> {comparison.explanation}
+              {comparison.status === 'mismatch' && <span className="block text-xs text-muted">{en ? 'Application' : 'Taotlus'}: {comparison.applicationValue} · {en ? 'Document' : 'Dokument'}: {comparison.documentValue}</span>}
+            </p>)}
+          </div>}
+          {analysis.suggestedChanges.filter((change) => change.fieldPath === 'employmentInfo.monthlyNetIncome').map((change) =>
+            <div key={change.fieldPath} className="mt-3 rounded-xl border border-line bg-white p-3">
+              <p className="text-sm">{en ? 'Suggested income correction' : 'Soovitatud sissetuleku parandus'}: <strong>{change.currentValue || '—'} → {change.suggestedValue} €</strong></p>
+              <p className="mt-1 text-xs text-muted">{change.reason}</p>
+              <Button className="mt-2" disabled={busy} onClick={() => void applySuggestedIncome(analysis, change.suggestedValue)}>
+                {en ? 'Confirm and recalculate offer' : 'Kinnita ja arvuta pakkumine uuesti'}
+              </Button>
+            </div>)}
+          {analysis.warnings.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-muted">
+            {analysis.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+          </ul>}
+        </section>)}
+        {!saved && <p className="mt-3 text-sm text-muted">{en ? 'Files can be uploaded now; comparison with your application starts after you save personal details.' : 'Faile saad kohe lisada; võrdlus taotlusega algab pärast isikuandmete salvestamist.'}</p>}
+      </Card>
+              </div>
+            </details>
+            {docs.filter((doc) => Boolean(doc.fileName)).length > 0 &&
+              <div className="rounded-xl border border-line bg-white px-4 py-3 text-sm text-muted">
+                {en ? 'Files attached' : 'Lisatud failid'}:
+                {docs.filter((doc) => Boolean(doc.fileName)).map((doc) =>
+                  <span key={doc.id} className="ml-2 inline-block font-medium text-accent-deep">{doc.fileName}</span>)}
+              </div>}
           </>}
           {step === 1 && <>
             <div className="rounded-2xl border border-accent/15 bg-accent-soft/50 p-4 text-sm text-accent-deep">
@@ -499,6 +571,9 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
             </div>
           </>}
           {step === 2 && <>
+            {saved && <p className="inline-flex items-center gap-2 text-sm font-semibold text-accent-deep">
+              <CheckCircle2 size={17}/>{en ? 'Details saved' : 'Andmed salvestatud'}
+            </p>}
             <div className="rounded-2xl border border-accent/15 bg-accent-soft/50 p-4 text-sm text-accent-deep">
               <ShieldCheck size={17} className="mr-2 inline"/>
               {en ? 'Check your information and acknowledge any document warnings before submission.'

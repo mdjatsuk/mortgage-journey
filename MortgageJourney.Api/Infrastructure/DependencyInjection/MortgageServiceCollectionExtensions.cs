@@ -97,6 +97,7 @@ public static class MortgageServiceCollectionExtensions
         IConfiguration configuration)
     {
         services.AddSingleton<IMortgageAffordabilityService, MortgageAffordabilityService>();
+        services.AddSingleton<GuestScenarioSimulationEngine>();
         services.AddSingleton<IMortgageCalculationService, MortgageCalculationService>();
         services.AddSingleton<IBankAdapter, BankAAdapter>();
         services.AddSingleton<IBankAdapter, BankBAdapter>();

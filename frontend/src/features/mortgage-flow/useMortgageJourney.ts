@@ -60,6 +60,8 @@ function load<T>(key: string, fallback: T): T {
 
 function clearJourneyOnPageLoad() {
   Object.keys(localStorage).filter((key) => key.startsWith('kl.') && key !== 'kl.lang').forEach((key) => localStorage.removeItem(key))
+  // Keep the server-side conversation bound to exactly the same journey.
+  sessionStorage.removeItem('kl.copilotSession')
 }
 
 export function useMortgageJourney() {
