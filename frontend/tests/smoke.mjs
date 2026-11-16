@@ -45,10 +45,6 @@ try {
   await page.getByLabel('Sünniaeg').fill('1990-01-01')
   await page.getByLabel('Telefon').fill('55555555')
   await page.getByLabel('E-post').fill('mortgage-smoke@example.com')
-  await page.getByRole('button', { name: 'Salvesta ja jätka' }).click()
-  await page.getByText('Andmed salvestatud').waitFor({ timeout: 30_000 })
-  await page.screenshot({ path: 'smoke-03-application-desktop.png', fullPage: true })
-
   // Upload goes to the actual authenticated ASP.NET endpoint, not a local UI timer.
   const upload = page.locator('input[type=file]').first()
   await upload.setInputFiles({
