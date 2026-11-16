@@ -110,6 +110,29 @@ public sealed class GuestScenarioSimulationApiTests(DevelopmentApiFactory factor
     }
 
     [Fact]
+    public async Task BankBExposesRealModeledReasonForCheaperButIneligibleOffer()
+    {
+        using var client = factory.CreateClient();
+        using var created = await client.PostAsJsonAsync("/api/scenarios",new {
+            propertyPrice=220000, downPayment=33000,
+            loanPeriodYears=30, monthlyNetIncome=3000,
+            existingLoanPayments=0, otherMonthlyIncome=0
+        });
+        Assert.Equal(HttpStatusCode.Created,created.StatusCode);
+        using var record = await JsonDocument.ParseAsync(await created.Content.ReadAsStreamAsync());
+        var id=record.RootElement.GetProperty("id").GetGuid();
+        using var response=await client.PostAsync("/api/scenarios/"+id+"/offers",null);
+        Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+        using var body=await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        var offers=body.RootElement.GetProperty("offers").EnumerateArray().ToArray();
+        var bankB=offers.Single(o=>o.GetProperty("bankName").GetString()=="Bank B (Simulated)");
+        Assert.False(bankB.GetProperty("isEligible").GetBoolean());
+        Assert.Contains(bankB.GetProperty("conditions").EnumerateArray(),condition=>
+            condition.GetString()!.Contains("20 %"));
+        Assert.Equal(85m,bankB.GetProperty("affordability").GetProperty("estimatedLtvPercentage").GetDecimal());
+    }
+
+    [Fact]
     public async Task Affordability_ExposesBackendDstiLimitAndIneligibleOffers()
     {
         using var client = factory.CreateClient();

@@ -207,6 +207,87 @@ public sealed class MortgageConversationTests
         Assert.Empty(model.Contexts);
     }
 
+    [Fact]
+    public async Task InitialSentenceKeepsTallinnAndApartmentEvenIfModelOnlyExtractsPrice()
+    {
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Please confirm.","requiresConfirmation":true,"pendingField":null,"updates":[{"field":"kinnisvara_ostu_muugi_hind","value":"220000","operation":"set"}],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(), Language="et",
+            Message="Soovin osta Tallinnas 220 000 € korteri"
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data",response.Intent);
+        Assert.False(response.RequiresConfirmation);
+        Assert.Contains(response.Updates,x => x.Field=="kinnisvara_ostu_muugi_hind" && x.Value=="220000");
+        Assert.Contains(response.Updates,x => x.Field=="asukoht" && x.Value=="Tallinn");
+        Assert.Contains(response.Updates,x => x.Field=="kinnisvara_tyyp" && x.Value=="Korter");
+    }
+
+    [Fact]
+    public async Task ExplicitPropertyCorrectionRequiresSingleActionableConfirmation()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            Message="ma siiski tahan mitte ridaelamu vaid maja",
+            ExpectedField="igakuine_netosissetulek",
+            CurrentFields=new Dictionary<string,string> { ["kinnisvara_tyyp"]="Ridaelamu" }
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data",response.Intent);
+        Assert.True(response.RequiresConfirmation);
+        Assert.Equal("Maja",Assert.Single(response.Updates).Value);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task ImplausibleWhatIfDepositIsExplainedBeforeModelCall()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et",
+            Message="mis juhtub kui ma muudan sissemakse 400000 eur",
+            CurrentFields=new Dictionary<string,string> {
+                ["kinnisvara_ostu_muugi_hind"]="220000",
+                ["omafinantseering"]="33000"
+            }
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",response.Intent);
+        Assert.Contains("220000",response.Reply);
+        Assert.Contains("400000",response.Reply);
+        Assert.Empty(response.Updates);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task TallinnLocationDoesNotNeedModelConfirmation()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="et", ExpectedField="asukoht",
+            Message="Tallinn"
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data",response.Intent);
+        Assert.False(response.RequiresConfirmation);
+        Assert.Equal("Tallinn",Assert.Single(response.Updates).Value);
+        Assert.Empty(model.Contexts);
+    }
+
     private sealed class FakeModel(params string[] responses) : IMortgageGuidanceModelClient
     {
         public List<string> Contexts { get; } = [];

@@ -451,6 +451,21 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         await applyAnswer(t, expecting)
         return
       }
+      const bankQuestion = /\b(seb|luminor|swedbank)\b/i.exec(t)
+      if (bankQuestion && /miks|why|sob|eligible|tingimus|qualify|soovit/i.test(t)) {
+        const lastOffers = [...chat.msgs].reverse().find((m): m is BotMsg =>
+          m.from === 'bot' && Boolean(m.offers))?.offers
+        const offer = lastOffers?.list.find((x) =>
+          x.bankName.toLowerCase() === bankQuestion[1].toLowerCase())
+        if (offer) {
+          const reasons = translateAffordabilityReasons(offer, locale)
+          await say({ text: offerPassesChecks(offer)
+            ? (locale === 'et' ? 'See pakkumine läbib praegu näitlikud tingimused.' : 'This offer passes the current modeled checks.')
+            : (locale === 'et' ? `${offer.bankName} ei vasta eelhindamise tingimustele. ` : `${offer.bankName} does not meet the preliminary conditions. `) +
+                reasons.join(' ') }, 160)
+          return
+        }
+      }
       let interpretation
       try {
         interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current)
@@ -507,14 +522,14 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         await say({ text: invalid + (expecting ? '\n\n' + questionText(expecting) : '') }, 150)
         return
       }
-      if (changesExisting || interpretation.requiresConfirmation) {
+      if (changesExisting) {
         setPending({ text: t, expected: expecting, parsed })
         await say({ text: (locale === 'et' ? 'Palun kinnita järgmised andmed:' : 'Please confirm these details:') +
           '\n\n' + parsed.found.map((key) =>
             fieldLabel(key) + ': ' + localizedValue(key, field(key).show(candidate))).join('\n') }, 160)
         return
       }
-      await applyAnswer(t, expecting, parsed, interpretation.reply)
+      await applyAnswer(t, expecting, parsed)
     } finally {
       setBusy(false)
     }
