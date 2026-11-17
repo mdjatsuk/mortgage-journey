@@ -162,6 +162,14 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     setSaved(false)
     setReview(null)
     setError('')
+    setWarningConsent(false)
+    setConsent(false)
+  }
+
+  const editApplicantName = () => {
+    setStep(0)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    requestAnimationFrame(() => document.getElementById('app-lastName')?.focus())
   }
 
   const saveDetails = async () => {
@@ -212,8 +220,11 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       // the documents step remains available from the progress navigation.
       setStep(Object.keys(uploadedIds).length ? 2 : 1)
       await refresh()
+      // Always re-compare existing AI evidence with the corrected personal
+      // details. The backend reuses reliable extracted facts rather than
+      // calling the AI model again or copying the document name into identity.
       for (const [docKey, documentId] of Object.entries(uploadedIds)) {
-        if (pendingAnalysis[docKey]) await analyzeDocument(docKey, documentId)
+        await analyzeDocument(docKey, documentId, true)
       }
     } catch (failure) {
       setError(localizeBackendError(failure, locale))
@@ -235,7 +246,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       : `Dokument: ${kind}. Töötaja: ${name}. Netosissetulek: ${income}. ${differences.length ? `Kontrolli ${differences.length} erinevust.` : 'Tuvastatud andmed vastavad võimaluse korral taotlusele.'}`
   }
 
-  const analyzeDocument = async (docKey: string, documentId: string) => {
+  const analyzeDocument = async (docKey: string, documentId: string, silent = false) => {
     try {
       const analysis = await request<DocumentAnalysis>('/documents/' + documentId + '/analyze', { method: 'POST' })
       setAnalyses((current) => ({ ...current, [docKey]: analysis }))
@@ -248,14 +259,14 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           ? (en ? 'Uploaded; this document type cannot be analyzed.' : 'Fail üles laaditud; seda dokumendiliiki ei saa analüüsida.')
           : (en ? 'Analysis available below.' : 'Analüüsi tulemused on allpool.'),
       } : doc))
-      onDocumentMessage?.(describe(analysis))
+      if (!silent) onDocumentMessage?.(describe(analysis))
     } catch (failure) {
       const message = localizeBackendError(failure, locale)
       setPendingAnalysis((current) => ({ ...current, [docKey]: false }))
       setDocs((current) => current.map((doc) => doc.id === docKey ? {
         ...doc, status: 'uploaded', feedback: en ? 'Uploaded; AI analysis unavailable.' : 'Fail üles laaditud; AI-analüüs ei ole saadaval.',
       } : doc))
-      onDocumentMessage?.(en ? 'The document was uploaded, but automatic analysis is unavailable.' : 'Dokument laaditi üles, kuid automaatne analüüs ei ole saadaval.')
+      if (!silent) onDocumentMessage?.(en ? 'The document was uploaded, but automatic analysis is unavailable.' : 'Dokument laaditi üles, kuid automaatne analüüs ei ole saadaval.')
       setError(message)
     }
     await refresh()
@@ -321,6 +332,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       if (chosen?.id) await api.selectOffer(id, chosen.id)
       const updatedReview = await request<ReviewResult>('/review')
       setReview(updatedReview)
+      setWarningConsent(false)
       setSaved(true)
       setStep(2)
       setOfferReassessment({
@@ -329,11 +341,12 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         oldIncome: originalIncome,
         newIncome: amount,
       })
-      // All previous document analyses refer to the original income. Keep their
-      // evidence visible, but let backend review mark them stale where appropriate.
-      setAnalyses((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [
-        key, value === analysis ? { ...value, suggestedChanges: [] } : value,
-      ])))
+      // Recompare every saved document against the newly declared income.
+      // Other documents may legitimately show conflicting figures; never
+      // silently treat a single document as proof of the user's income.
+      for (const [docKey, documentId] of Object.entries(uploadedIds)) {
+        await analyzeDocument(docKey, documentId, true)
+      }
       if (chosen) {
         onDocumentMessage?.(en
           ? 'Confirmed the updated income. The bank offer and affordability test were recalculated.'
@@ -466,6 +479,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           <div className="h-full rounded-full bg-accent transition-all duration-300" style={{width: ((step + 1) / 3 * 100) + '%'}} />
         </div>
       </nav>
+      {error && step !== 0 && <p role="alert" className="mb-4 rounded-xl border border-red-400 bg-white p-3 text-sm text-red-700">{error}</p>}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(265px,330px)]">
         <section aria-label={en ? 'Application form and review' : 'Taotluse vorm ja kontroll'} className="min-w-0 space-y-5">
           {step === 0 && <>
@@ -529,6 +543,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
               </summary>
               <div className="px-3 pb-3">
       <DocumentUploadCard locale={locale} docs={docs} busy={busy} saved={saved} analyses={analyses}
+        declaredMonthlyIncome={app.igakuine_netosissetulek} onEditApplicant={editApplicantName}
         upload={upload} applySuggestedIncome={applySuggestedIncome}/>
               </div>
             </details>
@@ -540,6 +555,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
                 : 'Lisa dokumendid. Automaatne analüüs on saadaval ainult sissetuleku tõenditele.'}
             </div>
       <DocumentUploadCard locale={locale} docs={docs} busy={busy} saved={saved} analyses={analyses}
+        declaredMonthlyIncome={app.igakuine_netosissetulek} onEditApplicant={editApplicantName}
         upload={upload} applySuggestedIncome={applySuggestedIncome}/>
             <div className="flex flex-wrap justify-between gap-3">
               <Button variant="soft" onClick={() => changeStep(0)}><ArrowLeft size={16}/>{en ? 'Back' : 'Tagasi'}</Button>
