@@ -1103,7 +1103,7 @@ function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Re
   const ex = openOffer && explainOffer(openOffer, list, openOffer.bankName === rec.bankName, locale)
   return (
     <div className="space-y-3 font-sans">
-      <p className="text-xs text-muted">{locale === 'et' ? 'Näitlikud arvutused, mitte pankade kinnitatud pakkumised.' : 'Illustrative calculations, not confirmed bank offers.'}</p>
+      <p className="text-xs font-medium text-muted">{locale === 'et' ? 'Ainult simulatsioon: Luminori, SEB ja Swedbanki nimed tähistavad näidismudeleid, mitte nende pankade päris pakkumisi.' : 'Simulation only: Luminor, SEB and Swedbank are labels for demonstration models, not real offers from those banks.'}</p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {sorted.map((o) => {
           const top = o.bankName === rec.bankName

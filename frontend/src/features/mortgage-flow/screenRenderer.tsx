@@ -5,7 +5,7 @@ import { FinalApplication } from '../../screens/FinalApplication'
 import { Intake } from '../../screens/Intake'
 import { Landing, Login } from '../../screens/Start'
 import type { Screen } from './useMortgageJourney'
-import { createAuthenticatedApplication } from '../../lib/api'
+import { createAuthenticatedApplication, getApiToken } from '../../lib/api'
 
 export type ScreenRenderProps = {
   screen: Screen
@@ -74,7 +74,9 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
             setChosen(bank)
             localStorage.setItem('kl.preferredBank', bank)
             setAppState('decided')
-            setScreen('login')
+            // An existing authenticated application already belongs to this
+            // user. Preserve its documents and skip a redundant demo login.
+            setScreen(getApiToken() && localStorage.getItem('kl.apiId') ? 'application' : 'login')
           }}
           onDocsStage={() => setAppState('collecting_documents')}
           onDone={() => setScreen('login')}
