@@ -711,7 +711,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
               <div key={m.id} className="fade-up flex gap-3">
                 <AgentAvatar id="intake" size={32} />
                 <div className="min-w-0 max-w-[88%] space-y-3">
-                  <div className="whitespace-pre-line rounded-2xl rounded-tl-md bg-canvas px-4 py-3 leading-relaxed">{m.typing ? <Typing /> : m.text}</div>
+                  <div className="whitespace-pre-line rounded-2xl rounded-tl-md bg-canvas px-4 py-3 leading-relaxed">{m.typing ? <Typing locale={locale} /> : m.text}</div>
                   {!!m.found?.length && (
                     <div className="flex flex-wrap gap-1.5">
                       {m.found.map((k) => (
@@ -760,7 +760,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           {busy && !lastBot?.typing && (
             <div className="flex gap-3">
               <AgentAvatar id="intake" size={32} />
-              <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-3"><Typing /></div>
+              <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-3"><Typing locale={locale} /></div>
             </div>
           )}
           <div ref={end} />
@@ -945,7 +945,7 @@ function KnownRow({ label, value, required, locale, flash, issue, onEdit }: { la
         <button type="button" onClick={() => (setV(''), setEditing(true))} className="group flex w-full items-center gap-2 text-left" aria-label={(locale === 'et' ? 'Muuda välja: ' : 'Edit field: ') + label}>
           <span className={cx('grid size-5 shrink-0 place-items-center rounded-full', value ? 'bg-accent text-white' : 'border border-dashed border-[#c9c3b5]')}>{value && <Check size={12} strokeWidth={3} />}</span>
           <span className="text-sm text-muted">{label}</span>
-          {value ? <span className={cx('ml-auto truncate text-right text-sm font-semibold tabular-nums', flash && 'fade-up')}>{value}</span> : <span className="ml-auto text-sm text-[#a39d90]">{required ? (locale === 'et' ? 'puudu' : 'missing') : (locale === 'et' ? 'valikuline' : 'optional')}</span>}
+          {value ? <span className={cx('ml-auto truncate text-right text-sm font-semibold tabular-nums', flash && 'fade-up')}>{value}</span> : <span className="ml-auto text-sm text-muted">{required ? (locale === 'et' ? 'puudu' : 'missing') : (locale === 'et' ? 'valikuline' : 'optional')}</span>}
           <Pencil size={13} className="shrink-0 text-muted opacity-0 transition group-hover:opacity-100" />
         </button>
       )}

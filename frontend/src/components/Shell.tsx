@@ -170,7 +170,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
               <AgentAvatar id={m.agent!} size={28} />
               <div className="min-w-0">
                 <p className="mb-1 text-xs font-medium text-muted">{copy.agentNames[m.agent!]}</p>
-                <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-2.5 leading-relaxed">{m.typing ? <Typing /> : m.text}</div>
+                <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-2.5 leading-relaxed">{m.typing ? <Typing locale={locale} /> : m.text}</div>
               </div>
             </div>
           ),

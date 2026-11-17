@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, HelpCircle, AlertTriangle, BookOpenText, FileSearch, LineChart, MessageCircleQuestion } from 'lucide-react'
 import type { AgentId } from '../data'
+import type { Locale } from '../i18n'
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -154,12 +155,13 @@ export function AgentAvatar({ id, size = 36 }: { id: AgentId; size?: number }) {
   )
 }
 
-export function Typing() {
+export function Typing({ locale = 'et' }: { locale?: Locale }) {
   return (
-    <span className="typing inline-flex gap-1" aria-label="kirjutab">
-      <span className="size-1.5 rounded-full bg-current" />
-      <span className="size-1.5 rounded-full bg-current" />
-      <span className="size-1.5 rounded-full bg-current" />
+    <span className="typing inline-flex gap-1" role="status">
+      <span className="sr-only">{locale === 'en' ? 'Assistant is typing' : 'Assistent kirjutab'}</span>
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
     </span>
   )
 }
