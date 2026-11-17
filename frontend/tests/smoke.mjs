@@ -117,11 +117,12 @@ try {
   assert.ok(mobileWidths[0] <= mobileWidths[1] + 2, 'Mobile should not horizontally overflow')
   await page.screenshot({ path: 'smoke-05-home-mobile-en.png', fullPage: true })
   for (const message of [
-    'An apartment in Tallinn costs 180000 euros.',
+    "I'd like to buy a house",
+    'A house in Tallinn costs 180000 euros.',
     'Down payment 36000 euros.',
     'My net income is 3000 EUR.',
     'No loans.',
-    '25 years.',
+    '30 years.',
   ]) {
     await page.getByRole('textbox', { name: 'Question for the assistant' }).first().fill(message)
     await page.getByRole('button', { name: 'Send', exact: true }).first().click()
@@ -129,6 +130,17 @@ try {
   }
   await page.getByRole('button', { name: 'Calculate offers', exact: true }).first().click()
   await page.getByRole('button', { name: /Choose (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 20_000 })
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).laenu_tahtaeg_aastates), 30,
+    'A direct 30 years answer must be recorded without a premature what-if')
+  const compareInput = page.getByRole('textbox', { name: 'Question for the assistant' }).first()
+  await compareInput.fill('I would like to compare 10 years and 30 years')
+  await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+  await page.getByText('Mortgage what-if analysis', { exact: true }).waitFor({ timeout: 30_000 })
+  await page.getByText('Monthly payment change', { exact: true }).waitFor()
+  await page.getByText('Interest cost change', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Use this alternative' }).waitFor()
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).laenu_tahtaeg_aastates), 30,
+    'The what-if comparison must not mutate the confirmed loan term')
   await auditAccessibility(page, 'offers-en-mobile')
   await page.screenshot({ path: 'smoke-06-mobile-english-offers.png', fullPage: true })
 
