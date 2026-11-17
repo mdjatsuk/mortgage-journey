@@ -101,6 +101,22 @@ try {
       verdict: amount === 5500 && after.igakuine_netosissetulek === 5000
         ? 'PASS' : 'BUG_REPRODUCED',
     })
+    // "Compare" must be read-only. Without an explicit "what if" token,
+    // the offline fallback may misinterpret comparison terms as confirmed
+    // scenario changes, even after offers were calculated.
+    await send('Compare property price 350k and term 10 years')
+    const afterComparison = await app()
+    findings.push({
+      case: 'READ_ONLY_COMPARISON_DOES_NOT_COMMIT_NEW_PRICE_OR_TERM',
+      expected: { price: 300000, term: 30 },
+      actual: {
+        price: afterComparison.kinnisvara_ostu_muugi_hind,
+        term: afterComparison.laenu_tahtaeg_aastates,
+        originalOffersStillAvailable: Boolean(await page.evaluate(() => localStorage.getItem('kl.scenarioId'))),
+      },
+      verdict: afterComparison.kinnisvara_ostu_muugi_hind === 300000 &&
+        afterComparison.laenu_tahtaeg_aastates === 30 ? 'PASS' : 'BUG_REPRODUCED',
+    })
   } else findings.push({case:'SIMULATION_BASELINE',verdict:'BLOCKED',actual:'No Calculate offers control'})
   console.log('REVIEW_EDGE_CASE_RESULTS', JSON.stringify(findings, null, 2))
 } catch (error) {
