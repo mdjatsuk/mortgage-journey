@@ -456,6 +456,31 @@ public sealed class MortgageConversationTests
         Assert.Empty(model.Contexts);
     }
 
+    [Theory]
+    [InlineData("Home price is 300k and my monthly net income is 5000", "igakuine_netosissetulek")]
+    [InlineData("I want an apartment; home price is 300k", "kinnisvara_tyyp")]
+    public async Task Audit_MultiFactMessageMustNotDiscardExplicitField(
+        string message, string expectedField)
+    {
+        // The language model deliberately returns BOTH facts. The hard-coded
+        // "namedPrice" shortcut currently intercepts this sentence first.
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Recorded.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"kinnisvara_ostu_muugi_hind","value":"300000","operation":"set"},{"field":"igakuine_netosissetulek","value":"5000","operation":"set"},{"field":"kinnisvara_tyyp","value":"Korter","operation":"set"}],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var controller = new MortgageConversationController(
+            model,null!,null!,new MortgageConversationMemory(),
+            NullLogger<MortgageConversationController>.Instance);
+        var response = await controller.Turn(new ConversationTurnRequest {
+            SessionId = Guid.NewGuid(), Language = "en",
+            ExpectedField = "kinnisvara_ostu_muugi_hind",
+            Message = message
+        },CancellationToken.None);
+        var interpreted = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal("provide_data", interpreted.Intent);
+        Assert.Contains(interpreted.Updates, update => update.Field == "kinnisvara_ostu_muugi_hind");
+        Assert.Contains(interpreted.Updates, update => update.Field == expectedField);
+    }
+
     private sealed class FakeModel(params string[] responses) : IMortgageGuidanceModelClient
     {
         public List<string> Contexts { get; } = [];
