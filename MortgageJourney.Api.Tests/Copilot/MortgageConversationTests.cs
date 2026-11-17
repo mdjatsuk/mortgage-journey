@@ -171,6 +171,58 @@ public sealed class MortgageConversationTests
         Assert.Empty(model.Contexts);
     }
 
+    [Theory]
+    [InlineData("I'd like to buy a house", "Maja")]
+    [InlineData("id like to buy a house", "Maja")]
+    [InlineData("I want to buy an apartment", "Korter")]
+    [InlineData("Soovin osta maja", "Maja")]
+    public async Task ShortHousePurchaseStatementRecordsTypeWithoutRepeatingQuestion(string message, string type)
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var response = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Language = "en",
+            ExpectedField = "kinnisvara_ostu_muugi_hind", Message = message
+        },CancellationToken.None);
+        var result = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal("provide_data",result.Intent);
+        Assert.False(result.RequiresConfirmation);
+        Assert.Equal("kinnisvara_tyyp",Assert.Single(result.Updates).Field);
+        Assert.Equal(type,Assert.Single(result.Updates).Value);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Theory]
+    [InlineData("30 years", "30")]
+    [InlineData("10 years", "10")]
+    [InlineData("25 aastat", "25")]
+    public async Task ShortLoanTermAnswerIsSavedNotMistakenForWhatIf(string message, string years)
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var response = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Language = "en",
+            ExpectedField = "laenu_tahtaeg_aastates", Message = message,
+            CurrentFields = new Dictionary<string,string>
+            {
+                ["kinnisvara_ostu_muugi_hind"] = "300000",
+                ["omafinantseering"] = "120000",
+            }
+        },CancellationToken.None);
+        var result = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(response.Result).Value);
+        Assert.Equal("provide_data",result.Intent);
+        Assert.Null(result.Simulation);
+        Assert.Equal(years,Assert.Single(result.Updates).Value);
+        Assert.Equal("laenu_tahtaeg_aastates",Assert.Single(result.Updates).Field);
+        Assert.Empty(model.Contexts);
+    }
+
     [Fact]
     public async Task InitialSentenceCapturesHouseEvenWhenModelOnlyExtractsPrice()
     {

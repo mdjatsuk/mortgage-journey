@@ -259,6 +259,72 @@ public sealed class MortgageConversationController(
                                 previous is not null && previous != priceString);
                         }
                     }
+                    // Short natural-language statements of the property type are
+                    // facts, not generic mortgage questions. Do not force the
+                    // user to repeat "I'd like to buy a house".
+                    if (restriction is null && !Regex.IsMatch(message, @"\d") &&
+                        !Regex.IsMatch(message, @"\b(not|don't|ei taha|mitte)\b") &&
+                        Regex.IsMatch(message,
+                            @"\b(?:buy|buying|purchase|looking\s+for|osta|ostan|soovin\s+osta)\s+(?:(?:a|an|the|ühe|ühte)\s+)?(house|apartment|flat|maja|korter|ridaelamu)\b",
+                            RegexOptions.IgnoreCase))
+                    {
+                        var declaredType = Regex.Match(message,
+                            @"\b(house|apartment|flat|maja|korter|ridaelamu)\b",
+                            RegexOptions.IgnoreCase).Value;
+                        var propertyType = declaredType is "house" or "maja"
+                            ? "Maja" : declaredType is "apartment" or "flat" or "korter"
+                                ? "Korter" : "Ridaelamu";
+                        var previousType = request.CurrentFields?.GetValueOrDefault("kinnisvara_tyyp");
+                        if (previousType != propertyType)
+                            restriction = new("provide_data", "",
+                                [new MortgageIntakeUpdate("kinnisvara_tyyp",propertyType)],
+                                previousType is not null);
+                    }
+                    // "30 years" answers the term question even if the language
+                    // model erroneously classifies it as a what-if request.
+                    var singleTerm = Regex.Match(message,
+                        @"^\s*(?<years>\d{1,2})\s*(?:years?|yrs?|aastat?|aastaks)\s*[.!]?\s*$",
+                        RegexOptions.IgnoreCase);
+                    if (restriction is null &&
+                        request.ExpectedField == "laenu_tahtaeg_aastates" &&
+                        singleTerm.Success &&
+                        int.TryParse(singleTerm.Groups["years"].Value,out var years) &&
+                        years is >= 1 and <= 30)
+                    {
+                        var previousTerm = request.CurrentFields?.GetValueOrDefault("laenu_tahtaeg_aastates");
+                        var recorded = years.ToString(CultureInfo.InvariantCulture);
+                        restriction = new("provide_data", "",
+                            [new MortgageIntakeUpdate("laenu_tahtaeg_aastates",recorded)],
+                            previousTerm is not null && previousTerm != recorded);
+                    }
+                    // Explicit comparison of two loan terms is a read-only
+                    // calculation, not a change to the currently selected term.
+                    if (restriction is null && pending is null && request.ScenarioId is Guid termScenario &&
+                        Regex.IsMatch(message, @"\b(compare|comparison|versus|vs|võrdle|võrdlus)\b",
+                            RegexOptions.IgnoreCase) &&
+                        Regex.IsMatch(message, @"\b(years?|yrs?|term|aastat?|aastaks|periood)\b",
+                            RegexOptions.IgnoreCase))
+                    {
+                        var terms = Regex.Matches(message,
+                                @"(?<!\d)\d{1,2}(?!\d|\s*%)")
+                            .Select(match => int.Parse(match.Value,CultureInfo.InvariantCulture))
+                            .Where(term => term is >= 1 and <= 30)
+                            .Distinct().ToArray();
+                        if (terms.Length == 2)
+                        {
+                            var compared = simulator.Simulate(termScenario,
+                                new GuestWhatIfRequest { TermAlternatives = terms });
+                            restriction = compared.Value is null
+                                ? new("clarify",request.Language == "et"
+                                    ? "Neid laenuperioode ei saanud võrrelda. Kontrolli sisestatud andmeid."
+                                    : "Could not compare these loan terms. Check your scenario details.",
+                                    [],false)
+                                : new("what_if",request.Language == "et"
+                                    ? $"Võrdlesin {terms[0]} ja {terms[1]} aasta laenu samadel tingimustel. Algset stsenaariumi ei muudetud."
+                                    : $"Compared {terms[0]} and {terms[1]} years using the same loan and bank assumptions. Your original term was not changed.",
+                                    [],false,compared.Value);
+                        }
+                    }
                     // A legal property type is a closed enum. When the user clearly states
                     // "maja", "korter", etc., accept it without another LLM confirmation loop.
                     // An existing type correction still requires explicit UI confirmation.

@@ -2,7 +2,7 @@ import type { Application } from '../data'
 import type { Locale } from '../i18n'
 import type { FieldKey, Extraction } from './extract'
 import { scenarioFields } from './validate'
-import { getApiToken, type GuestSimulation } from './api'
+import { displayBankName, getApiToken, type GuestSimulation } from './api'
 
 export type IntakeIntent = 'provide_data' | 'question' | 'what_if' | 'clarify'
 export type IntakeInterpretation = {
@@ -78,12 +78,21 @@ export async function askMortgageGuidance(message: string, language: Locale): Pr
   return ((await response.json()) as { message: string }).message
 }
 
-function mapConversationOffer(offer: import('./api').ApiOffer): import('./api').ApiOffer {
-  const names: Record<string,string> = {
-    'Bank A (Simulated)': 'Luminor', 'Bank B (Simulated)': 'SEB',
-    'Bank C (Simulated)': 'Swedbank',
+// Conversation responses can contain the raw backend scenario-offer schema
+// (totalInterestRate/loanPeriodYears), unlike /scenarios API calls which
+// are normalized by api.ts. Normalize both formats before rendering what-if.
+function mapConversationOffer(offer: import('./api').ApiOffer & {
+  totalInterestRate?: number; loanPeriodYears?: number
+}): import('./api').ApiOffer {
+  const interestRate = offer.interestRate ?? offer.totalInterestRate
+  const loanTermYears = offer.loanTermYears ?? offer.loanPeriodYears
+  if (interestRate == null || loanTermYears == null) throw new Error('INVALID_SIMULATION_OFFER')
+  return {
+    ...offer,
+    bankName: displayBankName(offer.bankName),
+    interestRate,
+    loanTermYears,
   }
-  return { ...offer, bankName: names[offer.bankName] ?? offer.bankName }
 }
 
 /** Model proposes values; deterministic client and server validation decide whether they can be used. */

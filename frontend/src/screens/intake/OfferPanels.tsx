@@ -4,7 +4,7 @@ import { BANKS, type Bank } from '../../data'
 import { Button, cx } from '../../components/ui'
 import { eur, pct } from '../../lib/loan'
 import { appCopy, type Locale } from '../../i18n'
-import { offerPassesChecks, translateAffordabilityReasons, type ApiOffer, type Recommendation, type Simulation, type GuestSimulation } from '../../lib/api'
+import { offerPassesChecks, translateAffordabilityReasons, type ApiOffer, type Recommendation, type Simulation } from '../../lib/api'
 
 export function SendCard({ locale, onSend, onReview }: { locale: Locale; onSend: (b: Bank[]) => void; onReview: () => void }) {
   const [banks, setBanks] = useState<Bank[]>([...BANKS])
@@ -154,75 +154,8 @@ export function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; 
   )
 }
 
-export function GuestSimCard({ baseline, simulated, alternatives, inputs, suggestedDownPayment, locale, onApply }: GuestSimulation & {
-  locale: Locale
-  onApply: (inputs: import('../../lib/api').GuestScenarioInputs) => void
-}) {
-  const en = locale === 'en'
-  const money = (n: number) => eur(n)
-  const format = (offer: ApiOffer) => ({
-    month: money(offer.monthlyPayment),
-    total: money(offer.totalRepayment),
-    dsti: offer.affordability?.dstiPercentage?.toFixed(1) ?? '—',
-    ltv: offer.affordability?.estimatedLtvPercentage?.toFixed(1) ?? '—',
-  })
-  const renderRows = (results: ApiOffer[], title: string) => (
-    <div className="space-y-2">
-      <p className="text-sm font-semibold text-accent-deep">{title}</p>
-      {results.map((offer) => {
-        const before = baseline.find((item) => item.bankName === offer.bankName)
-        if (!before) return null
-        const a = format(offer)
-        const delta = offer.monthlyPayment - before.monthlyPayment
-        return <div key={offer.bankName} className="rounded-xl border border-line bg-white p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <strong>{offer.bankName}</strong>
-            <span className="tabular-nums font-semibold">{money(before.monthlyPayment)} → {a.month}</span>
-          </div>
-          <p className="mt-1 text-xs text-muted">
-            {en ? 'Monthly change' : 'Kuumakse muutus'}: {delta > 0 ? '+' : delta < 0 ? '−' : ''}{money(Math.abs(delta))}
-          </p>
-          <div className="mt-2 grid grid-cols-2 gap-2 border-t border-line pt-2 text-xs sm:grid-cols-3">
-            <span>{en ? 'Total repayment' : 'Kogutagasimakse'}: <strong>{a.total}</strong></span>
-            <span>DSTI: <strong>{a.dsti}%</strong></span>
-            <span>LTV: <strong>{a.ltv}%</strong></span>
-          </div>
-          {!offerPassesChecks(offer) && <p className="mt-2 text-xs font-medium text-bad">
-            {translateAffordabilityReasons(offer, locale).join(' ') ||
-              (en ? 'Preliminary checks not passed.' : 'Esialgsed tingimused ei ole täidetud.')}
-          </p>}
-        </div>
-      })}
-    </div>
-  )
-  return (
-    <div className="space-y-4 rounded-2xl border border-accent/30 bg-accent-soft/40 p-4 text-sm">
-      <div>
-        <h3 className="font-semibold">{en ? 'What-if comparison (inputs unchanged)' : 'Mis siis, kui? Võrdlus (andmeid ei muudetud)'}</h3>
-        <p className="mt-1 text-xs text-muted">{en
-          ? 'Backend calculations only. Your original scenario has not changed.'
-          : 'Arvutused põhinevad backend-andmetel. Sinu algset stsenaariumi ei muudetud.'}</p>
-      </div>
-      {renderRows(simulated, en ? 'Alternative scenario' : 'Alternatiivne stsenaarium')}
-      {alternatives?.map((option) => <div key={option.loanPeriodYears} className="space-y-2">
-        {renderRows(option.offers, en ? option.loanPeriodYears + '-year term' : option.loanPeriodYears + ' aasta pikkune laen')}
-        {inputs && <Button variant="soft" className="w-full" onClick={() => onApply({
-          ...inputs, loanPeriodYears: option.loanPeriodYears,
-        })}>{en ? 'Use ' + option.loanPeriodYears + ' years' : 'Vali ' + option.loanPeriodYears + ' aastat'}</Button>}
-      </div>)}
-      {suggestedDownPayment != null && <p className="rounded-xl bg-white p-3 text-sm">
-        {en ? 'Estimated down payment for the target monthly payment' : 'Hinnanguline sissemakse soovitud kuumakse saavutamiseks'}:
-        <strong> {money(suggestedDownPayment)}</strong>
-      </p>}
-      {inputs && <Button className="w-full" onClick={() => onApply(inputs)}>
-        {en ? 'Apply this scenario' : 'Rakenda see stsenaarium'}
-      </Button>}
-      <p className="text-xs text-muted">{en
-        ? 'Indicative simulations are not binding lender offers or loan approvals.'
-        : 'Näitlikud arvutused ei ole pankade siduvad pakkumised ega laenuotsused.'}</p>
-    </div>
-  )
-}
+// The visual comparison lives in its own self-contained interactive component.
+export { WhatIfComparison as GuestSimCard } from './WhatIfComparison'
 
 export function SimCard({ result, base, locale }: { result: Simulation; base: number; locale: Locale }) {
   const best = Math.min(...result.offers.map((o) => o.monthlyPayment))
