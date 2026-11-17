@@ -262,14 +262,14 @@ public sealed class MortgageConversationController(
                     // Short natural-language statements of the property type are
                     // facts, not generic mortgage questions. Do not force the
                     // user to repeat "I'd like to buy a house".
-                    if (restriction is null && !Regex.IsMatch(message, @"\\d") &&
-                        !Regex.IsMatch(message, @"\\b(not|don't|ei taha|mitte)\\b") &&
+                    if (restriction is null && !Regex.IsMatch(message, @"\d") &&
+                        !Regex.IsMatch(message, @"\b(not|don't|ei taha|mitte)\b") &&
                         Regex.IsMatch(message,
-                            @"\\b(?:buy|buying|purchase|looking\\s+for|osta|ostan|soovin\\s+osta)\\s+(?:(?:a|an|the|ühe|ühte)\\s+)?(house|apartment|flat|maja|korter|ridaelamu)\\b",
+                            @"\b(?:buy|buying|purchase|looking\s+for|osta|ostan|soovin\s+osta)\s+(?:(?:a|an|the|ühe|ühte)\s+)?(house|apartment|flat|maja|korter|ridaelamu)\b",
                             RegexOptions.IgnoreCase))
                     {
                         var declaredType = Regex.Match(message,
-                            @"\\b(house|apartment|flat|maja|korter|ridaelamu)\\b",
+                            @"\b(house|apartment|flat|maja|korter|ridaelamu)\b",
                             RegexOptions.IgnoreCase).Value;
                         var propertyType = declaredType is "house" or "maja"
                             ? "Maja" : declaredType is "apartment" or "flat" or "korter"
@@ -283,7 +283,7 @@ public sealed class MortgageConversationController(
                     // "30 years" answers the term question even if the language
                     // model erroneously classifies it as a what-if request.
                     var singleTerm = Regex.Match(message,
-                        @"^\\s*(?<years>\\d{1,2})\\s*(?:years?|yrs?|aastat?|aastaks)\\s*[.!]?\\s*$",
+                        @"^\s*(?<years>\d{1,2})\s*(?:years?|yrs?|aastat?|aastaks)\s*[.!]?\s*$",
                         RegexOptions.IgnoreCase);
                     if (restriction is null &&
                         request.ExpectedField == "laenu_tahtaeg_aastates" &&
@@ -300,13 +300,13 @@ public sealed class MortgageConversationController(
                     // Explicit comparison of two loan terms is a read-only
                     // calculation, not a change to the currently selected term.
                     if (restriction is null && pending is null && request.ScenarioId is Guid termScenario &&
-                        Regex.IsMatch(message, @"\\b(compare|comparison|versus|vs|võrdle|võrdlus)\\b",
+                        Regex.IsMatch(message, @"\b(compare|comparison|versus|vs|võrdle|võrdlus)\b",
                             RegexOptions.IgnoreCase) &&
-                        Regex.IsMatch(message, @"\\b(years?|yrs?|term|aastat?|aastaks|periood)\\b",
+                        Regex.IsMatch(message, @"\b(years?|yrs?|term|aastat?|aastaks|periood)\b",
                             RegexOptions.IgnoreCase))
                     {
                         var terms = Regex.Matches(message,
-                                @"(?<!\\d)\\d{1,2}(?!\\d|\\s*%)")
+                                @"(?<!\d)\d{1,2}(?!\d|\s*%)")
                             .Select(match => int.Parse(match.Value,CultureInfo.InvariantCulture))
                             .Where(term => term is >= 1 and <= 30)
                             .Distinct().ToArray();
