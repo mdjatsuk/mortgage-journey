@@ -244,9 +244,21 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       ? `${fields.netIncome.amount} ${fields.netIncome.currency ?? ''} / ${fields.netIncome.period ?? ''}`
       : (en ? 'not found' : 'puudub')
     const differences = analysis.comparisonResults.filter((c) => c.status !== 'match')
-    return en
+    const nameDiffers = differences.some((item) => item.fieldPath === 'personalInfo')
+    const incomeDiffers = differences.some((item) => item.fieldPath === 'employmentInfo.monthlyNetIncome')
+    const nextAction = nameDiffers
+      ? (en
+        ? 'Open Documents and select "Edit applicant name" if your application has a typo. The document cannot change your identity automatically.'
+        : 'Ava Dokumendid ja vali „Paranda taotleja nime“, kui taotluses on kirjaviga. Dokument ei muuda sinu isikuandmeid automaatselt.')
+      : incomeDiffers
+        ? (en
+          ? 'Open Documents and select "Edit declared income" or confirm the suggested amount after reviewing the evidence.'
+          : 'Ava Dokumendid ja vali „Muuda deklareeritud sissetulekut“ või kinnita pärast kontrollimist soovitatud summa.')
+        : ''
+    const summary = en
       ? `Document recognized: ${kind}. Employee: ${name}. Net income: ${income}. ${differences.length ? `Found ${differences.length} item(s) to review.` : 'Entered values match the extracted evidence where available.'}`
       : `Dokument: ${kind}. Töötaja: ${name}. Netosissetulek: ${income}. ${differences.length ? `Kontrolli ${differences.length} erinevust.` : 'Tuvastatud andmed vastavad võimaluse korral taotlusele.'}`
+    return nextAction ? summary + ' ' + nextAction : summary
   }
 
   const analyzeDocument = async (docKey: string, documentId: string, silent = false) => {
