@@ -68,6 +68,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [step, setStep] = useState<0 | 1 | 2>(0)
+  const [returnToDocumentsAfterEdit, setReturnToDocumentsAfterEdit] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [consent, setConsent] = useState(false)
   const [warningConsent, setWarningConsent] = useState(false)
@@ -167,6 +168,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   }
 
   const editApplicantName = () => {
+    setReturnToDocumentsAfterEdit(true)
     setStep(0)
     window.scrollTo({ top: 0, behavior: 'smooth' })
     requestAnimationFrame(() => document.getElementById('app-lastName')?.focus())
@@ -218,7 +220,8 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       setSaved(true)
       // Early attachments are supported. If already attached, move to review;
       // the documents step remains available from the progress navigation.
-      setStep(Object.keys(uploadedIds).length ? 2 : 1)
+      setStep(returnToDocumentsAfterEdit ? 1 : Object.keys(uploadedIds).length ? 2 : 1)
+      setReturnToDocumentsAfterEdit(false)
       await refresh()
       // Always re-compare existing AI evidence with the corrected personal
       // details. The backend reuses reliable extracted facts rather than
