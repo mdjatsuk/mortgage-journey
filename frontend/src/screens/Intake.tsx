@@ -10,6 +10,7 @@ import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type F
 import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, simulateGuestScenario, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
 import { appCopy, type Locale } from '../i18n'
 import { localizePropertyType } from '../lib/propertyType'
+import { localizeServerIssue, localizeBackendError } from '../lib/serverMessages'
 import { recommendIndicativeOffers } from './intake/recommendation'
 import { SendCard, OffersCard, GuestSimCard, SimCard } from './intake/OfferPanels'
 
@@ -18,7 +19,6 @@ type Props = {
   app: Application
   set: (patch: Partial<Application>) => void
   onDone: () => void
-  euribor: EuriborState
   docs: Doc[]
   setDocs: (fn: (d: Doc[]) => Doc[]) => void
   onDocsStage: () => void
@@ -152,14 +152,6 @@ const EN_CHIPS: Partial<Record<FieldKey, string[]>> = {
   ulalpeetavate_arv: ['None', '1', '2', '3'],
 }
 
-const ISSUE_TEXT: Record<string, string> = {
-  DOWN_PAYMENT_TOO_LOW: 'Sissemakse peab olema vähemalt 15% kodu hinnast.',
-  DOWN_PAYMENT_EXCEEDS_PRICE: 'Sissemakse ei saa olla suurem kui kodu hind.',
-}
-const EN_ISSUE_TEXT: Record<string, string> = {
-  DOWN_PAYMENT_TOO_LOW: 'The down payment must be at least 15% of the home price.',
-  DOWN_PAYMENT_EXCEEDS_PRICE: 'The down payment cannot be higher than the home price.',
-}
 
 export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, onChoose }: Props) {
   const copy = appCopy[locale]
@@ -168,7 +160,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   const fieldChips = (key: FieldKey) => locale === 'en' ? (EN_CHIPS[key] ?? field(key).chips) : field(key).chips
   const groupLabel = (group: string) => locale === 'en' ? (EN_GROUPS[group] ?? group) : group
   const documentTitle = (id: string, title: string) => locale === 'en' ? (EN_DOCS[id] ?? title) : title
-  const issueText = (i: Issue) => locale === 'en' ? (EN_ISSUE_TEXT[i.code] ?? i.message) : (ISSUE_TEXT[i.code] ?? i.message)
+  const issueText = (i: Issue) => localizeServerIssue(i, locale)
   const faqAnswer = (question: string) => {
     if (locale === 'et') return answer(question)
     const text = question.toLowerCase()
@@ -978,7 +970,7 @@ function KnownRow({ label, value, required, locale, flash, issue, onEdit }: { la
           <Pencil size={13} className="shrink-0 text-muted opacity-0 transition group-hover:opacity-100" />
         </button>
       )}
-      {issue && <p className="mt-1 pl-7 text-xs text-warn">{locale === 'en' ? (EN_ISSUE_TEXT[issue.code] ?? issue.message) : (ISSUE_TEXT[issue.code] ?? issue.message)}</p>}
+      {issue && <p className="mt-1 pl-7 text-xs text-warn">{localizeServerIssue(issue, locale)}</p>}
     </li>
   )
 }

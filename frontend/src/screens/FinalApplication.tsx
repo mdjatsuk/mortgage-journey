@@ -4,8 +4,9 @@ import { Button, Card } from '../components/ui'
 import type { Application, Doc } from '../data'
 import type { Locale } from '../i18n'
 import { localizePropertyType } from '../lib/propertyType'
+import { localizeBackendError, localizeDocumentComparison, localizeDocumentWarning, localizeServerIssue } from '../lib/serverMessages'
 import { validateContactDetailsFields, type ApplicantField } from '../lib/validate'
-import { api, displayBankName, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
+import { ApiError, api, displayBankName, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
 
 type DocumentResult = { documentId: string }
 type ExtractedField = { value: string | null; sourceEvidence: string | null; isReliable: boolean }
@@ -24,7 +25,7 @@ type ReviewResult = {
   canSubmit: boolean
   personalInfo?: { firstName?: string | null; lastName?: string | null; email?: string | null }
   offers?: ApiOffer[]
-  blockingIssues?: { message: string }[]
+  blockingIssues?: { code: string; field?: string | null; message: string }[]
   warnings?: string[]
   selectedOffer?: ApiOffer | null
 }
@@ -122,17 +123,17 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
     const response = await fetch(`${base()}/api/applications/${id}${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${getApiToken()}`, ...(init?.headers ?? {}) },
+      headers: { Authorization: `Bearer ${getApiToken()}`, 'Accept-Language': locale, ...(init?.headers ?? {}) },
     })
     const payload = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(payload.message ?? `HTTP ${response.status}`)
+    if (!response.ok) throw new ApiError(response.status, payload.code ?? 'REQUEST_FAILED', payload.message ?? `HTTP ${response.status}`, payload.issues ?? [])
     return payload as T
   }
 
   const refresh = async () => {
     if (!id || !getApiToken()) return
     try { setReview(await request<ReviewResult>('/review')) }
-    catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
+    catch (failure) { setError(localizeBackendError(failure, locale)) }
   }
   useEffect(() => {
     if (!id || !getApiToken()) return
@@ -161,7 +162,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           }
         }
       } catch (failure) {
-        if (active) setError(failure instanceof Error ? failure.message : String(failure))
+        if (active) setError(localizeBackendError(failure, locale))
       }
     })()
     return () => { active = false }
@@ -230,7 +231,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         if (pendingAnalysis[docKey]) await analyzeDocument(docKey, documentId)
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
     } finally { setBusy(false) }
   }
 
@@ -264,7 +265,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       } : doc))
       onDocumentMessage?.(describe(analysis))
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : String(failure)
+      const message = localizeBackendError(failure, locale)
       setPendingAnalysis((current) => ({ ...current, [docKey]: false }))
       setDocs((current) => current.map((doc) => doc.id === docKey ? {
         ...doc, status: 'uploaded', feedback: en ? 'Uploaded; AI analysis unavailable.' : 'Fail üles laaditud; AI-analüüs ei ole saadaval.',
@@ -306,7 +307,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       }
     } catch (failure) {
       setDocs((current) => current.map((d) => d.id === doc.id ? { ...d, status: 'invalid' } : d))
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
     } finally { setBusy(false) }
   }
 
@@ -361,7 +362,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       // The backend can have accepted an income update even if a later request
       // fails. Always reload its authoritative state; never display old figures.
       try { await refresh() } catch { /* preserve the original error */ }
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
     } finally { setBusy(false) }
   }
 
@@ -378,7 +379,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       setOfferReassessment((current) => current ? { ...current, current: offer } : null)
       await refresh()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
     } finally { setBusy(false) }
   }
 
@@ -395,7 +396,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       setSubmitted(true)
       onComplete()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
       await refresh()
     } finally { setBusy(false) }
   }
@@ -580,20 +581,20 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           </dl>}
           {analysis.comparisonResults.length > 0 && <div className="mt-3 space-y-2 border-t border-line pt-3">
             {analysis.comparisonResults.map((comparison) => <p key={comparison.fieldPath} className="text-sm">
-              <strong>{comparison.status === 'match' ? '✓' : '!'}</strong> {comparison.explanation}
+              <strong>{comparison.status === 'match' ? '✓' : '!'}</strong> {localizeDocumentComparison(comparison, locale)}
               {comparison.status === 'mismatch' && <span className="block text-xs text-muted">{en ? 'Application' : 'Taotlus'}: {comparison.applicationValue} · {en ? 'Document' : 'Dokument'}: {comparison.documentValue}</span>}
             </p>)}
           </div>}
           {analysis.suggestedChanges.filter((change) => change.fieldPath === 'employmentInfo.monthlyNetIncome').map((change) =>
             <div key={change.fieldPath} className="mt-3 rounded-xl border border-line bg-white p-3">
               <p className="text-sm">{en ? 'Suggested income correction' : 'Soovitatud sissetuleku parandus'}: <strong>{change.currentValue || '—'} → {change.suggestedValue} €</strong></p>
-              <p className="mt-1 text-xs text-muted">{change.reason}</p>
+              <p className="mt-1 text-xs text-muted">{localizeDocumentWarning(change.reason, locale)}</p>
               <Button className="mt-2" disabled={busy} onClick={() => void applySuggestedIncome(analysis, change.suggestedValue)}>
                 {en ? 'Confirm and recalculate offer' : 'Kinnita ja arvuta pakkumine uuesti'}
               </Button>
             </div>)}
           {analysis.warnings.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-muted">
-            {analysis.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+            {analysis.warnings.map((warning, index) => <li key={index}>{localizeDocumentWarning(warning, locale)}</li>)}
           </ul>}
         </section>)}
         {!saved && <p className="mt-3 text-sm text-muted">{en ? 'Files can be uploaded now; comparison with your application starts after you save personal details.' : 'Faile saad kohe lisada; võrdlus taotlusega algab pärast isikuandmete salvestamist.'}</p>}
@@ -721,10 +722,10 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><ShieldCheck size={20}/>{en ? 'Review and submit' : 'Kontrolli ja esita'}</h2>
         {saved && review?.blockingIssues?.length
-          ? <ul className="mt-3 list-disc pl-5 text-sm text-bad">{review.blockingIssues.map((issue, index) => <li key={index}>{issue.message}</li>)}</ul>
+          ? <ul className="mt-3 list-disc pl-5 text-sm text-bad">{review.blockingIssues.map((issue, index) => <li key={index}>{localizeServerIssue(issue, locale)}</li>)}</ul>
           : null}
         {review?.warnings?.length
-          ? <ul className="mt-3 list-disc pl-5 text-sm text-muted">{review.warnings.map((warning,index) => <li key={index}>{warning}</li>)}</ul>
+          ? <ul className="mt-3 list-disc pl-5 text-sm text-muted">{review.warnings.map((warning,index) => <li key={index}>{localizeDocumentWarning(warning, locale)}</li>)}</ul>
           : null}
         <label className="mt-4 flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={consent} onChange={(event) => setConsent(event.target.checked)}/>
