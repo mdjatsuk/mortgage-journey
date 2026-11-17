@@ -121,10 +121,22 @@ The stores are in-memory single-process stores. Restarting the API loses data;
 the prototype has no database, queue or background worker. A future production
 implementation can replace stores behind their existing services.
 
-## Nuxt 3 integration
+## React/Vite frontend integration
 
-The future Nuxt frontend should use the existing JSON contracts and routes,
-obtain the mock Smart-ID access token in development, send it as a bearer token
-for application/document/Copilot calls, and treat offer values as indicative.
+The active `frontend/` application is React 19 + Vite + TypeScript. It uses
+the existing JSON contracts and routes, obtains a simulated Smart-ID token in
+development, and sends it as a bearer token for application, document, and
+Copilot calls. JWTs are kept in tab session storage rather than long-term
+local storage. A browser refresh keeps the current demo journey, but a backend
+restart still discards all in-memory applications and documents.
+
+Guest and authenticated offers share the deterministic affordability thresholds.
+When a user confirms a document-extracted income correction, previous offers
+are invalidated and new simulated offers and affordability assessments are
+generated. A lower income can change eligibility without changing fixed loan
+pricing. The frontend shows the updated assessment and requires explicit
+selection if the previous offer is no longer eligible.
+
+The UI labels mock bank comparisons and Smart-ID confirmation as simulations.
 OpenAPI at `/openapi/v1.json` and Scalar in Development are the source of truth
 for request and response schemas.

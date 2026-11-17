@@ -82,13 +82,13 @@ try {
   await page.getByText('Andmed salvestatud').waitFor({ timeout: 30_000 })
   await page.screenshot({ path: 'smoke-03-application-desktop.png', fullPage: true })
   for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check()
-  await page.getByRole('button', { name: 'Esita taotlus' }).click()
-  await page.getByRole('heading', { name: 'Taotlus esitatud' }).waitFor({ timeout: 90_000 })
+  await page.getByRole('button', { name: 'Kinnita demotaotlus' }).click()
+  await page.getByRole('heading', { name: 'Demotaotlus salvestatud' }).waitFor({ timeout: 90_000 })
   await page.screenshot({ path: 'smoke-04-submitted-desktop.png', fullPage: true })
 
   // Refreshing an application must preserve the final state.
   await page.reload()
-  await page.getByRole('heading', { name: 'Taotlus esitatud' }).waitFor()
+  await page.getByRole('heading', { name: 'Demotaotlus salvestatud' }).waitFor()
   await page.goto('http://localhost:8443/')
   await page.getByRole('button', { name: 'Alusta täiesti uut demotaotlust' }).click()
   await page.getByRole('heading', { name: 'Leia sobiv kodulaen' }).waitFor()

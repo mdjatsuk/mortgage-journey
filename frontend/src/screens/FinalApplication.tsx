@@ -452,8 +452,8 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     </header>
     {submitted ? <Card>
       <CheckCircle2 size={32} className="text-accent"/>
-      <h2 className="mt-3 text-2xl font-semibold">{en ? 'Application submitted' : 'Taotlus esitatud'}</h2>
-      <p className="mt-2 text-muted">{en ? 'Your application has been recorded.' : 'Sinu taotlus on salvestatud.'}</p>
+      <h2 className="mt-3 text-2xl font-semibold">{en ? 'Demo application recorded' : 'Demotaotlus salvestatud'}</h2>
+      <p className="mt-2 text-muted">{en ? 'This is a simulation. No real bank has received an application.' : 'See on simulatsioon. Ühelegi päris pangale taotlust ei saadetud.'}</p>
     </Card> : <>
       <nav aria-label={en ? 'Application steps' : 'Taotluse sammud'}
         className="mb-7 overflow-hidden rounded-[1.6rem] border border-line bg-white px-4 py-5 shadow-sm sm:px-7">
@@ -739,7 +739,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           disabled={busy || !saved || !consent || !review?.canSubmit || (needsWarningAcknowledgment && !warningConsent)}
           onClick={() => void submit()}>
           {busy ? <Loader2 className="animate-spin" size={18}/> : null}
-          {en ? 'Submit application' : 'Esita taotlus'}
+          {en ? 'Confirm demo application' : 'Kinnita demotaotlus'}
         </Button>
       </Card>
             <div className="flex flex-wrap gap-3">

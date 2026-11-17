@@ -30,7 +30,7 @@ export function Landing({ onStart, onNewJourney, locale, hasJourney }: {
     : [
       ['01', 'Räägi oma plaanist', 'Alustamiseks piisab tavalisest vestlusest.'],
       ['02', 'Võrdle võimalusi', 'Näed arvutusi ja põhjuseid, miks pakkumine ei pruugi sobida.'],
-      ['03', 'Esita taotlus', 'Vali pank, logi sisse ja lisa dokumendid.'],
+      ['03', 'Kinnita demotaotlus', 'Vali näidispank, logi demorežiimis sisse ja lisa dokumendid.'],
     ]
 
   const start = (text = message) => onStart(text.trim() || undefined)
