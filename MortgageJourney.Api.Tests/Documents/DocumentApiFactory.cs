@@ -41,12 +41,14 @@ public sealed class DocumentApiFactory : WebApplicationFactory<Program>
 public sealed class SyntheticDocumentModelClient : IDocumentIntelligenceModelClient
 {
     public string? LastDocumentText { get; private set; }
+    public int AnalysisCallCount { get; private set; }
 
     public Task<string> AnalyzeAsync(
         string documentText,
         CancellationToken cancellationToken)
     {
         LastDocumentText = documentText;
+        AnalysisCallCount++;
         if (documentText.Contains("PROVIDER_FAILURE", StringComparison.Ordinal))
         {
             throw new DocumentIntelligenceProviderException(

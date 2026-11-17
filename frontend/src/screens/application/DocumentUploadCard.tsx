@@ -1,4 +1,5 @@
-import { FileUp } from 'lucide-react'
+import { useState } from 'react'
+import { FileUp, Pencil, AlertCircle } from 'lucide-react'
 import { Button, Card } from '../../components/ui'
 import type { Doc } from '../../data'
 import type { Locale } from '../../i18n'
@@ -18,12 +19,20 @@ type Props = {
   busy: boolean
   saved: boolean
   analyses: Record<string, DocumentAnalysis>
+  declaredMonthlyIncome: number
+  onEditApplicant: () => void
   upload: (document: Doc, file: File) => Promise<void>
   applySuggestedIncome: (analysis: DocumentAnalysis, newValue: string) => Promise<void>
 }
 
-export function DocumentUploadCard({ locale, docs, busy, saved, analyses, upload, applySuggestedIncome }: Props) {
+export function DocumentUploadCard({ locale, docs, busy, saved, analyses, declaredMonthlyIncome, onEditApplicant, upload, applySuggestedIncome }: Props) {
   const en = locale === 'en'
+  const [editingIncomeFor, setEditingIncomeFor] = useState<string | null>(null)
+  const [incomeDraft, setIncomeDraft] = useState('')
+  const openIncomeEditor = (documentId: string) => {
+    setIncomeDraft(String(declaredMonthlyIncome || ''))
+    setEditingIncomeFor(documentId)
+  }
   return (
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
@@ -67,7 +76,53 @@ export function DocumentUploadCard({ locale, docs, busy, saved, analyses, upload
               {comparison.status === 'mismatch' && <span className="block text-xs text-muted">{en ? 'Application' : 'Taotlus'}: {comparison.applicationValue} · {en ? 'Document' : 'Dokument'}: {comparison.documentValue}</span>}
             </p>)}
           </div>}
-          {analysis.suggestedChanges.filter((change) => change.fieldPath === 'employmentInfo.monthlyNetIncome').map((change) =>
+          {analysis.comparisonResults.some((comparison) => comparison.fieldPath === 'personalInfo' && comparison.status === 'mismatch') && (
+            <div className="mt-3 space-y-2 rounded-xl border border-warn/30 bg-warn-soft p-3 text-sm">
+              <p className="flex gap-2 font-semibold text-warn"><AlertCircle size={17} className="mt-0.5 shrink-0" />
+                {en ? 'The document name does not match your application.' : 'Dokumendi nimi ei ühti taotluse nimega.'}
+              </p>
+              <p>{en
+                ? 'If your application has a typo, correct your own name below. If this is someone else’s document, upload the right document. Document data will not change your identity automatically.'
+                : 'Kui taotluses on kirjaviga, paranda oma nimi. Kui dokument kuulub teisele inimesele, lisa õige dokument. Dokumendi andmed ei muuda sinu isikuandmeid automaatselt.'}</p>
+              <Button type="button" variant="soft" disabled={busy} onClick={onEditApplicant}>
+                <Pencil size={16} />{en ? 'Edit applicant name' : 'Paranda taotleja nime'}
+              </Button>
+            </div>
+          )}
+          {analysis.comparisonResults.some((comparison) => comparison.fieldPath === 'employmentInfo.monthlyNetIncome' && comparison.status === 'mismatch') && (
+            <div className="mt-3 space-y-2 rounded-xl border border-line bg-white p-3 text-sm">
+              <p className="font-semibold">{en ? 'Your declared net income needs review' : 'Kontrolli deklareeritud netosissetulekut'}</p>
+              <p className="text-muted">{en
+                ? 'Enter your own correct recurring monthly net income. Documents from different periods can contain different figures. Changing it recalculates simulated offers.'
+                : 'Sisesta oma tegelik regulaarne kuine netosissetulek. Eri perioodide dokumendid võivad näidata erinevaid summasid. Muudatus arvutab näidispakkumised uuesti.'}</p>
+              {editingIncomeFor === key ? (
+                <form className="space-y-3" onSubmit={(event) => {
+                  event.preventDefault()
+                  const value = Number(incomeDraft)
+                  if (!Number.isFinite(value) || value <= 0 || value > 100000) return
+                  setEditingIncomeFor(null)
+                  void applySuggestedIncome(analysis, String(value))
+                }}>
+                  <label className="block font-medium">{en ? 'Correct monthly net income (€)' : 'Õige kuine netosissetulek (€)'}
+                    <input type="number" inputMode="decimal" min="1" max="100000" step="0.01" required
+                      value={incomeDraft} onChange={(event) => setIncomeDraft(event.target.value)}
+                      className="mt-1 block min-h-11 w-full rounded-xl border border-line bg-white px-3 py-2" />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" disabled={busy || !Number.isFinite(Number(incomeDraft)) || Number(incomeDraft) <= 0 || Number(incomeDraft) > 100000}>
+                      {en ? 'Confirm income and recalculate' : 'Kinnita sissetulek ja arvuta uuesti'}
+                    </Button>
+                    <Button type="button" variant="soft" onClick={() => setEditingIncomeFor(null)}>{en ? 'Cancel' : 'Tühista'}</Button>
+                  </div>
+                </form>
+              ) : (
+                <Button type="button" variant="soft" disabled={busy || !saved} onClick={() => openIncomeEditor(key)}>
+                  <Pencil size={16} />{en ? 'Edit declared income' : 'Muuda deklareeritud sissetulekut'}
+                </Button>
+              )}
+            </div>
+          )}
+          {analysis.comparisonResults.some((comparison) => comparison.fieldPath === 'personalInfo' && comparison.status === 'match') && analysis.suggestedChanges.filter((change) => change.fieldPath === 'employmentInfo.monthlyNetIncome').map((change) =>
             <div key={change.fieldPath} className="mt-3 rounded-xl border border-line bg-white p-3">
               <p className="text-sm">{en ? 'Suggested income correction' : 'Soovitatud sissetuleku parandus'}: <strong>{change.currentValue || '—'} → {change.suggestedValue} €</strong></p>
               <p className="mt-1 text-xs text-muted">{localizeDocumentWarning(change.reason, locale)}</p>
