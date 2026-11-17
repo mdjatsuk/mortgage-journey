@@ -107,6 +107,9 @@ export function WhatIfComparison({ baseline, simulated, alternatives = [], input
   const maxMonthly = Math.max(currentOffer.monthlyPayment, changedOffer?.monthlyPayment ?? 0)
   const maxInterest = Math.max(currentInterest, changedInterest)
   const affordable = changedOffer ? offerPassesChecks(changedOffer) : false
+  const stress = changedOffer?.affordability
+  const stressHeadroom = stress?.dstiPercentage == null ? null :
+    stress.dstiLimitPercentage - stress.dstiPercentage
   const baselineTermLabel = en ? currentOffer.loanTermYears + ' years' : currentOffer.loanTermYears + ' aastat'
   const newTermLabel = en ? (changedOffer?.loanTermYears ?? 0) + ' years' : (changedOffer?.loanTermYears ?? 0) + ' aastat'
 
@@ -202,6 +205,16 @@ export function WhatIfComparison({ baseline, simulated, alternatives = [], input
         <div className="rounded-xl border border-accent/25 bg-accent-soft/50 p-4" role="status">
           <p className="text-xs font-semibold uppercase tracking-wide text-accent-deep">{en ? 'What changes?' : 'Mis muutub?'}</p>
           <p className="mt-1 text-base font-semibold leading-relaxed">{explanation}</p>
+          {yearsDifference > 0 && <p className="mt-2 text-xs font-medium text-accent-deep">
+            {en
+              ? `You would finish paying the mortgage ${yearsDifference} years sooner.`
+              : `Saaksid laenu makstud ${yearsDifference} aastat varem.`}
+          </p>}
+          {stressHeadroom != null && stressHeadroom >= 0 && stressHeadroom <= 10 && <p className="mt-2 text-xs text-[#74471c]">
+            {en
+              ? `Budget caution: the modeled stress DSTI is ${stress!.dstiPercentage!.toFixed(1)}%, only ${stressHeadroom.toFixed(1)} percentage points below the ${stress!.dstiLimitPercentage}% threshold. Consider whether the higher payment leaves enough room for other expenses.`
+              : `Eelarve hoiatus: stressitesti DSTI on ${stress!.dstiPercentage!.toFixed(1)}% ehk vaid ${stressHeadroom.toFixed(1)} protsendipunkti alla ${stress!.dstiLimitPercentage}% piiri. Mõtle, kas suurem kuumakse jätab piisavalt raha muudeks kuludeks.`}
+          </p>}
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div><p className="text-xs text-muted">{en ? 'Monthly payment change' : 'Kuumakse erinevus'}</p><p className="font-semibold tabular-nums">{signedEuro(changePerMonth)}</p></div>
             <div><p className="text-xs text-muted">{en ? 'Interest cost change' : 'Intressikulu erinevus'}</p><p className="font-semibold tabular-nums">{signedEuro(-interestSaving)}</p></div>
