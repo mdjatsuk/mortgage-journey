@@ -91,6 +91,34 @@ type Msg = { id: number; from: 'user'; text: string; file?: string } | BotMsg
 type ChatState = { msgs: Msg[]; expecting: FieldKey | null }
 
 const API_KEY = 'kl.apiId'
+
+// Match the backend's weighted recommendation, rather than independently
+// declaring the cheapest full-term repayment to be the universal winner.
+function recommendIndicativeOffers(offers: ApiOffer[]): Recommendation | null {
+  const eligible = offers.filter(offerPassesChecks)
+  if (!eligible.length) return null
+  const minRate = Math.min(...eligible.map((offer) => offer.interestRate))
+  const minMonthly = Math.min(...eligible.map((offer) => offer.monthlyPayment))
+  const minTotal = Math.min(...eligible.map((offer) => offer.totalRepayment))
+  const relative = (best: number, value: number) => value === 0 ? (best === 0 ? 1 : 0) : best / value
+  const rank = eligible.map((offer) => ({
+    offer,
+    score: Math.round((relative(minRate, offer.interestRate) * 0.4 +
+      relative(minMonthly, offer.monthlyPayment) * 0.3 +
+      relative(minTotal, offer.totalRepayment) * 0.3) * 10000) / 100,
+  })).sort((a, b) => b.score - a.score || a.offer.bankName.localeCompare(b.offer.bankName))
+  const winner = rank[0]
+  return {
+    bankName: winner.offer.bankName,
+    score: winner.score,
+    reasonCodes: [
+      ...(winner.offer.interestRate === minRate ? ['LOWEST_INTEREST_RATE'] : []),
+      ...(winner.offer.monthlyPayment === minMonthly ? ['LOWEST_MONTHLY_PAYMENT'] : []),
+      ...(winner.offer.totalRepayment === minTotal ? ['LOWEST_TOTAL_REPAYMENT'] : []),
+    ],
+  }
+}
+
 const EN_FIELD_LABELS: Partial<Record<FieldKey, string>> = {
   kinnisvara_ostu_muugi_hind: 'Home price',
   omafinantseering: 'Down payment',
@@ -202,6 +230,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   const [flash, setFlash] = useState<FieldKey[]>([])
   const [busy, setBusy] = useState(false)
   const [agentAvailable, setAgentAvailable] = useState(true)
+  const nextAgentRetryAt = useRef(0)
   const [pending, setPending] = useState<{ text: string; expected: FieldKey | null; parsed: Extraction } | null>(null)
   const [uploadTarget, setUploadTarget] = useState<string | undefined>()
   const id = useRef(Math.max(0, ...chat.msgs.map((m) => m.id)))
@@ -310,7 +339,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   }, [])
 
 
-  const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction, conversationalReply?: string) => {
+  const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction, conversationalReply?: string): Promise<boolean> => {
     const before = appRef.current
     const { patch, found } = proposal ?? extract(text, before, expecting ?? undefined)
 
@@ -336,20 +365,24 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           ? 'What-if arvutuse jaoks arvuta esmalt eelpakkumised.'
           : 'Please calculate your first offers before trying a what-if scenario.' })
       }
-      return
+      return false
     }
 
     if (!found.length) {
-      if (/\?|^(mis|mida|kuidas|miks|what|how|why)\b/i.test(text.trim())) return say({ text: faqAnswer(text) })
+      if (/\?|^(mis|mida|kuidas|miks|what|how|why)\b/i.test(text.trim())) {
+        await say({ text: faqAnswer(text) })
+        return false
+      }
       const q = expecting ? field(expecting) : null
-      return say({ text: q ? (locale === 'en' ? `I did not quite understand that. ${questionText(expecting!)}` : `Ma ei saanud sellest päris aru. ${questionText(expecting!)}`) : (locale === 'en' ? 'I did not quite understand that. Please clarify your answer.' : 'Ma ei saanud sellest päris aru. Palun täpsusta oma vastust.') })
+      await say({ text: q ? (locale === 'en' ? `I did not quite understand that. ${questionText(expecting!)}` : `Ma ei saanud sellest päris aru. ${questionText(expecting!)}`) : (locale === 'en' ? 'I did not quite understand that. Please clarify your answer.' : 'Ma ei saanud sellest päris aru. Palun täpsusta oma vastust.') })
+      return false
     }
 
     const after: Application = { ...before, ...patch, teada: [...new Set([...(before.teada ?? []), ...found])] }
     const invalid = validateScenario(after, after.teada, locale)
     if (invalid) {
       await say({ text: invalid + (expecting ? '\n\n' + questionText(expecting) : '') })
-      return
+      return false
     }
     // Any changed scenario input invalidates the old bank calculations, including
     // when the user returned from the authenticated application screen.
@@ -364,7 +397,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       await say({ text: locale === 'et'
         ? 'Muudatust ei õnnestunud serverisse salvestada. Sinu varasemad andmed jäid alles. Proovi uuesti.'
         : 'Unable to save the change to the server. Your previous values remain unchanged. Please retry.' }, 150)
-      return
+      return false
     }
     if (scenarioChanged) {
       localStorage.removeItem('kl.scenarioId')
@@ -406,9 +439,10 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       const extra = q ? `\n\n${locale === 'en' ? 'If you wish, you can also clarify: ' : 'Kui soovid, täpsusta veel: '}${questionText(q.field).charAt(0).toLowerCase()}${questionText(q.field).slice(1)}` : ''
       await say({ text: `${parts.join(' ')}${extra}\n\n${copy.intake.calculateOffers}`, found, action: 'offers' })
       await askDocs()
-      return
+      return true
     }
     await say({ text: parts.join(' ') + (q ? `\n\n${questionText(q.field)}` : ''), found })
+    return true
   }
 
   // ---- Documents are asked for in the chat, one at a time ----
@@ -472,7 +506,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     try {
       // The server-side conversational agent owns intent, memory and tool selection.
       // Deterministic parsing remains a fallback ONLY when the provider is unavailable.
-      if (!agentAvailable) {
+      if (!agentAvailable && Date.now() < nextAgentRetryAt.current) {
         if (needsNetClarification(t)) {
           await say({ text: netClarification(locale) }, 160)
           return
@@ -506,10 +540,14 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       let interpretation
       try {
         interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current)
+        if (!agentAvailable) setAgentAvailable(true)
       } catch (error) {
         // The mortgage journey remains usable without an API key. Never expose
         // provider or internal details in the customer-facing conversation.
         setAgentAvailable(false)
+        // Retry the real conversational agent after a short cooldown, so a
+        // transient provider timeout does not disable it for the whole journey.
+        nextAgentRetryAt.current = Date.now() + 15_000
         await say({ text: locale === 'et'
           ? 'AI-assistent pole praegu saadaval. Jätkan põhiküsimustega; saad sisestada summad ja andmed tavapäraselt.'
           : 'The AI assistant is currently unavailable. You can still enter amounts and details using the guided questions.' }, 120)
@@ -608,9 +646,9 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         (patch.kinnisvara_ostu_muugi_hind ?? before.kinnisvara_ostu_muugi_hind) -
         (patch.omafinantseering ?? before.omafinantseering))
     }
-    await applyAnswer(locale === 'et' ? 'Kinnitan alternatiivse stsenaariumi.' : 'Apply alternative scenario.',
+    const applied = await applyAnswer(locale === 'et' ? 'Kinnitan alternatiivse stsenaariumi.' : 'Apply alternative scenario.',
       null, { patch, found })
-    await say({ text: locale === 'et'
+    if (applied) await say({ text: locale === 'et'
       ? 'Muudatus on salvestatud. Arvuta nüüd uued eelpakkumised.'
       : 'The change is saved. Calculate new indicative offers to proceed.' }, 150)
   }
@@ -637,13 +675,13 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         })
         return
       }
-      const best = [...eligible].sort((a, b) => a.totalRepayment - b.totalRepayment)[0]
-      const rec: Recommendation = { bankName: best.bankName, score: 100, reasonCodes: ['LOWEST_TOTAL_REPAYMENT'] }
+      const rec = recommendIndicativeOffers(eligible)!
+      const best = eligible.find((offer) => offer.bankName === rec.bankName)!
       setStatus('OffersGenerated')
       await say({
         text: locale === 'et'
-          ? `Soovitan ${best.bankName} pakkumist, sest selle kogutagasimakse on ${eur(best.totalRepayment)}, mis on võrreldavatest väikseim. Võid valida ka teise panga.`
-          : `I recommend ${best.bankName} because its total repayment of ${eur(best.totalRepayment)} is the lowest among these offers. You can also choose another bank.`,
+          ? `Soovitan ${best.bankName} näidispakkumist intressi (40%), kuumakse (30%) ja kogutagasimakse (30%) võrdluse põhjal. Sina valid lõpliku variandi.`
+          : `I recommend the simulated ${best.bankName} option based on interest rate (40%), monthly payment (30%) and total repayment (30%). You make the final choice.`,
         offers: { list, rec, final: true },
       }, 400)
     } catch (error) {
@@ -1009,11 +1047,11 @@ function SendCard({ locale, onSend, onReview }: { locale: Locale; onSend: (b: Ba
       </div>
       <label className="flex items-start gap-2.5 text-sm">
         <input type="checkbox" className="mt-0.5 size-4 accent-[#2f6b5e]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-        <span>{locale === 'en' ? 'I confirm that the information is correct and consent to sending it to the selected banks.' : 'Kinnitan, et andmed on õiged, ja annan nõusoleku nende edastamiseks valitud pankadele.'}</span>
+        <span>{locale === 'en' ? 'I confirm that the figures are correct and consent to a simulated comparison; no application is sent to real banks.' : 'Kinnitan andmete õigsust ja nõustun näitliku võrdlusega; päris pankadele taotlust ei saadeta.'}</span>
       </label>
       <div className="flex flex-wrap items-center gap-3">
         <Button disabled={!agree || !banks.length} onClick={() => onSend(banks)}>
-          <Send size={16} /> {locale === 'en' ? 'Send to banks' : 'Saada pankadele'}
+          <Send size={16} /> {locale === 'en' ? 'Compare demo banks' : 'Võrdle näidispanku'}
         </Button>
         <button onClick={onReview} className="text-sm text-accent-deep underline-offset-4 hover:underline">
           {locale === 'en' ? 'Review details first' : 'Vaata enne andmed üle'}
@@ -1051,7 +1089,7 @@ function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, local
   const summary = !offerPassesChecks(o)
     ? (locale === 'et' ? 'See pakkumine ei läbi esialgset maksevõime või panga tingimuste kontrolli.' : 'This offer does not pass the preliminary affordability or bank conditions checks.')
     : recommended
-    ? (locale === 'en' ? 'This offer has the lowest total repayment over the loan term.' : 'Selle pakkumise kogutagasimakse on laenuperioodi jooksul kõige väiksem.')
+    ? (locale === 'en' ? 'This option scored highest on the combined interest, payment and total repayment comparison.' : 'See variant sai intressi, kuumakse ja kogutagasimakse ühises võrdluses kõrgeima tulemuse.')
     : bad.length > good.length
       ? (locale === 'en' ? 'With this offer, you would pay more for the same loan.' : 'Selle pakkumisega maksaksid sama laenu eest rohkem.')
       : (locale === 'en' ? 'A good offer, but slightly more expensive than the recommended one.' : 'Hea pakkumine, aga soovitatust veidi kallim.')
