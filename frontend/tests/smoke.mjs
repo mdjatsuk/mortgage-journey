@@ -135,6 +135,17 @@ try {
   const compareInput = page.getByRole('textbox', { name: 'Question for the assistant' }).first()
   await compareInput.fill('I would like to compare 10 years and 30 years')
   await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+  await page.waitForTimeout(2500)
+  const diagnostic = await page.evaluate(() => {
+    const chat = JSON.parse(localStorage.getItem('kl.intakeChat') || '{}')
+    const application = JSON.parse(localStorage.getItem('kl.app') || '{}')
+    return {
+      scenarioLoaded: Boolean(localStorage.getItem('kl.scenarioId')),
+      term: application.laenu_tahtaeg_aastates,
+      messages: (chat.msgs || []).slice(-5).map((m) => ({ from: m.from, text: m.text, simulated: Boolean(m.guestSim) })),
+    }
+  })
+  console.log('WHATIF_REGRESSION_CONTEXT', JSON.stringify(diagnostic))
   await page.getByText('Mortgage what-if analysis', { exact: true }).waitFor({ timeout: 30_000 })
   await page.getByText('Monthly payment change', { exact: true }).waitFor()
   await page.getByText('Interest cost change', { exact: true }).waitFor()
