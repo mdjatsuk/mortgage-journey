@@ -58,7 +58,7 @@ try {
   await auditAccessibility(page, 'offers-et')
   await page.screenshot({ path: 'smoke-02-offers-desktop.png', fullPage: true })
   await send('Mis siis kui sissemakse oleks 50000?')
-  await page.getByText('Mis siis, kui? Võrdlus (andmeid ei muudetud)').waitFor({ timeout: 15000 })
+  await page.getByText('Kodulaenu mis-siis-kui analüüs', { exact: true }).waitFor({ timeout: 15000 })
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).omafinantseering), 40000)
   console.log('OFFER_BUTTON_COUNT_AFTER_WHAT_IF', await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).count())
   await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().click()
