@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Check, FileText, Loader2, Paperclip, Pencil, Send, Sparkles, Trash2, UploadCloud } from 'lucide-react'
-import { BANKS, DOC_FEEDBACK, answer, type Application, type Bank, type Doc } from '../data'
+import { BANKS, answer, type Application, type Bank, type Doc } from '../data'
 import { AgentAvatar, Button, Typing, cx } from '../components/ui'
 import { validateScenario, scenarioFields } from '../lib/validate'
 import { interpretIntakeMessage, structuredUpdatesToPatch } from '../lib/agent'
 import type { Extraction } from '../lib/extract'
-import { calculate, eur, pct, type EuriborState } from '../lib/loan'
+import { eur, pct } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
-import { ApiError, REASON_TEXT, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, simulateGuestScenario, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
+import { ApiError, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, simulateGuestScenario, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
 import { appCopy, type Locale } from '../i18n'
 import { localizePropertyType } from '../lib/propertyType'
 import { localizeServerIssue, localizeBackendError } from '../lib/serverMessages'
@@ -64,29 +64,6 @@ const netClarification = (locale: Locale) => locale === 'et'
   ? 'Brutopalk ja netopalk ei ole sama. Kodulaenu arvutuseks vajan sinu praegust netosissetulekut ehk summat, mis pärast makse kontole laekub. Kui suur see on?'
   : 'Gross and net salary are different. I need your current monthly take-home pay after taxes. How much is it?'
 
-
-export function useLoanFigures(app: Application, euribor: number) {
-  const tulud_kokku = app.igakuine_netosissetulek + (app.muud_sissetulekud_olemas ? app.renditulu + app.sotsiaaltoetused + app.muu_sissetulek : app.muu_sissetulek)
-  // Detailed obligations list wins over the quick estimate
-  const kohustused_kokku = app.kohustusi_valjaspool_panka && app.kohustused.length ? app.kohustused.reduce((s, k) => s + (k.kuumakse || 0), 0) : app.praegused_laenumaksed
-  const c = calculate(
-    {
-      kinnisvara_maksumus: app.kinnisvara_ostu_muugi_hind,
-      sissemakse_summa: app.omafinantseering,
-      laenu_tahtaeg_aastates: app.laenu_tahtaeg_aastates,
-      laenusaajate_arv: app.kaastaotleja ? 2 : 1,
-      netosissetulek_kuus: tulud_kokku,
-      praegused_laenukohustused_kuus: kohustused_kokku,
-      ulalpeetavate_arv: app.ulalpeetavate_arv,
-      kasutaja_intress: app.kasutaja_intress,
-    },
-    euribor,
-  )
-  const kuumakse = calculate({ kinnisvara_maksumus: app.laenusumma, sissemakse_summa: 0, laenu_tahtaeg_aastates: app.laenu_tahtaeg_aastates, laenusaajate_arv: 1, netosissetulek_kuus: 1, praegused_laenukohustused_kuus: 0, ulalpeetavate_arv: 0, kasutaja_intress: app.kasutaja_intress }, euribor).kuumakse
-  const maksevoime = tulud_kokku - app.leibkonna_kommunaalkulud_yyr - kohustused_kokku
-  const ltv = app.kinnisvara_ostu_muugi_hind ? (app.laenusumma / app.kinnisvara_ostu_muugi_hind) * 100 : 0
-  return { ...c, tulud_kokku, kohustused_kokku, kuumakse, maksevoime, ltv }
-}
 
 type BotMsg = { id: number; from: 'bot'; text: string; typing?: boolean; found?: FieldKey[]; offers?: { list: ApiOffer[]; rec: Recommendation; final?: boolean }; sim?: { result: Simulation; base: number }; guestSim?: GuestSimulation; action?: 'offers' | 'review' | 'send'; ask?: string }
 type Msg = { id: number; from: 'user'; text: string; file?: string } | BotMsg
@@ -654,7 +631,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     } catch (error) {
       const text = error instanceof ApiError && error.issues.length
         ? error.issues.map(issueText).join(' ')
-        : (error instanceof Error ? error.message : (locale === 'et' ? 'Pakkumisi ei saanud laadida.' : 'Unable to load offers.'))
+        : localizeBackendError(error, locale)
       await say({ text })
     } finally { setBusy(false) }
   }

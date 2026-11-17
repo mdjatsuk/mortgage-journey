@@ -369,8 +369,4 @@ export async function createAuthenticatedApplication(application: Application): 
   return created.id
 }
 
-export const REASON_TEXT: Record<string, string> = {
-  LOWEST_INTEREST_RATE: 'madalaim intress',
-  LOWEST_MONTHLY_PAYMENT: 'väikseim kuumakse',
-  LOWEST_TOTAL_REPAYMENT: 'väikseim kogu tagasimakse',
-}
+

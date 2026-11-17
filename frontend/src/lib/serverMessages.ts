@@ -120,6 +120,7 @@ const warningRules: { match: RegExp; et: string; en: string }[] = [
   { match: /document type is not supported|dokumendiliiki ei saa/i, et: 'Seda dokumendiliiki ei saa automaatselt analüüsida.', en: 'This document type cannot be analyzed automatically.' },
   { match: /currency is missing or ambiguous|Valuuta tähistus puudub/i, et: 'Dokumendi valuuta on ebaselge; väärtusi ei võrreldud.', en: 'The document currency is ambiguous; values were not compared.' },
   { match: /income period is missing|Sissetuleku periood puudub/i, et: 'Sissetuleku periood on ebaselge; väärtusi ei võrreldud.', en: 'The income period is ambiguous; values were not compared.' },
+  { match: /The document states a reliable monthly EUR amount|Dokumendil on esitatud usaldusväärne kuine euro summa/i, et: 'Dokumendi kuine eurosumma on usaldusväärselt tuvastatud. Vaata see enne muutmist üle.', en: 'A reliable monthly EUR amount was extracted. Review it before updating the application.' },
   { match: /net income|netosissetulek|income amount/i, et: 'Dokumendi sissetulekuandmed vajavad kontrollimist.', en: 'The document income information needs review.' },
 ]
 export function localizeDocumentWarning(warning: string, locale: Locale): string {
