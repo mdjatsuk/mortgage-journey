@@ -85,7 +85,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   })
   const [offerReassessment, setOfferReassessment] = useState<OfferReassessment | null>(null)
   const [selectedBank, setSelectedBank] = useState(() => localStorage.getItem('kl.preferredBank') ?? '')
-  const [pendingAnalysis, setPendingAnalysis] = useState<Record<string, boolean>>({})
+
   const [details, setDetails] = useState<Details>(() => ({
     firstName: app.nimi.split(' ')[0] ?? '',
     lastName: app.nimi.split(' ').slice(1).join(' '),
@@ -250,7 +250,6 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     try {
       const analysis = await request<DocumentAnalysis>('/documents/' + documentId + '/analyze', { method: 'POST' })
       setAnalyses((current) => ({ ...current, [docKey]: analysis }))
-      setPendingAnalysis((current) => ({ ...current, [docKey]: false }))
       const verified = analysis.analysisStatus === 'completed' && analysis.comparisonResults.every((c) => c.status === 'match')
         && analysis.suggestedChanges.length === 0 && analysis.warnings.length === 0
       setDocs((current) => current.map((doc) => doc.id === docKey ? {
@@ -262,7 +261,6 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       if (!silent) onDocumentMessage?.(describe(analysis))
     } catch (failure) {
       const message = localizeBackendError(failure, locale)
-      setPendingAnalysis((current) => ({ ...current, [docKey]: false }))
       setDocs((current) => current.map((doc) => doc.id === docKey ? {
         ...doc, status: 'uploaded', feedback: en ? 'Uploaded; AI analysis unavailable.' : 'Fail üles laaditud; AI-analüüs ei ole saadaval.',
       } : doc))
@@ -298,7 +296,6 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       } : d))
       if (saved) await analyzeDocument(doc.id, result.documentId)
       else {
-        setPendingAnalysis((current) => ({ ...current, [doc.id]: true }))
         onDocumentMessage?.(en ? `${file.name} uploaded. Save your personal details to compare it with your application.` : `Fail ${file.name} lisatud. Salvesta isikuandmed, et saaksin seda taotlusega võrrelda.`)
       }
     } catch (failure) {
@@ -348,9 +345,15 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         await analyzeDocument(docKey, documentId, true)
       }
       if (chosen) {
-        onDocumentMessage?.(en
-          ? 'Confirmed the updated income. The bank offer and affordability test were recalculated.'
-          : 'Kinnitasid uue sissetuleku. Pakkumine ja maksevõime hinnang arvutati uuesti.')
+        const identityMatched = analysis.comparisonResults.some((comparison) =>
+          comparison.fieldPath === 'personalInfo' && comparison.status === 'match')
+        onDocumentMessage?.(identityMatched
+          ? (en
+            ? 'Confirmed the updated income. The bank offer and affordability test were recalculated.'
+            : 'Kinnitasid uue sissetuleku. Pakkumine ja maksevõime hinnang arvutati uuesti.')
+          : (en
+            ? 'Your declared income was updated and the offer recalculated. The document name still needs to be checked.'
+            : 'Sinu deklareeritud sissetulek muudeti ja pakkumine arvutati uuesti. Dokumendi nime erinevus vajab veel kontrollimist.'))
       } else {
         setError(en
           ? 'The updated income no longer qualifies for the selected simulated offer. Please change the scenario or choose another bank.'
