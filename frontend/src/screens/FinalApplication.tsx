@@ -467,7 +467,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         </div>
       </nav>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(265px,330px)]">
-        <main className="min-w-0 space-y-5">
+        <section aria-label={en ? 'Application form and review' : 'Taotluse vorm ja kontroll'} className="min-w-0 space-y-5">
           {step === 0 && <>
             <div className="rounded-2xl border border-accent/15 bg-accent-soft/50 p-4 text-sm text-accent-deep">
               <LockKeyhole size={17} className="mr-2 inline"/>
@@ -625,7 +625,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
               <Button variant="soft" onClick={() => changeStep(0)}>{en ? 'Edit personal details' : 'Muuda isikuandmeid'}</Button>
             </div>
           </>}
-        </main>
+        </section>
         <MortgageSummary locale={locale} app={app} selectedBank={selectedBank} selectedOffer={review?.selectedOffer} onEdit={onEdit}/>
       </div>
     </>}
