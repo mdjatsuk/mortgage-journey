@@ -72,6 +72,10 @@ jobs:
       - name: Run browser journey
         run: node tests/smoke.mjs
         working-directory: frontend
+      - name: Observe additional adversarial mortgage dialogue scenarios (audit branch only)
+        if: always()
+        run: node tests/review-edge-cases.mjs
+        working-directory: frontend
       - name: Upload smoke screenshots
         if: always()
         uses: actions/upload-artifact@v4
