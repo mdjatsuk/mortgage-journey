@@ -460,24 +460,6 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: t }] }))
     setBusy(true)
     try {
-      // The server-side conversational agent owns intent, memory and tool selection.
-      // Deterministic parsing remains a fallback ONLY when the provider is unavailable.
-      if (!agentAvailable && Date.now() < nextAgentRetryAt.current) {
-        if (needsNetClarification(t)) {
-          await say({ text: netClarification(locale) }, 160)
-          return
-        }
-        if (asksLoanTermAdvice(t)) {
-          await say({ text: termAdvice(locale) }, 160)
-          return
-        }
-        if (expecting === 'igakuine_netosissetulek') {
-          const clear = validateIncomeInput(t, locale)
-          if (clear) { await say({ text: clear }, 160); return }
-        }
-        await applyAnswer(t, expecting)
-        return
-      }
       // A single requested loan term is an answer to the current question,
       // not a speculative alternative. Keep it out of the AI what-if router.
       if (expecting === 'laenu_tahtaeg_aastates' &&
@@ -502,6 +484,24 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         } catch (error) {
           await say({ text: localizeBackendError(error, locale) }, 160)
         }
+        return
+      }
+      // The server-side conversational agent owns intent, memory and tool selection.
+      // Deterministic parsing remains a fallback ONLY when the provider is unavailable.
+      if (!agentAvailable && Date.now() < nextAgentRetryAt.current) {
+        if (needsNetClarification(t)) {
+          await say({ text: netClarification(locale) }, 160)
+          return
+        }
+        if (asksLoanTermAdvice(t)) {
+          await say({ text: termAdvice(locale) }, 160)
+          return
+        }
+        if (expecting === 'igakuine_netosissetulek') {
+          const clear = validateIncomeInput(t, locale)
+          if (clear) { await say({ text: clear }, 160); return }
+        }
+        await applyAnswer(t, expecting)
         return
       }
       const bankQuestion = /\b(seb|luminor|swedbank)\b/i.exec(t)
