@@ -20,10 +20,19 @@ type DocumentAnalysis = {
   warnings: string[]
 }
 type ReviewResult = {
+  status: string
   canSubmit: boolean
+  personalInfo?: { firstName?: string | null; lastName?: string | null; email?: string | null }
+  offers?: ApiOffer[]
   blockingIssues?: { message: string }[]
   warnings?: string[]
-  selectedOffer?: ApiOffer
+  selectedOffer?: ApiOffer | null
+}
+type OfferReassessment = {
+  previous: ApiOffer | null
+  current: ApiOffer | null
+  oldIncome: number
+  newIncome: number
 }
 type Details = {
   firstName: string
@@ -80,7 +89,16 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const [attemptedSave, setAttemptedSave] = useState(false)
   const [touched, setTouched] = useState<Partial<Record<ApplicantField, boolean>>>({})
   const [analyses, setAnalyses] = useState<Record<string, DocumentAnalysis>>({})
-  const [uploadedIds, setUploadedIds] = useState<Record<string, string>>({})
+  // Non-sensitive document ID mapping survives navigation; extracted facts do not
+  // live in browser storage and are fetched again from the owner-checked API.
+  const [uploadedIds, setUploadedIds] = useState<Record<string, string>>(() => {
+    try {
+      const applicationId = localStorage.getItem('kl.apiId')
+      return JSON.parse(sessionStorage.getItem('kl.documents.' + applicationId) ?? '{}') as Record<string, string>
+    } catch { return {} }
+  })
+  const [offerReassessment, setOfferReassessment] = useState<OfferReassessment | null>(null)
+  const [selectedBank, setSelectedBank] = useState(() => localStorage.getItem('kl.preferredBank') ?? '')
   const [pendingAnalysis, setPendingAnalysis] = useState<Record<string, boolean>>({})
   const [details, setDetails] = useState<Details>(() => ({
     firstName: app.nimi.split(' ')[0] ?? '',
@@ -97,7 +115,6 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const errorClass = (key: ApplicantField) => showError(key) ? '!border-red-500 !ring-red-200/60 focus:!ring-2' : ''
   const markTouched = (key: ApplicantField) => setTouched((current) => ({ ...current, [key]: true }))
   const id = localStorage.getItem('kl.apiId') ?? ''
-  const selectedBank = localStorage.getItem('kl.preferredBank') ?? ''
   const unreviewedDocuments = docs.some((doc) => doc.status === 'uploaded' && !analyses[doc.id])
   const needsWarningAcknowledgment = Boolean(review?.warnings?.length || unreviewedDocuments || Object.values(analyses).some((a) => a.warnings.length > 0 || a.comparisonResults.some((c) => c.status !== 'match')))
 
@@ -117,7 +134,42 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     try { setReview(await request<ReviewResult>('/review')) }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }
-  useEffect(() => { void refresh() }, [id])
+  useEffect(() => {
+    if (!id || !getApiToken()) return
+    let active = true
+    void (async () => {
+      try {
+        const state = await request<ReviewResult>('/review')
+        if (!active) return
+        setReview(state)
+        // Saving a valid application must not be lost on screen navigation or refresh.
+        if (state.status === 'Submitted') {
+          setSubmitted(true)
+          setSaved(true)
+        } else if (state.personalInfo?.firstName && state.personalInfo?.lastName &&
+                   state.personalInfo?.email) {
+          setSaved(true)
+        }
+        for (const [docKey, documentId] of Object.entries(uploadedIds)) {
+          try {
+            const detail = await request<{ analysis: DocumentAnalysis | null }>(
+              '/documents/' + encodeURIComponent(documentId))
+            if (active && detail.analysis)
+              setAnalyses((current) => ({ ...current, [docKey]: detail.analysis! }))
+          } catch {
+            // A deleted or expired mock document does not block the mortgage application.
+          }
+        }
+      } catch (failure) {
+        if (active) setError(failure instanceof Error ? failure.message : String(failure))
+      }
+    })()
+    return () => { active = false }
+  }, [id])
+
+  useEffect(() => {
+    if (id) sessionStorage.setItem('kl.documents.' + id, JSON.stringify(uploadedIds))
+  }, [id, uploadedIds])
 
   const change = (patch: Partial<Details>) => {
     setDetails((previous) => ({ ...previous, ...patch }))
@@ -167,6 +219,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           : 'Valitud pakkumine ei ole nende andmetega saadaval. Mine tagasi ja vali teine pakkumine.')
       }
       await api.selectOffer(id, offer.id)
+      setOfferReassessment(null)
       set({ ...patch, teada: updated.teada })
       setSaved(true)
       // Early attachments are supported. If already attached, move to review;
@@ -230,6 +283,11 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       return
     }
     setBusy(true)
+    setAnalyses((current) => {
+      const next = { ...current }
+      delete next[doc.id]
+      return next
+    })
     setDocs((current) => current.map((d) => d.id === doc.id ? { ...d, status: 'checking', fileName: file.name } : d))
     try {
       const form = new FormData()
@@ -258,21 +316,66 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
     setBusy(true)
     setError('')
     try {
+      const previous = review?.selectedOffer ?? null
+      const originalIncome = app.igakuine_netosissetulek
       const updated: Application = {
         ...app, igakuine_netosissetulek: amount,
         teada: [...new Set([...app.teada, 'igakuine_netosissetulek'])],
       }
-      const employment = toApiSections(updated).employmentInfo
-      await api.update(id, 'employment', employment)
-      const offers = await api.generateOffers(id)
-      const chosen = offers.find((offer) => displayBankName(offer.bankName) === selectedBank && offer.isEligible !== false)
-      if (!chosen?.id) throw new Error(en ? 'Your selected offer is no longer eligible after the correction.' : 'Valitud pakkumine ei ole pärast parandust enam sobiv.')
-      await api.selectOffer(id, chosen.id)
+      // Income changes invalidate ALL old offers on the server. Commit the
+      // confirmed correction before generating any replacement proposals.
+      await api.update(id, 'employment', toApiSections(updated).employmentInfo)
       set({ igakuine_netosissetulek: amount, teada: updated.teada })
+      const offers = await api.generateOffers(id)
+      const chosen = offers.find((offer) =>
+        displayBankName(offer.bankName) === selectedBank &&
+        offer.isEligible !== false &&
+        offer.affordability?.isWithinThresholds !== false &&
+        offer.affordability?.isAssessmentComplete !== false)
+      if (chosen?.id) await api.selectOffer(id, chosen.id)
+      const updatedReview = await request<ReviewResult>('/review')
+      setReview(updatedReview)
+      setSaved(true)
+      setStep(2)
+      setOfferReassessment({
+        previous,
+        current: chosen ?? null,
+        oldIncome: originalIncome,
+        newIncome: amount,
+      })
+      // All previous document analyses refer to the original income. Keep their
+      // evidence visible, but let backend review mark them stale where appropriate.
       setAnalyses((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [
         key, value === analysis ? { ...value, suggestedChanges: [] } : value,
       ])))
-      onDocumentMessage?.(en ? `Confirmed and updated monthly net income to ${amount} EUR. The offer was recalculated.` : `Kinnitasid netosissetuleku ${amount} €. Pakkumine arvutati uuesti.`)
+      if (chosen) {
+        onDocumentMessage?.(en
+          ? 'Confirmed the updated income. The bank offer and affordability test were recalculated.'
+          : 'Kinnitasid uue sissetuleku. Pakkumine ja maksevõime hinnang arvutati uuesti.')
+      } else {
+        setError(en
+          ? 'The updated income no longer qualifies for the selected simulated offer. Please change the scenario or choose another bank.'
+          : 'Uue sissetuleku korral ei vasta valitud näidispakkumine enam tingimustele. Muuda stsenaariumi või vali teine pank.')
+      }
+    } catch (failure) {
+      // The backend can have accepted an income update even if a later request
+      // fails. Always reload its authoritative state; never display old figures.
+      try { await refresh() } catch { /* preserve the original error */ }
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally { setBusy(false) }
+  }
+
+  const selectReassessedOffer = async (offer: ApiOffer) => {
+    if (!offer.id || busy || offer.isEligible === false ||
+        offer.affordability?.isWithinThresholds !== true) return
+    setBusy(true)
+    setError('')
+    try {
+      await api.selectOffer(id, offer.id)
+      const bank = displayBankName(offer.bankName)
+      localStorage.setItem('kl.preferredBank', bank)
+      setSelectedBank(bank)
+      setOfferReassessment((current) => current ? { ...current, current: offer } : null)
       await refresh()
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
@@ -574,6 +677,47 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
               {en ? 'Check your information and acknowledge any document warnings before submission.'
                 : 'Kontrolli andmed ja tutvu dokumendihoiatustega enne esitamist.'}
             </div>
+      {offerReassessment && <Card>
+        <h2 className="text-xl font-semibold">{en ? 'Updated affordability assessment' : 'Uuendatud maksevõime hinnang'}</h2>
+        <p className="mt-2 text-sm text-muted">{en
+          ? 'Your document correction changed the recorded monthly income. The simulated bank checks have been recalculated.'
+          : 'Dokumendi põhjal parandatud netosissetulekuga arvutati näitlikud pangatingimused uuesti.'}</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-canvas p-3 text-sm">
+            <p className="text-muted">{en ? 'Previous net income' : 'Varasem netosissetulek'}</p>
+            <p className="mt-1 text-lg font-semibold">{offerReassessment.oldIncome.toLocaleString(en ? 'en-GB' : 'et-EE')} €</p>
+            {offerReassessment.previous && <>
+              <p className="mt-2 text-muted">{en ? 'Stress-test DSTI' : 'Stressitesti DSTI'}</p>
+              <p className="font-semibold">{offerReassessment.previous.affordability?.dstiPercentage?.toFixed(1) ?? '—'}%</p>
+            </>}
+          </div>
+          <div className="rounded-xl bg-accent-soft p-3 text-sm">
+            <p className="text-muted">{en ? 'Corrected net income' : 'Parandatud netosissetulek'}</p>
+            <p className="mt-1 text-lg font-semibold">{offerReassessment.newIncome.toLocaleString(en ? 'en-GB' : 'et-EE')} €</p>
+            <p className="mt-2 text-muted">{en ? 'Updated stress-test DSTI' : 'Uuendatud stressitesti DSTI'}</p>
+            <p className="font-semibold">{offerReassessment.current?.affordability?.dstiPercentage?.toFixed(1) ?? '—'}%</p>
+          </div>
+        </div>
+        {offerReassessment.current ? <>
+          <p className="mt-3 text-sm">{en
+            ? 'The loan payment may remain unchanged because the property price, term and interest rate have not changed. Eligibility and the stress-test result have been updated.'
+            : 'Kuumakse võib jääda samaks, sest laenusumma, periood ja intress ei muutunud. Maksevõime ja sobivus on uuesti kontrollitud.'}</p>
+          <p className="mt-2 text-sm font-semibold">{selectedBank}: {euro(offerReassessment.current.monthlyPayment)} / {en ? 'month' : 'kuu'}</p>
+        </> : <>
+          <p className="mt-3 text-sm font-medium text-bad">{en
+            ? 'This simulated offer is no longer eligible after the income correction.'
+            : 'Valitud näidispakkumine ei vasta pärast sissetuleku parandust enam tingimustele.'}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {review?.offers?.filter((offer) =>
+              offer.isEligible !== false && offer.affordability?.isWithinThresholds === true)
+              .map((offer) => <Button key={offer.id} variant="soft" disabled={busy}
+                onClick={() => void selectReassessedOffer(offer)}>
+                {en ? 'Choose ' : 'Vali '}{displayBankName(offer.bankName)}
+              </Button>)}
+            <Button variant="soft" onClick={onEdit}>{en ? 'Adjust mortgage details' : 'Muuda laenuandmeid'}</Button>
+          </div>
+        </>}
+      </Card>}
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><ShieldCheck size={20}/>{en ? 'Review and submit' : 'Kontrolli ja esita'}</h2>
         {saved && review?.blockingIssues?.length
@@ -618,7 +762,12 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
               </div>
               <p className="mt-6 text-xs font-medium text-muted">{en ? 'Loan amount' : 'Laenusumma'}</p>
               <p className="mt-1 text-3xl font-semibold tabular-nums text-[#163f32]">{euro(app.laenusumma)}</p>
-              <p className="mt-1 text-xs text-muted">{en ? 'Indicative, subject to bank assessment' : 'Näitlik summa, sõltub panga otsusest'}</p>
+              <p className="mt-1 text-xs text-muted">{en ? 'Simulated only, not an actual bank offer' : 'Ainult näitlik, mitte panga tegelik pakkumine'}</p>
+              {review?.selectedOffer && <div className="mt-4 border-t border-[#c5d9cb] pt-3 text-sm">
+                <p className="text-xs text-muted">{en ? 'Current simulated payment' : 'Praegune näitlik kuumakse'}</p>
+                <p className="mt-1 text-xl font-semibold">{euro(review.selectedOffer.monthlyPayment)}</p>
+                <p className="mt-1 text-xs text-muted">{en ? 'Stress-test DSTI' : 'Stressitesti DSTI'}: {review.selectedOffer.affordability?.dstiPercentage?.toFixed(1) ?? '—'}%</p>
+              </div>}
             </div>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-5 px-5 py-6 text-sm sm:px-6">
               {[
