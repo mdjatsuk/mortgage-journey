@@ -96,6 +96,39 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
   }
   const unread = hidden ? messages.filter((m) => m.from === 'agent' && !m.typing).length - messages.slice(0, seen).filter((m) => m.from === 'agent' && !m.typing).length : 0
   const listRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const dialog = dialogRef.current
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const focusable = () => [...(dialog?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    ) ?? [])].filter((item) => item.getClientRects().length > 0)
+    focusable()[0]?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setOpen(false)
+      } else if (event.key === 'Tab') {
+        const items = focusable()
+        if (!items.length) { event.preventDefault(); return }
+        const first = items[0], last = items[items.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault(); last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault(); first.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousOverflow
+      previous?.focus()
+    }
+  }, [open])
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
@@ -200,7 +233,8 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
         )}
         {open && (
           <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/30" onClick={() => setOpen(false)}>
-            <div className="fade-up flex h-[80vh] flex-col rounded-t-3xl bg-white" onClick={(e) => e.stopPropagation()}>
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={copy.assistant}
+              className="fade-up flex h-[80vh] flex-col rounded-t-3xl bg-white" onClick={(e) => e.stopPropagation()}>
               <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line" />
               {body}
             </div>
