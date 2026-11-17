@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import { auditAccessibility } from './accessibility.mjs'
 
 const browser = await chromium.launch({ headless: true })
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -17,11 +18,13 @@ async function send(text) {
 try {
   await page.goto('http://localhost:8443/', { waitUntil: 'domcontentloaded' })
   await page.getByRole('heading', { name: 'Leia sobiv kodulaen' }).waitFor()
+  await auditAccessibility(page, 'landing-et')
   const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
   assert.ok(widths[0] <= widths[1] + 2, 'Desktop should not horizontally overflow')
   await page.screenshot({ path: 'smoke-01-home-desktop.png', fullPage: true })
   await page.getByRole('button', { name: 'Alusta vestlust' }).click()
   await page.waitForURL('**/intake')
+  await auditAccessibility(page, 'intake-et')
 
   await send('0')
   await page.getByText('Kinnisvara hind peab olema vähemalt 15 000 €', { exact: false }).first().waitFor()
@@ -52,6 +55,7 @@ try {
   await page.getByRole('button', { name: 'Arvuta eelpakkumised' }).first().click()
   await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 12000 })
   assert.equal(await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).count(), 3)
+  await auditAccessibility(page, 'offers-et')
   await page.screenshot({ path: 'smoke-02-offers-desktop.png', fullPage: true })
   await send('Mis siis kui sissemakse oleks 50000?')
   await page.getByText('Mis siis, kui? Võrdlus (andmeid ei muudetud)').waitFor({ timeout: 15000 })
@@ -59,6 +63,7 @@ try {
   console.log('OFFER_BUTTON_COUNT_AFTER_WHAT_IF', await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).count())
   await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().click()
   await page.waitForURL('**/login')
+  await auditAccessibility(page, 'login-et')
   await page.getByRole('button', { name: 'Tagasi' }).click()
   await page.waitForURL('**/intake')
   await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().click()
@@ -80,10 +85,12 @@ try {
   await page.getByText('employment.txt').waitFor({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Salvesta ja jätka' }).click()
   await page.getByText('Andmed salvestatud').waitFor({ timeout: 30_000 })
+  await auditAccessibility(page, 'application-et')
   await page.screenshot({ path: 'smoke-03-application-desktop.png', fullPage: true })
   for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check()
   await page.getByRole('button', { name: 'Kinnita demotaotlus' }).click()
   await page.getByRole('heading', { name: 'Demotaotlus salvestatud' }).waitFor({ timeout: 90_000 })
+  await auditAccessibility(page, 'submitted-et')
   await page.screenshot({ path: 'smoke-04-submitted-desktop.png', fullPage: true })
 
   // Refreshing an application must preserve the final state.
@@ -94,6 +101,7 @@ try {
   await page.getByRole('heading', { name: 'Leia sobiv kodulaen' }).waitFor()
   await page.getByRole('button', { name: 'EN', exact: true }).click()
   await page.getByRole('heading', { name: 'Find the right home loan' }).waitFor()
+  await auditAccessibility(page, 'landing-en')
   await page.reload()
   await page.getByRole('heading', { name: 'Find the right home loan' }).waitFor()
   await page.getByRole('button', { name: 'Start a conversation' }).click()
@@ -115,6 +123,7 @@ try {
   }
   await page.getByRole('button', { name: 'Calculate offers', exact: true }).first().click()
   await page.getByRole('button', { name: /Choose (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 20_000 })
+  await auditAccessibility(page, 'offers-en-mobile')
   await page.screenshot({ path: 'smoke-06-mobile-english-offers.png', fullPage: true })
 
   // Mock the model's strict structured response to test the integration without

@@ -22,7 +22,6 @@ export default function App() {
     say,
     agent,
     progress,
-    euribor,
     messages,
     setAppState,
     resetJourney,
@@ -40,7 +39,6 @@ export default function App() {
     setScreen,
     setAppState,
     say,
-    euribor,
     resetJourney,
     hasJourney,
   })
@@ -53,6 +51,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#f4f9f6_0%,_#eef3f1_30%,_#f5f2ee_100%)] text-ink">
+      <a href="#main-content" className="sr-only fixed left-4 top-2 z-[100] rounded-xl bg-white px-4 py-2 font-semibold text-accent-deep focus:not-sr-only">
+        {locale === 'et' ? 'Liigu põhisisu juurde' : 'Skip to main content'}
+      </a>
       <TopBar
         locale={locale}
         onToggleLanguage={toggleLanguage}
@@ -63,7 +64,7 @@ export default function App() {
       />
 
       <div className="mx-auto flex max-w-[1400px] gap-6 px-3 pb-8 pt-4 sm:px-6 lg:px-8">
-        <main className="min-w-0 flex-1">
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1">
           {showBack && (
             <div className="px-4 pt-6 sm:px-8">
               <button onClick={back} className="inline-flex items-center gap-1.5 rounded-full py-1.5 pr-3 pl-2 text-sm text-muted transition hover:bg-black/5 hover:text-ink">
@@ -76,6 +77,7 @@ export default function App() {
             {screenRoutes.map((route) => (
               <Route key={route} path={route} element={body} />
             ))}
+            <Route path="*" element={body} />
           </Routes>
         </main>
 

@@ -3,6 +3,7 @@ import { ArrowRight, Check, FileCheck2, Landmark, LockKeyhole, MessageCircle, Se
 import { Button, Card, Field, cx, inputCls } from '../components/ui'
 import { appCopy, type Locale } from '../i18n'
 import { authenticateWithSmartId } from '../lib/api'
+import { localizeBackendError } from '../lib/serverMessages'
 
 /** Clear landing page before the multi-step mortgage flow. The user's first message
  * is passed to intake so that the welcome prompt actually starts a conversation. */
@@ -82,7 +83,7 @@ export function Landing({ onStart, onNewJourney, locale, hasJourney }: {
               {en ? 'Start a completely new demo application' : 'Alusta täiesti uut demotaotlust'}
             </button>}
             <div className="mt-5 max-w-2xl">
-              <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#55746a]">
+              <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#315a4c]">
                 {en ? 'Or start with an example' : 'Või alusta näitega'}
               </p>
               <div className="flex flex-wrap gap-2">
@@ -162,7 +163,7 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
           const identity = await authenticateWithSmartId(code)
           await done.current(identity.displayName, code)
         } catch (failure) {
-          setError(failure instanceof Error ? failure.message : (locale === 'et' ? 'Sisselogimine ebaõnnestus' : 'Authentication failed'))
+          setError(localizeBackendError(failure, locale))
           setPhase('code')
         }
       })()

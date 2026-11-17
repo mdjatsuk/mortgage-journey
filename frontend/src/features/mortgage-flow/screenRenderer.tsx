@@ -1,6 +1,5 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { AgentId, AppState, Application, Bank, Doc } from '../../data'
-import type { EuriborState } from '../../lib/loan'
 import { FinalApplication } from '../../screens/FinalApplication'
 import { Intake } from '../../screens/Intake'
 import { Landing, Login } from '../../screens/Start'
@@ -18,12 +17,11 @@ export type ScreenRenderProps = {
   setScreen: (value: Screen) => void
   setAppState: Dispatch<SetStateAction<AppState>>
   say: (agent: AgentId, text: string, delay?: number) => void
-  euribor: EuriborState
   resetJourney: () => void
   hasJourney: boolean
 }
 
-export const screenRoutes = ['/', '/start', '/landing', '/login', '/intake', '/review', '/status', '/offers', '/decision', '/application'] as const
+export const screenRoutes = ['/', '/start', '/landing', '/login', '/intake', '/application'] as const
 
 export function renderScreen(props: ScreenRenderProps): ReactNode {
   const {
@@ -37,7 +35,6 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     setScreen,
     setAppState,
     say,
-    euribor,
     resetJourney,
     hasJourney,
   } = props
@@ -55,7 +52,6 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
           locale={locale}
           app={app}
           set={set}
-          euribor={euribor}
           docs={docs}
           setDocs={setDocs}
           onChoose={async (bank: Bank) => {
@@ -120,11 +116,6 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
           }}
         />
       )
-    case 'review':
-    case 'status':
-    case 'offers':
-    case 'decision':
-      return <p className="mx-auto max-w-xl px-4 py-16 text-center text-muted">{locale === 'et' ? 'Jätkamiseks ava avaleht.' : 'Return to the home page to continue.'}</p>
     case 'application':
       return <FinalApplication locale={locale} app={app} set={set} docs={docs} setDocs={setDocs} onDocumentMessage={(message) => say('document', message, 300)} onEdit={() => setScreen('intake')} onComplete={() => setAppState('submitted')} />
     default:

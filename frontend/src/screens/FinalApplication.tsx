@@ -1,30 +1,22 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, FileUp, Loader2, ShieldCheck, LockKeyhole, Landmark } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, FileUp, Loader2, ShieldCheck, LockKeyhole } from 'lucide-react'
 import { Button, Card } from '../components/ui'
 import type { Application, Doc } from '../data'
 import type { Locale } from '../i18n'
-import { localizePropertyType } from '../lib/propertyType'
+import type { DocumentAnalysis } from './application/documentTypes'
+import { DocumentUploadCard } from './application/DocumentUploadCard'
+import { MortgageSummary } from './application/MortgageSummary'
+import { localizeBackendError, localizeServerIssue, localizeDocumentWarning } from '../lib/serverMessages'
 import { validateContactDetailsFields, type ApplicantField } from '../lib/validate'
-import { api, displayBankName, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
+import { ApiError, api, displayBankName, getApiToken, toApiSections, type ApiOffer } from '../lib/api'
 
 type DocumentResult = { documentId: string }
-type ExtractedField = { value: string | null; sourceEvidence: string | null; isReliable: boolean }
-type DocumentAnalysis = {
-  documentId: string; documentType: string; analysisStatus: string
-  extractedFields: {
-    employeeName: ExtractedField; employerName: ExtractedField; documentPeriod: ExtractedField
-    netIncome: { amount: number | null; currency: string | null; period: string | null; sourceEvidence: string | null; isReliable: boolean }
-  }
-  comparisonResults: { fieldPath: string; status: string; applicationValue: string | null; documentValue: string | null; explanation: string }[]
-  suggestedChanges: { fieldPath: string; currentValue: string; suggestedValue: string; reason: string }[]
-  warnings: string[]
-}
 type ReviewResult = {
   status: string
   canSubmit: boolean
   personalInfo?: { firstName?: string | null; lastName?: string | null; email?: string | null }
   offers?: ApiOffer[]
-  blockingIssues?: { message: string }[]
+  blockingIssues?: { code: string; field?: string | null; message: string }[]
   warnings?: string[]
   selectedOffer?: ApiOffer | null
 }
@@ -46,12 +38,6 @@ type Details = {
 }
 const base = () => (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
 const inputClass = 'min-h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3 py-2.5 outline-none focus:border-accent focus:ring-2 focus:ring-accent/15'
-const docLabels: Record<string, Record<Locale, string>> = {
-  statement: { et: 'Pangakonto väljavõte', en: 'Bank statement' },
-  employment: { et: 'Tööleping', en: 'Employment contract' },
-  contract: { et: 'Ostu- või broneerimisleping', en: 'Sale or reservation agreement' },
-  valuation: { et: 'Kinnisvara hindamisakt', en: 'Property valuation report' },
-}
 const employmentChoices = [
   ['Tähtajatu tööleping', 'Permanent employment'],
   ['Tähtajaline tööleping', 'Fixed-term employment'],
@@ -122,17 +108,17 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
   const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
     const response = await fetch(`${base()}/api/applications/${id}${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${getApiToken()}`, ...(init?.headers ?? {}) },
+      headers: { Authorization: `Bearer ${getApiToken()}`, 'Accept-Language': locale, ...(init?.headers ?? {}) },
     })
     const payload = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(payload.message ?? `HTTP ${response.status}`)
+    if (!response.ok) throw new ApiError(response.status, payload.code ?? 'REQUEST_FAILED', payload.message ?? `HTTP ${response.status}`, payload.issues ?? [])
     return payload as T
   }
 
   const refresh = async () => {
     if (!id || !getApiToken()) return
     try { setReview(await request<ReviewResult>('/review')) }
-    catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
+    catch (failure) { setError(localizeBackendError(failure, locale)) }
   }
   useEffect(() => {
     if (!id || !getApiToken()) return
@@ -161,7 +147,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
           }
         }
       } catch (failure) {
-        if (active) setError(failure instanceof Error ? failure.message : String(failure))
+        if (active) setError(localizeBackendError(failure, locale))
       }
     })()
     return () => { active = false }
@@ -230,7 +216,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         if (pendingAnalysis[docKey]) await analyzeDocument(docKey, documentId)
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
     } finally { setBusy(false) }
   }
 
@@ -264,7 +250,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       } : doc))
       onDocumentMessage?.(describe(analysis))
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : String(failure)
+      const message = localizeBackendError(failure, locale)
       setPendingAnalysis((current) => ({ ...current, [docKey]: false }))
       setDocs((current) => current.map((doc) => doc.id === docKey ? {
         ...doc, status: 'uploaded', feedback: en ? 'Uploaded; AI analysis unavailable.' : 'Fail üles laaditud; AI-analüüs ei ole saadaval.',
@@ -306,7 +292,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       }
     } catch (failure) {
       setDocs((current) => current.map((d) => d.id === doc.id ? { ...d, status: 'invalid' } : d))
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
     } finally { setBusy(false) }
   }
 
@@ -361,7 +347,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       // The backend can have accepted an income update even if a later request
       // fails. Always reload its authoritative state; never display old figures.
       try { await refresh() } catch { /* preserve the original error */ }
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
     } finally { setBusy(false) }
   }
 
@@ -378,7 +364,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       setOfferReassessment((current) => current ? { ...current, current: offer } : null)
       await refresh()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
     } finally { setBusy(false) }
   }
 
@@ -395,7 +381,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       setSubmitted(true)
       onComplete()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(localizeBackendError(failure, locale))
       await refresh()
     } finally { setBusy(false) }
   }
@@ -436,7 +422,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       </p>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 id="application-heading" tabIndex={-1} className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
             {en ? 'Complete your application' : 'Lõpeta laenutaotlus'}
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
@@ -481,7 +467,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
         </div>
       </nav>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(265px,330px)]">
-        <main className="min-w-0 space-y-5">
+        <section aria-label={en ? 'Application form and review' : 'Taotluse vorm ja kontroll'} className="min-w-0 space-y-5">
           {step === 0 && <>
             <div className="rounded-2xl border border-accent/15 bg-accent-soft/50 p-4 text-sm text-accent-deep">
               <LockKeyhole size={17} className="mr-2 inline"/>
@@ -542,62 +528,8 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
                 {en ? 'Want to attach files now? (optional)' : 'Soovid dokumendid juba lisada? (valikuline)'}
               </summary>
               <div className="px-3 pb-3">
-      <Card>
-        <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
-        <p className="mt-2 text-sm text-muted">{en ? 'Text-based PDF or TXT · up to 5 MB' : 'Tekstipõhine PDF või TXT · kuni 5 MB'}</p>
-        <p className="mt-2 text-sm text-muted">{en
-          ? 'AI can analyze payslips and employer income confirmations. Bank statements, purchase contracts and valuation reports are accepted as attachments but are not automatically verified.'
-          : 'AI analüüsib palgalehti ja tööandja palgatõendeid. Konto väljavõtted, ostulepingud ja hindamisaktid saab lisada, kuid neid automaatselt ei kontrollita.'}</p>
-        <div className="mt-4 space-y-3">
-          {docs.map((doc) => <label key={doc.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 transition hover:border-accent/50">
-            <span className="min-w-0">
-              <strong>{docLabels[doc.id]?.[locale] ?? doc.title}</strong>
-              <span className="block text-xs text-muted">{doc.id === 'employment'
-                ? (en ? 'AI review for payslips and salary confirmations' : 'AI-kontroll palgalehtedele ja palgatõenditele')
-                : (en ? 'Attachment only · manual review' : 'Lisa · vajalik käsitsi kontroll')}</span>
-              <span className="block text-sm text-muted">{doc.fileName || (en ? 'No file selected' : 'Fail valimata')}</span>
-              {doc.feedback && <span className="block text-xs text-muted">{doc.feedback}</span>}
-            </span>
-            <span className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-canvas">
-              {busy ? (en ? 'Uploading…' : 'Laadin…') : (en ? 'Upload' : 'Laadi üles')}
-              <input type="file" accept=".pdf,.txt,application/pdf,text/plain"
-                className="sr-only" disabled={busy}
-                onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(doc, file); event.currentTarget.value = '' }}/>
-            </span>
-          </label>)}
-        </div>
-        {Object.entries(analyses).map(([key, analysis]) => <section key={key} className="mt-4 rounded-2xl border border-line bg-canvas p-4" aria-label={en ? 'Document analysis' : 'Dokumendianalüüs'}>
-          <h3 className="font-semibold">{en ? 'AI document review' : 'AI dokumendikontroll'} · {docLabels[key]?.[locale] ?? key}</h3>
-          <p className="mt-1 text-sm text-muted">{en ? 'Document type' : 'Dokumendi tüüp'}: {analysis.documentType === 'payslip' ? (en ? 'Payslip' : 'Palgaleht')
-              : analysis.documentType === 'employment_confirmation' ? (en ? 'Employer income confirmation' : 'Tööandja palgatõend')
-              : (en ? 'Not automatically supported' : 'Automaatne analüüs pole toetatud')}</p>
-          {['payslip', 'employment_confirmation'].includes(analysis.documentType) && <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-            <div><dt className="text-muted">{en ? 'Employee' : 'Töötaja'}</dt><dd>{analysis.extractedFields.employeeName.value ?? '—'}</dd></div>
-            <div><dt className="text-muted">{en ? 'Employer' : 'Tööandja'}</dt><dd>{analysis.extractedFields.employerName.value ?? '—'}</dd></div>
-            <div><dt className="text-muted">{en ? 'Period' : 'Periood'}</dt><dd>{analysis.extractedFields.documentPeriod.value ?? '—'}</dd></div>
-            <div><dt className="text-muted">{en ? 'Net income' : 'Netosissetulek'}</dt><dd>{analysis.extractedFields.netIncome.amount == null ? '—' : `${analysis.extractedFields.netIncome.amount} ${analysis.extractedFields.netIncome.currency ?? ''} / ${analysis.extractedFields.netIncome.period ?? ''}`}</dd></div>
-          </dl>}
-          {analysis.comparisonResults.length > 0 && <div className="mt-3 space-y-2 border-t border-line pt-3">
-            {analysis.comparisonResults.map((comparison) => <p key={comparison.fieldPath} className="text-sm">
-              <strong>{comparison.status === 'match' ? '✓' : '!'}</strong> {comparison.explanation}
-              {comparison.status === 'mismatch' && <span className="block text-xs text-muted">{en ? 'Application' : 'Taotlus'}: {comparison.applicationValue} · {en ? 'Document' : 'Dokument'}: {comparison.documentValue}</span>}
-            </p>)}
-          </div>}
-          {analysis.suggestedChanges.filter((change) => change.fieldPath === 'employmentInfo.monthlyNetIncome').map((change) =>
-            <div key={change.fieldPath} className="mt-3 rounded-xl border border-line bg-white p-3">
-              <p className="text-sm">{en ? 'Suggested income correction' : 'Soovitatud sissetuleku parandus'}: <strong>{change.currentValue || '—'} → {change.suggestedValue} €</strong></p>
-              <p className="mt-1 text-xs text-muted">{change.reason}</p>
-              <Button className="mt-2" disabled={busy} onClick={() => void applySuggestedIncome(analysis, change.suggestedValue)}>
-                {en ? 'Confirm and recalculate offer' : 'Kinnita ja arvuta pakkumine uuesti'}
-              </Button>
-            </div>)}
-          {analysis.warnings.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-muted">
-            {analysis.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-          </ul>}
-        </section>)}
-        {!saved && <p className="mt-3 text-sm text-muted">{en ? 'Files can be uploaded now; comparison with your application starts after you save personal details.' : 'Faile saad kohe lisada; võrdlus taotlusega algab pärast isikuandmete salvestamist.'}</p>}
-      </Card>
+      <DocumentUploadCard locale={locale} docs={docs} busy={busy} saved={saved} analyses={analyses}
+        upload={upload} applySuggestedIncome={applySuggestedIncome}/>
               </div>
             </details>
           </>}
@@ -607,62 +539,8 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
               {en ? 'Add documents now. Automatic analysis is available for income evidence only.'
                 : 'Lisa dokumendid. Automaatne analüüs on saadaval ainult sissetuleku tõenditele.'}
             </div>
-      <Card>
-        <h2 className="flex items-center gap-2 text-xl font-semibold"><FileUp size={20}/>{en ? 'Supporting documents' : 'Lisadokumendid'}</h2>
-        <p className="mt-2 text-sm text-muted">{en ? 'Text-based PDF or TXT · up to 5 MB' : 'Tekstipõhine PDF või TXT · kuni 5 MB'}</p>
-        <p className="mt-2 text-sm text-muted">{en
-          ? 'AI can analyze payslips and employer income confirmations. Bank statements, purchase contracts and valuation reports are accepted as attachments but are not automatically verified.'
-          : 'AI analüüsib palgalehti ja tööandja palgatõendeid. Konto väljavõtted, ostulepingud ja hindamisaktid saab lisada, kuid neid automaatselt ei kontrollita.'}</p>
-        <div className="mt-4 space-y-3">
-          {docs.map((doc) => <label key={doc.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-3 transition hover:border-accent/50">
-            <span className="min-w-0">
-              <strong>{docLabels[doc.id]?.[locale] ?? doc.title}</strong>
-              <span className="block text-xs text-muted">{doc.id === 'employment'
-                ? (en ? 'AI review for payslips and salary confirmations' : 'AI-kontroll palgalehtedele ja palgatõenditele')
-                : (en ? 'Attachment only · manual review' : 'Lisa · vajalik käsitsi kontroll')}</span>
-              <span className="block text-sm text-muted">{doc.fileName || (en ? 'No file selected' : 'Fail valimata')}</span>
-              {doc.feedback && <span className="block text-xs text-muted">{doc.feedback}</span>}
-            </span>
-            <span className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-canvas">
-              {busy ? (en ? 'Uploading…' : 'Laadin…') : (en ? 'Upload' : 'Laadi üles')}
-              <input type="file" accept=".pdf,.txt,application/pdf,text/plain"
-                className="sr-only" disabled={busy}
-                onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(doc, file); event.currentTarget.value = '' }}/>
-            </span>
-          </label>)}
-        </div>
-        {Object.entries(analyses).map(([key, analysis]) => <section key={key} className="mt-4 rounded-2xl border border-line bg-canvas p-4" aria-label={en ? 'Document analysis' : 'Dokumendianalüüs'}>
-          <h3 className="font-semibold">{en ? 'AI document review' : 'AI dokumendikontroll'} · {docLabels[key]?.[locale] ?? key}</h3>
-          <p className="mt-1 text-sm text-muted">{en ? 'Document type' : 'Dokumendi tüüp'}: {analysis.documentType === 'payslip' ? (en ? 'Payslip' : 'Palgaleht')
-              : analysis.documentType === 'employment_confirmation' ? (en ? 'Employer income confirmation' : 'Tööandja palgatõend')
-              : (en ? 'Not automatically supported' : 'Automaatne analüüs pole toetatud')}</p>
-          {['payslip', 'employment_confirmation'].includes(analysis.documentType) && <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-            <div><dt className="text-muted">{en ? 'Employee' : 'Töötaja'}</dt><dd>{analysis.extractedFields.employeeName.value ?? '—'}</dd></div>
-            <div><dt className="text-muted">{en ? 'Employer' : 'Tööandja'}</dt><dd>{analysis.extractedFields.employerName.value ?? '—'}</dd></div>
-            <div><dt className="text-muted">{en ? 'Period' : 'Periood'}</dt><dd>{analysis.extractedFields.documentPeriod.value ?? '—'}</dd></div>
-            <div><dt className="text-muted">{en ? 'Net income' : 'Netosissetulek'}</dt><dd>{analysis.extractedFields.netIncome.amount == null ? '—' : `${analysis.extractedFields.netIncome.amount} ${analysis.extractedFields.netIncome.currency ?? ''} / ${analysis.extractedFields.netIncome.period ?? ''}`}</dd></div>
-          </dl>}
-          {analysis.comparisonResults.length > 0 && <div className="mt-3 space-y-2 border-t border-line pt-3">
-            {analysis.comparisonResults.map((comparison) => <p key={comparison.fieldPath} className="text-sm">
-              <strong>{comparison.status === 'match' ? '✓' : '!'}</strong> {comparison.explanation}
-              {comparison.status === 'mismatch' && <span className="block text-xs text-muted">{en ? 'Application' : 'Taotlus'}: {comparison.applicationValue} · {en ? 'Document' : 'Dokument'}: {comparison.documentValue}</span>}
-            </p>)}
-          </div>}
-          {analysis.suggestedChanges.filter((change) => change.fieldPath === 'employmentInfo.monthlyNetIncome').map((change) =>
-            <div key={change.fieldPath} className="mt-3 rounded-xl border border-line bg-white p-3">
-              <p className="text-sm">{en ? 'Suggested income correction' : 'Soovitatud sissetuleku parandus'}: <strong>{change.currentValue || '—'} → {change.suggestedValue} €</strong></p>
-              <p className="mt-1 text-xs text-muted">{change.reason}</p>
-              <Button className="mt-2" disabled={busy} onClick={() => void applySuggestedIncome(analysis, change.suggestedValue)}>
-                {en ? 'Confirm and recalculate offer' : 'Kinnita ja arvuta pakkumine uuesti'}
-              </Button>
-            </div>)}
-          {analysis.warnings.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-muted">
-            {analysis.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-          </ul>}
-        </section>)}
-        {!saved && <p className="mt-3 text-sm text-muted">{en ? 'Files can be uploaded now; comparison with your application starts after you save personal details.' : 'Faile saad kohe lisada; võrdlus taotlusega algab pärast isikuandmete salvestamist.'}</p>}
-      </Card>
+      <DocumentUploadCard locale={locale} docs={docs} busy={busy} saved={saved} analyses={analyses}
+        upload={upload} applySuggestedIncome={applySuggestedIncome}/>
             <div className="flex flex-wrap justify-between gap-3">
               <Button variant="soft" onClick={() => changeStep(0)}><ArrowLeft size={16}/>{en ? 'Back' : 'Tagasi'}</Button>
               <Button onClick={() => changeStep(2)}>{en ? 'Continue to review' : 'Jätka kontrollimisega'}<ArrowRight size={16}/></Button>
@@ -721,10 +599,10 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       <Card>
         <h2 className="flex items-center gap-2 text-xl font-semibold"><ShieldCheck size={20}/>{en ? 'Review and submit' : 'Kontrolli ja esita'}</h2>
         {saved && review?.blockingIssues?.length
-          ? <ul className="mt-3 list-disc pl-5 text-sm text-bad">{review.blockingIssues.map((issue, index) => <li key={index}>{issue.message}</li>)}</ul>
+          ? <ul className="mt-3 list-disc pl-5 text-sm text-bad">{review.blockingIssues.map((issue, index) => <li key={index}>{localizeServerIssue(issue, locale)}</li>)}</ul>
           : null}
         {review?.warnings?.length
-          ? <ul className="mt-3 list-disc pl-5 text-sm text-muted">{review.warnings.map((warning,index) => <li key={index}>{warning}</li>)}</ul>
+          ? <ul className="mt-3 list-disc pl-5 text-sm text-muted">{review.warnings.map((warning,index) => <li key={index}>{localizeDocumentWarning(warning, locale)}</li>)}</ul>
           : null}
         <label className="mt-4 flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={consent} onChange={(event) => setConsent(event.target.checked)}/>
@@ -747,55 +625,8 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
               <Button variant="soft" onClick={() => changeStep(0)}>{en ? 'Edit personal details' : 'Muuda isikuandmeid'}</Button>
             </div>
           </>}
-        </main>
-        <aside className="min-w-0 lg:sticky lg:top-24" aria-label={en ? 'Your mortgage summary' : 'Sinu laenu kokkuvõte'}>
-          <div className="overflow-hidden rounded-[1.6rem] border border-[#d5e5da] bg-white shadow-sm">
-            <div className="bg-[#e8f2ed] px-5 py-5 sm:px-6">
-              <div className="flex items-center gap-3">
-                <span className="grid size-11 place-items-center rounded-2xl bg-white/80 text-accent-deep"><Landmark size={22}/></span>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-accent-deep">
-                    {en ? 'Your mortgage at a glance' : 'Sinu kodulaen'}
-                  </p>
-                  <h2 className="text-lg font-semibold">{selectedBank || (en ? 'Selected offer' : 'Valitud pank')}</h2>
-                </div>
-              </div>
-              <p className="mt-6 text-xs font-medium text-muted">{en ? 'Loan amount' : 'Laenusumma'}</p>
-              <p className="mt-1 text-3xl font-semibold tabular-nums text-[#163f32]">{euro(app.laenusumma)}</p>
-              <p className="mt-1 text-xs text-muted">{en ? 'Simulated only, not an actual bank offer' : 'Ainult näitlik, mitte panga tegelik pakkumine'}</p>
-              {review?.selectedOffer && <div className="mt-4 border-t border-[#c5d9cb] pt-3 text-sm">
-                <p className="text-xs text-muted">{en ? 'Current simulated payment' : 'Praegune näitlik kuumakse'}</p>
-                <p className="mt-1 text-xl font-semibold">{euro(review.selectedOffer.monthlyPayment)}</p>
-                <p className="mt-1 text-xs text-muted">{en ? 'Stress-test DSTI' : 'Stressitesti DSTI'}: {review.selectedOffer.affordability?.dstiPercentage?.toFixed(1) ?? '—'}%</p>
-              </div>}
-            </div>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-5 px-5 py-6 text-sm sm:px-6">
-              {[
-                [en ? 'Property price' : 'Kodu hind', euro(app.kinnisvara_ostu_muugi_hind)],
-                [en ? 'Down payment' : 'Sissemakse', euro(app.omafinantseering)],
-                [en ? 'Term' : 'Periood', app.laenu_tahtaeg_aastates + (en ? ' years' : ' aastat')],
-                [en ? 'Property type' : 'Vara tüüp', localizePropertyType(app.kinnisvara_tyyp, locale) || '—'],
-                [en ? 'Location' : 'Asukoht', app.asukoht || '—'],
-                [en ? 'Net income' : 'Netosissetulek', euro(app.igakuine_netosissetulek)],
-                [en ? 'Existing loans' : 'Laenumaksed', euro(app.praegused_laenumaksed)],
-              ].map(([label, value]) => <div key={label}>
-                <dt className="text-xs text-muted">{label}</dt>
-                <dd className="mt-1 font-semibold tabular-nums">{value}</dd>
-              </div>)}
-            </dl>
-            <div className="border-t border-line px-5 py-4 sm:px-6">
-              <button type="button" onClick={onEdit} className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-deep underline underline-offset-4">
-                {en ? 'Change scenario or bank' : 'Muuda stsenaariumi või panka'}
-                <ArrowRight size={14}/>
-              </button>
-            </div>
-          </div>
-          <div className="mt-4 flex gap-2 rounded-2xl bg-white/70 p-4 text-xs leading-relaxed text-muted">
-            <ShieldCheck size={18} className="shrink-0 text-accent-deep"/>
-            <p>{en ? 'You review the information before any submission. The assistant cannot submit on your behalf.'
-              : 'Enne esitamist kontrollid andmed ise. Assistent ei saa taotlust sinu eest esitada.'}</p>
-          </div>
-        </aside>
+        </section>
+        <MortgageSummary locale={locale} app={app} selectedBank={selectedBank} selectedOffer={review?.selectedOffer} onEdit={onEdit}/>
       </div>
     </>}
   </div>

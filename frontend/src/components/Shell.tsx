@@ -96,6 +96,43 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
   }
   const unread = hidden ? messages.filter((m) => m.from === 'agent' && !m.typing).length - messages.slice(0, seen).filter((m) => m.from === 'agent' && !m.typing).length : 0
   const listRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const dialog = dialogRef.current
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const focusable = () => [...(dialog?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    ) ?? [])].filter((item) => item.getClientRects().length > 0)
+    focusable()[0]?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setOpen(false)
+      } else if (event.key === 'Tab') {
+        const items = focusable()
+        if (!items.length) { event.preventDefault(); return }
+        const first = items[0], last = items[items.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault(); last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault(); first.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousOverflow
+      window.requestAnimationFrame(() => {
+        if (openButtonRef.current) openButtonRef.current.focus()
+        else previous?.focus()
+      })
+    }
+  }, [open])
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
@@ -125,7 +162,8 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
           {copy.hideAssistant.split(' ').slice(0, 1).join('')} <PanelRightClose size={16} />
         </button>
       </div>
-      <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto px-5 py-5" aria-live="polite">
+      <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto px-5 py-5" role="log"
+        aria-label={locale === 'et' ? 'Assistendi sõnumid' : 'Assistant messages'} aria-live="polite" aria-relevant="additions text">
         {messages.map((m) =>
           m.from === 'user' ? (
             <div key={m.id} className="fade-up ml-8 rounded-2xl rounded-br-md bg-ink px-4 py-2.5 text-white">
@@ -136,7 +174,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
               <AgentAvatar id={m.agent!} size={28} />
               <div className="min-w-0">
                 <p className="mb-1 text-xs font-medium text-muted">{copy.agentNames[m.agent!]}</p>
-                <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-2.5 leading-relaxed">{m.typing ? <Typing /> : m.text}</div>
+                <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-2.5 leading-relaxed">{m.typing ? <Typing locale={locale} /> : m.text}</div>
               </div>
             </div>
           ),
@@ -188,7 +226,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
       {/* Mobile bottom sheet */}
       <div className="lg:hidden">
         {!open && (
-          <button onClick={() => setOpen(true)} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
+          <button ref={openButtonRef} onClick={() => setOpen(true)} aria-label={copy.showAssistant} aria-expanded={false} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
             <AgentAvatar id={agent} size={40} />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">{copy.agentNames[agent]}</p>
@@ -199,7 +237,8 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
         )}
         {open && (
           <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/30" onClick={() => setOpen(false)}>
-            <div className="fade-up flex h-[80vh] flex-col rounded-t-3xl bg-white" onClick={(e) => e.stopPropagation()}>
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={copy.assistant}
+              className="fade-up flex h-[80vh] flex-col rounded-t-3xl bg-white" onClick={(e) => e.stopPropagation()}>
               <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line" />
               {body}
             </div>

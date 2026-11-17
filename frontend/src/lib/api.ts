@@ -1,6 +1,7 @@
 // Client for the Mortgage Journey API (.NET backend).
 // `httpApi` talks to the backend.
 import type { Application } from '../data'
+import { localizeBankCondition } from './serverMessages'
 
 export type Status = 'Draft' | 'ReadyForOffers' | 'OffersGenerated' | 'Submitted'
 export type Step = 'personal-info' | 'employment' | 'financial-info' | 'property' | 'offers' | 'comparison' | 'recommendation' | 'review'
@@ -68,7 +69,7 @@ export function translateAffordabilityReasons(offer: ApiOffer, locale: 'et' | 'e
         ? `Selle näitliku panga tingimus on vähemalt ${minimum[1]}% sissemakse${required == null ? '.' : ` (${amount(required)}). Praegu on sissemakse ${current == null ? 'teadmata' : amount(current)}${current == null ? '.' : ` ja juurde oleks vaja ${amount(Math.max(0, required - current))}.`}`}`
         : `This simulated bank requires a minimum ${minimum[1]}% down payment${required == null ? '.' : ` (${amount(required)}). Current down payment is ${current == null ? 'unknown' : amount(current)}.`}`)
     } else {
-      problems.push(condition)
+      problems.push(localizeBankCondition(condition, locale))
     }
   }
   if (offer.isEligible === false && !problems.length)
@@ -253,7 +254,7 @@ export function changedSections(before: Application, after: Application): (keyof
 export function httpApi(baseUrl: string): MortgageApi {
   const call = async <T,>(method: string, path: string, body?: object): Promise<T> => {
     const token = getApiToken()
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = { 'Accept-Language': document.documentElement.lang === 'en' ? 'en' : 'et' }
     if (body) headers['Content-Type'] = 'application/json'
     if (token) headers.Authorization = `Bearer ${token}`
 
@@ -368,8 +369,4 @@ export async function createAuthenticatedApplication(application: Application): 
   return created.id
 }
 
-export const REASON_TEXT: Record<string, string> = {
-  LOWEST_INTEREST_RATE: 'madalaim intress',
-  LOWEST_MONTHLY_PAYMENT: 'väikseim kuumakse',
-  LOWEST_TOTAL_REPAYMENT: 'väikseim kogu tagasimakse',
-}
+
