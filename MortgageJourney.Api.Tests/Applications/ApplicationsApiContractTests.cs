@@ -213,6 +213,43 @@ public sealed class ApplicationsApiContractTests(DevelopmentApiFactory factory)
     }
 
     [Fact]
+    public async Task CorrectedDocumentIncome_RecalculatesAffordabilityAndInvalidatesOldOffers()
+    {
+        using var client = await TestAuthentication.CreateClientAsUserAsync(factory, "test-user-a");
+        var id = await CreateCompleteApplication(client);
+        using var initialResponse = await client.PostAsync($"/api/applications/{id}/offers", null);
+        Assert.Equal(HttpStatusCode.OK, initialResponse.StatusCode);
+        using var initialOffers = await JsonDocument.ParseAsync(await initialResponse.Content.ReadAsStreamAsync());
+        var original = initialOffers.RootElement.EnumerateArray()
+            .First(offer => offer.GetProperty("bankName").GetString() == "Bank A (Simulated)");
+        Assert.True(original.GetProperty("isEligible").GetBoolean());
+        var originalId = original.GetProperty("id").GetGuid();
+        var originalPayment = original.GetProperty("monthlyPayment").GetDecimal();
+        var originalDsti = original.GetProperty("affordability").GetProperty("dstiPercentage").GetDecimal();
+
+        // This is what happens when the user accepts an AI document income correction.
+        await ExpectSuccess(client.PutAsJsonAsync($"/api/applications/{id}/employment",
+            new { employmentType = "Employed", monthlyNetIncome = 900, otherMonthlyIncome = 0 }));
+        using var replacementResponse = await client.PostAsync($"/api/applications/{id}/offers", null);
+        Assert.Equal(HttpStatusCode.OK, replacementResponse.StatusCode);
+        using var replacementOffers = await JsonDocument.ParseAsync(await replacementResponse.Content.ReadAsStreamAsync());
+        var updated = replacementOffers.RootElement.EnumerateArray()
+            .First(offer => offer.GetProperty("bankName").GetString() == "Bank A (Simulated)");
+
+        Assert.NotEqual(originalId, updated.GetProperty("id").GetGuid());
+        Assert.False(updated.GetProperty("isEligible").GetBoolean());
+        Assert.False(updated.GetProperty("affordability").GetProperty("isWithinThresholds").GetBoolean());
+        Assert.True(updated.GetProperty("affordability").GetProperty("dstiPercentage").GetDecimal() > originalDsti);
+        // Income does not automatically change the fixed mock bank's pricing.
+        Assert.Equal(originalPayment, updated.GetProperty("monthlyPayment").GetDecimal());
+
+        using var reviewResponse = await client.GetAsync($"/api/applications/{id}/review");
+        Assert.Equal(HttpStatusCode.OK, reviewResponse.StatusCode);
+        using var review = await JsonDocument.ParseAsync(await reviewResponse.Content.ReadAsStreamAsync());
+        Assert.False(review.RootElement.GetProperty("canSubmit").GetBoolean());
+    }
+
+    [Fact]
     public async Task DevelopmentOnlyEndpointsAndCorsAreEnvironmentScoped()
     {
         using var developmentClient = await TestAuthentication.CreateClientAsUserAsync(

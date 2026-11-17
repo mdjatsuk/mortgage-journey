@@ -14,22 +14,19 @@ export default function App() {
     docs,
     set,
     setDocs,
-    setBanks,
     setChosen,
     setScreen,
     back,
     showBack,
     ask,
     say,
-    loading,
     agent,
     progress,
-    chosenOffer,
-    banks,
-    stream,
     euribor,
     messages,
     setAppState,
+    resetJourney,
+    hasJourney,
   } = useMortgageJourney()
 
   const body = renderScreen({
@@ -39,18 +36,13 @@ export default function App() {
     docs,
     set,
     setDocs,
-    setBanks,
     setChosen,
     setScreen,
     setAppState,
-    ask,
     say,
-    loading,
-    chosenOffer,
-    banks,
-    stream,
     euribor,
-    messages,
+    resetJourney,
+    hasJourney,
   })
 
   const toggleLanguage = () => {
@@ -64,7 +56,7 @@ export default function App() {
       <TopBar
         locale={locale}
         onToggleLanguage={toggleLanguage}
-        onHome={() => window.location.assign('/')}
+        onHome={() => setScreen('landing')}
         step={STEPPER[screen]}
         name={screen !== 'landing' && getApiToken() ? app.nimi || undefined : undefined}
         progress={progress}

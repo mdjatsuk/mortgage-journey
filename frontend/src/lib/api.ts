@@ -163,10 +163,21 @@ export async function simulateGuestScenario(overrides: {
 
 
 export const API_TOKEN_KEY = 'kl.apiToken'
-export function getApiToken() { return localStorage.getItem(API_TOKEN_KEY) ?? '' }
+export function getApiToken() {
+  const token = sessionStorage.getItem(API_TOKEN_KEY)
+  if (token) return token
+  // One-time migration of sessions created by previous demo versions.
+  const legacy = localStorage.getItem(API_TOKEN_KEY)
+  if (legacy) {
+    sessionStorage.setItem(API_TOKEN_KEY, legacy)
+    localStorage.removeItem(API_TOKEN_KEY)
+  }
+  return legacy ?? ''
+}
 export function setApiToken(token: string | null) {
-  if (token) localStorage.setItem(API_TOKEN_KEY, token)
-  else localStorage.removeItem(API_TOKEN_KEY)
+  localStorage.removeItem(API_TOKEN_KEY)
+  if (token) sessionStorage.setItem(API_TOKEN_KEY, token)
+  else sessionStorage.removeItem(API_TOKEN_KEY)
 }
 
 export async function authenticateWithSmartId(userId: string): Promise<{ accessToken: string; displayName: string }> {
@@ -303,16 +314,25 @@ export const api: MortgageApi = httpApi(BASE || 'http://localhost:5044')
 export async function createAuthenticatedApplication(application: Application): Promise<string> {
   const scenarioId = localStorage.getItem('kl.scenarioId')
   const conversionToken = localStorage.getItem('kl.conversionToken')
-  if (!scenarioId || !conversionToken) {
-    const existingId = localStorage.getItem('kl.apiId')
-    if (existingId && getApiToken()) {
-      try {
-        await api.get(existingId)
-        return existingId // Returning from the application without modifying the guest scenario.
-      } catch {
-        localStorage.removeItem('kl.apiId')
+  // Editing a scenario must keep the existing owned application and its
+  // uploaded documents. A new guest calculation is NOT a new application.
+  const existingId = localStorage.getItem('kl.apiId')
+  if (existingId && getApiToken()) {
+    try {
+      const existing = await api.get(existingId)
+      if (existing.status !== 'Submitted') {
+        localStorage.removeItem('kl.conversionToken')
+        return existingId
       }
+      throw new ApiError(409, 'INVALID_SUBMISSION_STATE',
+        'Submitted applications cannot be edited; start a new demo application.')
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404)
+        localStorage.removeItem('kl.apiId')
+      else throw error
     }
+  }
+  if (!scenarioId || !conversionToken) {
     throw new ApiError(409, 'SCENARIO_MISSING',
       'The preliminary scenario is no longer available. Recalculate your bank offers to continue.')
   }

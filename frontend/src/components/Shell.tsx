@@ -21,6 +21,10 @@ export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome 
           </svg>
           <span className="hidden font-display text-[1.2rem] tracking-tight sm:inline">{copy.appTitle}</span>
         </button>
+        <span title={locale === 'et' ? 'Näidiskeskkond: pankade pakkumised ja Smart-ID on simuleeritud' : 'Demonstration: bank offers and Smart-ID are simulated'}
+          className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold tracking-wide text-amber-900">
+          {locale === 'et' ? 'DEMO' : 'DEMO'}
+        </span>
 
         {step >= 0 && progress !== undefined && (
           <div className="mx-auto flex max-w-xl flex-1 items-center gap-3" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={locale === 'et' ? 'Kodulaenu teekonna etapid' : 'Mortgage journey stages'}>

@@ -58,33 +58,17 @@ function load<T>(key: string, fallback: T): T {
   }
 }
 
-function clearJourneyOnPageLoad() {
-  Object.keys(localStorage).filter((key) => key.startsWith('kl.') && key !== 'kl.lang').forEach((key) => localStorage.removeItem(key))
-  // Keep the server-side conversation bound to exactly the same journey.
-  sessionStorage.removeItem('kl.copilotSession')
-}
-
 export function useMortgageJourney() {
   const location = useLocation()
   const navigate = useNavigate()
-  useEffect(() => {
-    if (location.pathname !== '/' && location.pathname !== '/landing') {
-      navigate('/', { replace: true })
-    }
-    // Run once on initial page load: in-app transitions remain unaffected.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   const screen = useMemo(() => {
     const route = location.pathname.replace('/', '') || 'landing'
     const normalized = route === 'start' ? 'landing' : route === 'documents' ? 'intake' : route
     return normalized as Screen
   }, [location.pathname])
 
-  const [locale, setLocale] = useState<Locale>(() => {
-    clearJourneyOnPageLoad()
-    return load('kl.lang', 'et')
-  })
+  // A normal browser refresh must never silently destroy the application.
+  const [locale, setLocale] = useState<Locale>(() => load('kl.lang', 'et'))
   const [appState, setAppState] = useState<AppState>(() => load('kl.state', 'draft'))
   const [app, setApp] = useState<Application>(() => {
     const stored = load('kl.app', EMPTY_APP)
@@ -116,6 +100,21 @@ export function useMortgageJourney() {
     },
     [navigate],
   )
+
+  const resetJourney = useCallback(() => {
+    Object.keys(localStorage).filter((key) => key.startsWith('kl.') && key !== 'kl.lang')
+      .forEach((key) => localStorage.removeItem(key))
+    Object.keys(sessionStorage).filter((key) => key.startsWith('kl.'))
+      .forEach((key) => sessionStorage.removeItem(key))
+    localStorage.removeItem('kodulaen.events')
+    setAppState('draft')
+    setApp({ ...EMPTY_APP })
+    setDocs(DOCS.map((doc) => ({ ...doc, status: 'missing' as const, fileName: undefined, feedback: undefined, optional: true })))
+    setBanks([...BANKS])
+    setChosen(null)
+    setMessages([])
+    navigate('/', { replace: true })
+  }, [navigate])
 
   useEffect(() => {
     const payload: Record<string, unknown> = { screen, state: appState, app, docs, banks, chosen, lang: locale }
@@ -274,6 +273,7 @@ export function useMortgageJourney() {
     stream,
     agent,
     hasJourney,
+    resetJourney,
     say,
     setAppState,
     ranking: ranked,

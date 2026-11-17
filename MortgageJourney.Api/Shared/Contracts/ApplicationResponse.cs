@@ -122,7 +122,13 @@ public sealed record MortgageOfferResponse(
             offer.TotalRepayment,
             offer.TotalInterestCost,
             offer.IsEligible,
-            offer.Conditions.ToArray());
+            offer.Conditions.ToArray())
+        {
+            Affordability = offer.Affordability
+        };
+
+    /// <summary>Deterministic, advisory DSTI/LTV assessment for this exact offer.</summary>
+    public MortgageAffordabilityResult? Affordability { get; init; }
 }
 
 /// <summary>A deterministic recommendation for one simulated offer.</summary>

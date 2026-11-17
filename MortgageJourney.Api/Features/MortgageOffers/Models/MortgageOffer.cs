@@ -26,7 +26,11 @@ public sealed class MortgageOffer
 
     public decimal TotalInterestCost { get; init; }
 
-    public bool IsEligible { get; init; }
+    public bool IsEligible { get; set; }
+
+    // Calculated by the same deterministic affordability engine used for guest scenarios.
+    // This assessment is advisory and must never be mistaken for a real lender decision.
+    public MortgageAffordabilityResult? Affordability { get; set; }
 
     public IReadOnlyList<string> Conditions { get; init; } = [];
 }
