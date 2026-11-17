@@ -83,7 +83,7 @@ export function Landing({ onStart, onNewJourney, locale, hasJourney }: {
               {en ? 'Start a completely new demo application' : 'Alusta täiesti uut demotaotlust'}
             </button>}
             <div className="mt-5 max-w-2xl">
-              <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#55746a]">
+              <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#315a4c]">
                 {en ? 'Or start with an example' : 'Või alusta näitega'}
               </p>
               <div className="flex flex-wrap gap-2">
