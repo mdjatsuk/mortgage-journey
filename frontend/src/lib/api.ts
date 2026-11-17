@@ -163,10 +163,21 @@ export async function simulateGuestScenario(overrides: {
 
 
 export const API_TOKEN_KEY = 'kl.apiToken'
-export function getApiToken() { return localStorage.getItem(API_TOKEN_KEY) ?? '' }
+export function getApiToken() {
+  const token = sessionStorage.getItem(API_TOKEN_KEY)
+  if (token) return token
+  // One-time migration of sessions created by previous demo versions.
+  const legacy = localStorage.getItem(API_TOKEN_KEY)
+  if (legacy) {
+    sessionStorage.setItem(API_TOKEN_KEY, legacy)
+    localStorage.removeItem(API_TOKEN_KEY)
+  }
+  return legacy ?? ''
+}
 export function setApiToken(token: string | null) {
-  if (token) localStorage.setItem(API_TOKEN_KEY, token)
-  else localStorage.removeItem(API_TOKEN_KEY)
+  localStorage.removeItem(API_TOKEN_KEY)
+  if (token) sessionStorage.setItem(API_TOKEN_KEY, token)
+  else sessionStorage.removeItem(API_TOKEN_KEY)
 }
 
 export async function authenticateWithSmartId(userId: string): Promise<{ accessToken: string; displayName: string }> {

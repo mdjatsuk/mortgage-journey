@@ -26,6 +26,8 @@ export type ScreenRenderProps = {
   stream: any
   euribor: EuriborState
   messages: any[]
+  resetJourney: () => void
+  hasJourney: boolean
 }
 
 export const screenRoutes = ['/', '/start', '/landing', '/login', '/intake', '/review', '/status', '/offers', '/decision', '/application'] as const
@@ -48,11 +50,13 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     banks,
     stream,
     euribor,
+    resetJourney,
+    hasJourney,
   } = props
 
   switch (screen) {
     case 'landing':
-      return <Landing locale={locale} hasJourney={Boolean(app.teada?.length)}
+      return <Landing locale={locale} hasJourney={hasJourney} onNewJourney={resetJourney}
         onStart={(message) => {
           if (message) sessionStorage.setItem('kl.startMessage', message)
           setScreen('intake')

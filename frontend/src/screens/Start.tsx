@@ -6,8 +6,9 @@ import { authenticateWithSmartId } from '../lib/api'
 
 /** Clear landing page before the multi-step mortgage flow. The user's first message
  * is passed to intake so that the welcome prompt actually starts a conversation. */
-export function Landing({ onStart, locale, hasJourney }: {
+export function Landing({ onStart, onNewJourney, locale, hasJourney }: {
   onStart: (message?: string) => void
+  onNewJourney: () => void
   locale: Locale
   hasJourney: boolean
 }) {
@@ -76,6 +77,10 @@ export function Landing({ onStart, locale, hasJourney }: {
                 </Button>
               </div>
             </form>
+            {hasJourney && <button type="button" onClick={onNewJourney}
+              className="mt-4 text-sm font-semibold text-[#275848] underline underline-offset-4">
+              {en ? 'Start a completely new demo application' : 'Alusta täiesti uut demotaotlust'}
+            </button>}
             <div className="mt-5 max-w-2xl">
               <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#55746a]">
                 {en ? 'Or start with an example' : 'Või alusta näitega'}
@@ -173,6 +178,9 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
             <h1 className="font-display text-3xl">{copy.login}</h1>
             <div className="mt-6">
               <Field label={copy.personalCode}>
+                <p className="mb-2 text-xs text-muted">{locale === 'et'
+                  ? 'Demo Smart-ID. Kasuta ainult väljamõeldud 11-kohalist näidiskoodi, mitte oma isikukoodi. Päris Smart-ID kinnitust ei toimu.'
+                  : 'Demo Smart-ID. Enter an invented 11-digit test code, not your real personal ID. No real Smart-ID verification takes place.'}</p>
                 <input inputMode="numeric" maxLength={11} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className={cx(inputCls, 'tracking-widest')} />
               </Field>
             </div>
@@ -188,7 +196,9 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
               <Smartphone size={26} />
             </span>
             <h1 className="mt-5 font-display text-3xl">{copy.verifyTitle}</h1>
-            <p className="mt-2 text-muted">{locale === 'et' ? `Veendu, et ${method} rakenduses kuvatav kood on sama:` : `Make sure the code displayed in the ${method} app matches:`}</p>
+            <p className="mt-2 text-muted">{locale === 'et'
+              ? 'Simuleeritud kinnitamine — päris Smart-ID rakendust ei kasutata.'
+              : 'Simulated confirmation — no real Smart-ID app is used.'}</p>
             <p className="my-6 text-sm text-muted">{locale === 'et' ? 'Palun oota kinnituse lõpuni.' : 'Please wait for confirmation.'}</p>
             <p className="flex items-center justify-center gap-2 text-muted">
               <Loader2 size={18} className="animate-spin" /> {copy.waiting}
