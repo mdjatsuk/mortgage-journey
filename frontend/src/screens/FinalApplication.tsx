@@ -451,7 +451,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
             return <button key={name} type="button" disabled={!allowed}
               aria-current={active ? 'step' : undefined}
               onClick={() => changeStep(index as 0 | 1 | 2)}
-              className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-1.5 py-2 text-left transition sm:gap-3 sm:px-3 ${active ? 'bg-accent-soft' : allowed ? 'hover:bg-canvas' : 'cursor-not-allowed opacity-45'}`}>
+              className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-1.5 py-2 text-left transition sm:gap-3 sm:px-3 ${active ? 'bg-accent-soft' : allowed ? 'hover:bg-canvas' : 'cursor-not-allowed border border-dashed border-line'}`}>
               <span className={`grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold sm:size-10 ${active ? 'bg-accent text-white' : done ? 'bg-accent-soft text-accent-deep' : 'bg-canvas text-muted'}`}>
                 {done ? <Check size={18}/> : index + 1}
               </span>
