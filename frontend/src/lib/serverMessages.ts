@@ -85,7 +85,12 @@ export function localizeBackendError(error: unknown, locale: Locale): string {
     return [main, ...new Set(issues)].join(' ')
   }
   // Errors created locally already use the chosen language.
-  if (error instanceof Error) return error.message
+  if (error instanceof Error) {
+    if (/Failed to fetch|NetworkError|Network request failed|Load failed/i.test(error.message))
+      return locale === 'et' ? 'Ühendus serveriga ebaõnnestus. Kontrolli ühendust ja proovi uuesti.'
+        : 'Unable to connect to the server. Check your connection and try again.'
+    return error.message
+  }
   return locale === 'et' ? 'Tekkis ootamatu viga. Proovi uuesti.' : 'An unexpected error occurred. Please retry.'
 }
 export function localizeDocumentComparison(comparison: DocumentComparison, locale: Locale): string {
@@ -94,9 +99,24 @@ export function localizeDocumentComparison(comparison: DocumentComparison, local
     case 'match':
       return locale === 'et' ? 'Dokumendi ja taotluse ' + label + ' kattuvad.'
         : 'Document and application ' + label + ' match.'
-    case 'mismatch':
+    case 'mismatch': {
+      if (comparison.fieldPath === 'employmentInfo.monthlyNetIncome') {
+        const entered = Number(comparison.applicationValue)
+        const extracted = Number(comparison.documentValue)
+        if (comparison.applicationValue !== null && comparison.documentValue !== null &&
+            Number.isFinite(entered) && Number.isFinite(extracted)) {
+          const diff = Math.abs(entered - extracted).toLocaleString(locale === 'et' ? 'et-EE' : 'en-GB')
+          const lower = extracted < entered
+          return locale === 'et'
+            ? 'Dokumendi kuine netosissetulek on ' + diff + ' € ' +
+              (lower ? 'väiksem' : 'suurem') + ' kui taotluses.'
+            : 'The document monthly net income is €' + diff + ' ' +
+              (lower ? 'lower' : 'higher') + ' than the application value.'
+        }
+      }
       return locale === 'et' ? 'Dokumendi ja taotluse ' + label + ' erinevad.'
         : 'Document and application ' + label + ' differ.'
+    }
     case 'application_value_missing':
       return locale === 'et' ? 'Taotluses puudub võrdlemiseks ' + label + '.'
         : 'The application is missing ' + label + ' for comparison.'
@@ -124,6 +144,16 @@ const warningRules: { match: RegExp; et: string; en: string }[] = [
   { match: /net income|netosissetulek|income amount/i, et: 'Dokumendi sissetulekuandmed vajavad kontrollimist.', en: 'The document income information needs review.' },
 ]
 export function localizeDocumentWarning(warning: string, locale: Locale): string {
+  const incomeDifference = /(?:net income is|netosissetulek on taotluses märgitust)\s+([\d.,]+)\s+EUR\s+(lower|higher|väiksem|suurem)/i.exec(warning)
+  if (incomeDifference) {
+    const lower = /lower|väiksem/i.test(incomeDifference[2])
+    const amount = incomeDifference[1]
+    return locale === 'et'
+      ? 'Dokumendis on kuine netosissetulek ' + amount + ' € ' +
+        (lower ? 'väiksem' : 'suurem') + ' kui taotluses.'
+      : 'The document monthly net income is €' + amount + ' ' +
+        (lower ? 'lower' : 'higher') + ' than the application value.'
+  }
   const rule = warningRules.find((item) => item.match.test(warning))
   return rule?.[locale] ?? (locale === 'et'
     ? 'Dokumendianalüüsi tulemus vajab käsitsi ülevaatamist.'
@@ -134,5 +164,7 @@ export function localizeBankCondition(condition: string, locale: Locale): string
   if (limit) return locale === 'et'
     ? 'Laenuperiood ületab selle näidispanga ülempiiri (' + limit[1] + ' aastat).'
     : 'The requested term exceeds this simulated bank maximum (' + limit[1] + ' years).'
-  return localizeDocumentWarning(condition, locale)
+  return locale === 'et'
+    ? 'Näidispanga tingimus vajab kontrollimist enne pakkumise valimist.'
+    : 'Review the simulated bank conditions before selecting an offer.'
 }
