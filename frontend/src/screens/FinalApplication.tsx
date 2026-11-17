@@ -422,7 +422,7 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       </p>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+          <h1 id="application-heading" tabIndex={-1} className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
             {en ? 'Complete your application' : 'Lõpeta laenutaotlus'}
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">

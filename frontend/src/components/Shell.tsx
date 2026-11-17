@@ -125,7 +125,8 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
           {copy.hideAssistant.split(' ').slice(0, 1).join('')} <PanelRightClose size={16} />
         </button>
       </div>
-      <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto px-5 py-5" aria-live="polite">
+      <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto px-5 py-5" role="log"
+        aria-label={locale === 'et' ? 'Assistendi sõnumid' : 'Assistant messages'} aria-live="polite" aria-relevant="additions text">
         {messages.map((m) =>
           m.from === 'user' ? (
             <div key={m.id} className="fade-up ml-8 rounded-2xl rounded-br-md bg-ink px-4 py-2.5 text-white">
@@ -188,7 +189,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
       {/* Mobile bottom sheet */}
       <div className="lg:hidden">
         {!open && (
-          <button onClick={() => setOpen(true)} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
+          <button onClick={() => setOpen(true)} aria-label={copy.showAssistant} aria-expanded={false} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
             <AgentAvatar id={agent} size={40} />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">{copy.agentNames[agent]}</p>

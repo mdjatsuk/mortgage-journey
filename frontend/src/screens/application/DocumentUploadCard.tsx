@@ -44,7 +44,7 @@ export function DocumentUploadCard({ locale, docs, busy, saved, analyses, upload
             </span>
             <span className="inline-flex min-h-10 cursor-pointer items-center rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-canvas">
               {busy ? (en ? 'Uploading…' : 'Laadin…') : (en ? 'Upload' : 'Laadi üles')}
-              <input type="file" accept=".pdf,.txt,application/pdf,text/plain"
+              <input type="file" aria-label={(en ? 'Upload ' : 'Laadi üles: ') + (docLabels[doc.id]?.[locale] ?? doc.title)} accept=".pdf,.txt,application/pdf,text/plain"
                 className="sr-only" disabled={busy}
                 onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(doc, file); event.currentTarget.value = '' }}/>
             </span>

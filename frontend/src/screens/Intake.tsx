@@ -712,7 +712,9 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
  
         </header>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-6" aria-live="polite">
+        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-6" role="log"
+          aria-label={locale === 'et' ? 'Vestlus assistendiga' : 'Conversation with the assistant'}
+          aria-live="polite" aria-relevant="additions text" aria-busy={busy}>
           {chat.msgs.map((m) =>
             m.from === 'user' ? (
               <div key={m.id} className="fade-up flex justify-end">
@@ -960,10 +962,10 @@ function KnownRow({ label, value, required, locale, flash, issue, onEdit }: { la
           className="flex items-center gap-2"
         >
           <span className="w-28 shrink-0 text-sm text-muted">{label}</span>
-          <input autoFocus value={v} onChange={(e) => setV(e.target.value)} onBlur={() => setEditing(false)} className="min-w-0 flex-1 rounded-lg border border-accent bg-white px-2 py-1 text-sm outline-none ring-4 ring-accent/15" />
+          <input autoFocus aria-label={label} value={v} onChange={(e) => setV(e.target.value)} onBlur={() => setEditing(false)} className="min-w-0 flex-1 rounded-lg border border-accent bg-white px-2 py-1 text-sm outline-none ring-4 ring-accent/15" />
         </form>
       ) : (
-        <button onClick={() => (setV(''), setEditing(true))} className="group flex w-full items-center gap-2 text-left" title="Muuda">
+        <button type="button" onClick={() => (setV(''), setEditing(true))} className="group flex w-full items-center gap-2 text-left" aria-label={(locale === 'et' ? 'Muuda välja: ' : 'Edit field: ') + label}>
           <span className={cx('grid size-5 shrink-0 place-items-center rounded-full', value ? 'bg-accent text-white' : 'border border-dashed border-[#c9c3b5]')}>{value && <Check size={12} strokeWidth={3} />}</span>
           <span className="text-sm text-muted">{label}</span>
           {value ? <span className={cx('ml-auto truncate text-right text-sm font-semibold tabular-nums', flash && 'fade-up')}>{value}</span> : <span className="ml-auto text-sm text-[#a39d90]">{required ? (locale === 'et' ? 'puudu' : 'missing') : (locale === 'et' ? 'valikuline' : 'optional')}</span>}
@@ -980,7 +982,7 @@ function Ring({ value, total, size }: { value: number; total: number; size: numb
   const c = 2 * Math.PI * r
   return (
     <span className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-line)" strokeWidth={4} />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-accent)" strokeWidth={4} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - value / total)} className="transition-[stroke-dashoffset] duration-700" />
       </svg>

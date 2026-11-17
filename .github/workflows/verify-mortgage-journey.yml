@@ -54,7 +54,7 @@ jobs:
       - run: dotnet build MortgageJourney.Api/MortgageJourney.Api.csproj --configuration Release
       - run: npm ci
         working-directory: frontend
-      - run: npm install --no-save playwright@1.58.0
+      - run: npm install --no-save playwright@1.58.0 @axe-core/playwright@4.10.2
         working-directory: frontend
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
