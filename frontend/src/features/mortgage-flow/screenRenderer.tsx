@@ -5,7 +5,7 @@ import { FinalApplication } from '../../screens/FinalApplication'
 import { Intake } from '../../screens/Intake'
 import { Landing, Login } from '../../screens/Start'
 import type { Screen } from './useMortgageJourney'
-import { createAuthenticatedApplication, getApiToken } from '../../lib/api'
+import { api, createAuthenticatedApplication, displayBankName, getApiToken, offerPassesChecks } from '../../lib/api'
 
 export type ScreenRenderProps = {
   screen: Screen
@@ -70,14 +70,39 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
           euribor={euribor}
           docs={docs}
           setDocs={setDocs}
-          onChoose={(bank: any) => {
+          onChoose={async (bank: any) => {
+            const existingId = localStorage.getItem('kl.apiId')
+            if (getApiToken() && existingId) {
+              try {
+                // Regenerate/select from the CURRENT authenticated application,
+                // not from stale guest cards. Otherwise the UI bank and the
+                // backend selected offer could silently disagree.
+                const offers = await api.generateOffers(existingId)
+                const selected = offers.find((offer) =>
+                  displayBankName(offer.bankName) === bank && offerPassesChecks(offer))
+                if (!selected?.id) {
+                  say('analysis', locale === 'et'
+                    ? 'See näidispakkumine ei sobi enam sinu uuendatud andmetega. Arvuta uued eelpakkumised.'
+                    : 'This simulated offer is no longer eligible. Please calculate updated indicative offers.')
+                  return
+                }
+                await api.selectOffer(existingId, selected.id)
+                setChosen(bank)
+                localStorage.setItem('kl.preferredBank', bank)
+                setAppState('ready_to_send')
+                setScreen('application')
+              } catch {
+                say('analysis', locale === 'et'
+                  ? 'Uuendatud pakkumist ei õnnestunud valida. Proovi uuesti.'
+                  : 'Unable to select the updated offer. Please retry.')
+              }
+              return
+            }
             setChosen(bank)
             localStorage.setItem('kl.preferredBank', bank)
             setAppState('decided')
-            // An existing authenticated application already belongs to this
-            // user. Preserve its documents and skip a redundant demo login.
-            setScreen(getApiToken() && localStorage.getItem('kl.apiId') ? 'application' : 'login')
-          }}
+            setScreen('login')
+          }
           onDocsStage={() => setAppState('collecting_documents')}
           onDone={() => setScreen('login')}
         />
