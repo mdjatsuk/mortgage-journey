@@ -58,6 +58,18 @@ const asksLoanTermAdvice = (text: string) => {
 const termAdvice = (locale: Locale) => locale === 'et'
   ? '25 aasta puhul on tavaliselt kuumakse suurem, aga kogu intressikulu väiksem. 30 aasta puhul on kuumakse väiksem, kuid maksad intressi kauem. Saan mõlemad variandid sinu andmetega võrrelda, kui kõik finantsandmed on olemas. Kumba perioodi soovid esialgu kasutada?'
   : 'A 25-year term usually means a higher monthly payment but less total interest. A 30-year term usually lowers the monthly payment but increases total interest. We can compare both using your details. Which term should we start with?'
+// Explicit comparison questions should not depend on a probabilistic model's
+// intent classification. Only handle two named loan terms, never two money amounts.
+const compareLoanTerms = (text: string): number[] | null => {
+  if (!/\b(compare|comparison|versus|vs|võrdle|võrdlus)\b/i.test(text) ||
+      !/\b(years?|yrs?|term|aastat?|aastaks|periood)\b/i.test(text)) return null
+  const terms = [...text.matchAll(/(?<!\d)\d{1,2}(?!\d|\s*%)/g)]
+    .map((match) => Number(match[0]))
+    .filter((years) => years >= 1 && years <= 30)
+    .filter((years, index, all) => all.indexOf(years) === index)
+  return terms.length === 2 ? terms : null
+}
+
 const needsNetClarification = (text: string) =>
   /\b(brutto|gross)\b/i.test(text) && /(palk|income|salary|sissetulek|teenin|earn|\d)/i.test(text)
 const netClarification = (locale: Locale) => locale === 'et'
@@ -464,6 +476,32 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           if (clear) { await say({ text: clear }, 160); return }
         }
         await applyAnswer(t, expecting)
+        return
+      }
+      // A single requested loan term is an answer to the current question,
+      // not a speculative alternative. Keep it out of the AI what-if router.
+      if (expecting === 'laenu_tahtaeg_aastates' &&
+          /^\d{1,2}\s*(?:years?|yrs?|aastat?|aastaks)[.!]?$/i.test(t)) {
+        await applyAnswer(t, expecting)
+        return
+      }
+      const termOptions = compareLoanTerms(t)
+      if (termOptions) {
+        if (!localStorage.getItem('kl.scenarioId')) {
+          await say({ text: locale === 'et'
+            ? 'Võrdluseks täida esmalt laenuandmed ja arvuta eelpakkumised.'
+            : 'Complete your mortgage details and calculate initial offers before comparing loan terms.' }, 160)
+          return
+        }
+        try {
+          const result = await simulateGuestScenario({ termAlternatives: termOptions })
+          await say({ text: locale === 'et'
+            ? `Võrdlesin ${termOptions[0]} ja ${termOptions[1]} aasta pikkuseid laene. Sinu esialgne stsenaarium jäi samaks.`
+            : `Compared ${termOptions[0]}- and ${termOptions[1]}-year loans. Your current scenario remains unchanged.`,
+            guestSim: result }, 160)
+        } catch (error) {
+          await say({ text: localizeBackendError(error, locale) }, 160)
+        }
         return
       }
       const bankQuestion = /\b(seb|luminor|swedbank)\b/i.exec(t)
