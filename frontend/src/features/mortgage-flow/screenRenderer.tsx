@@ -102,7 +102,7 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
             localStorage.setItem('kl.preferredBank', bank)
             setAppState('decided')
             setScreen('login')
-          }
+          }}
           onDocsStage={() => setAppState('collecting_documents')}
           onDone={() => setScreen('login')}
         />
