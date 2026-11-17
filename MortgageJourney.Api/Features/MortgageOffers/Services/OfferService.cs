@@ -57,6 +57,11 @@ public sealed class OfferService(
             {
                 foreach (var offer in offers)
                 {
+                    // A full authenticated application may omit the optional
+                    // loan term. The simulated adapter then defaults to its
+                    // own term (usually 30 years), which must also be the
+                    // term assessed for affordability.
+                    scenario.LoanPeriodYears = offer.LoanPeriodYears;
                     var assessment = affordabilityService.Assess(scenario, offer);
                     offer.Affordability = assessment;
                     offer.IsEligible = offer.IsEligible &&
