@@ -138,6 +138,9 @@ try {
   await page.getByText('Mortgage what-if analysis', { exact: true }).waitFor({ timeout: 30_000 })
   await page.getByText('Monthly payment change', { exact: true }).waitFor()
   await page.getByText('Interest cost change', { exact: true }).waitFor()
+  await page.getByText('Alternative · 10 years', { exact: true }).waitFor()
+  assert.equal(await page.getByText('Alternative · 30 years', { exact: true }).count(), 0,
+    'Current 30-year term must not be duplicated as a false alternative')
   await page.getByRole('button', { name: 'Use this alternative' }).waitFor()
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).laenu_tahtaeg_aastates), 30,
     'The what-if comparison must not mutate the confirmed loan term')
