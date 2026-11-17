@@ -76,7 +76,7 @@ try {
   // instead of asking a generic, non-actionable clarification.
   await page.getByRole('textbox', { name: 'Küsimus assistendile' }).fill('change it')
   await page.getByRole('button', { name: 'Saada', exact: true }).click()
-  await page.getByText('Ava ülal Dokumendid.', { exact: false }).waitFor()
+  await page.getByText('Ava ülal Dokumendid.', { exact: false }).first().waitFor()
 
   await page.getByLabel('Sünniaeg').fill('1990-01-01')
   await page.getByLabel('Telefon').fill('55555555')
