@@ -64,6 +64,9 @@ export async function auditAccessibility(page, stage) {
         await trigger.click()
         const dialog = auditPage.getByRole('dialog', { name: 'Assistent' })
         await dialog.waitFor()
+        // Audit the settled UI, not the 350ms fade-in where opacity
+        // temporarily blends text and background into similar grey values.
+        await auditPage.waitForTimeout(500)
         const overlay = await new AxeBuilder({ page: auditPage })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
           .analyze()
