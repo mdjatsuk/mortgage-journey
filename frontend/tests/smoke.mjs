@@ -72,6 +72,12 @@ try {
   await page.getByRole('button', { name: 'Jätka', exact: true }).click()
 
   await page.getByRole('heading', { name: 'Lõpeta laenutaotlus' }).waitFor({ timeout: 30_000 })
+  // Short follow-ups about edits should guide the user to correction controls
+  // instead of asking a generic, non-actionable clarification.
+  await page.getByRole('textbox', { name: 'Küsimus assistendile' }).fill('change it')
+  await page.getByRole('button', { name: 'Saada', exact: true }).click()
+  await page.getByText('Ava ülal Dokumendid.', { exact: false }).waitFor()
+
   await page.getByLabel('Sünniaeg').fill('1990-01-01')
   await page.getByLabel('Telefon').fill('55555555')
   await page.getByLabel('E-post').fill('mortgage-smoke@example.com')
