@@ -32,7 +32,9 @@ export async function auditAccessibility(page, stage) {
         })),
       }))
       console.error('ACCESSIBILITY_AUDIT_FAILED', stage, JSON.stringify(report, null, 2))
-      throw new Error('Accessibility violations in ' + stage + ': ' + report.map((r) => r.id).join(', '))
+      // Keep testing later screens to report all issues in one CI run, but
+      // fail the entire job after the end-to-end browser journey completes.
+      process.exitCode = 1
     }
     console.log('Accessibility audit passed:', stage, '(', results.passes.length, 'checks)')
   } finally {
