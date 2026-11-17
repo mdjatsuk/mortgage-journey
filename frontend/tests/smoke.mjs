@@ -86,10 +86,12 @@ try {
   await page.getByRole('heading', { name: 'Taotlus esitatud' }).waitFor({ timeout: 90_000 })
   await page.screenshot({ path: 'smoke-04-submitted-desktop.png', fullPage: true })
 
-  // Refreshing localhost intentionally starts an empty new journey.
+  // Refreshing an application must preserve the final state.
   await page.reload()
+  await page.getByRole('heading', { name: 'Taotlus esitatud' }).waitFor()
+  await page.goto('http://localhost:8443/')
+  await page.getByRole('button', { name: 'Alusta täiesti uut demotaotlust' }).click()
   await page.getByRole('heading', { name: 'Leia sobiv kodulaen' }).waitFor()
-  assert.equal(await page.getByText('employment.txt').count(), 0)
   await page.getByRole('button', { name: 'EN', exact: true }).click()
   await page.getByRole('heading', { name: 'Find the right home loan' }).waitFor()
   await page.reload()
@@ -136,7 +138,8 @@ try {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) })
   })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.reload()
+  await page.goto('http://localhost:8443/')
+  await page.getByRole('button', { name: 'Start a completely new demo application' }).click()
   await page.getByRole('heading', { name: 'Find the right home loan' }).waitFor()
   await page.screenshot({ path: 'smoke-07-modern-welcome.png', fullPage: true })
   await page.getByRole('button', { name: 'Start a conversation' }).click()
