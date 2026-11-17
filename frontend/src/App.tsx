@@ -22,7 +22,6 @@ export default function App() {
     say,
     agent,
     progress,
-    euribor,
     messages,
     setAppState,
     resetJourney,
@@ -40,7 +39,6 @@ export default function App() {
     setScreen,
     setAppState,
     say,
-    euribor,
     resetJourney,
     hasJourney,
   })
@@ -76,6 +74,7 @@ export default function App() {
             {screenRoutes.map((route) => (
               <Route key={route} path={route} element={body} />
             ))}
+            <Route path="*" element={body} />
           </Routes>
         </main>
 
