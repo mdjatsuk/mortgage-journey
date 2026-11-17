@@ -227,7 +227,9 @@ export function FinalApplication({ locale, app, set, docs, setDocs, onEdit, onCo
       // details. The backend reuses reliable extracted facts rather than
       // calling the AI model again or copying the document name into identity.
       for (const [docKey, documentId] of Object.entries(uploadedIds)) {
-        await analyzeDocument(docKey, documentId, true)
+        // Announce an initial document finding; silently recheck already
+        // analyzed evidence after subsequent applicant corrections.
+        await analyzeDocument(docKey, documentId, Boolean(analyses[docKey]))
       }
     } catch (failure) {
       setError(localizeBackendError(failure, locale))
