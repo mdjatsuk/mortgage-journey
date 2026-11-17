@@ -175,7 +175,12 @@ public sealed class MortgageEdgeCaseAuditTests(DevelopmentApiFactory factory)
             using var simulated = await client.PostAsJsonAsync(
                 $"/api/scenarios/{id}/simulate",
                 new { loanPeriodYears = term, downPayment = 100000 + term * 1000 });
-            Assert.Equal(HttpStatusCode.OK, simulated.StatusCode);
+            // The shared Copilot limiter may intentionally stop a rapid burst.
+            // Either result is acceptable, but neither may mutate the original.
+            Assert.True(simulated.StatusCode is HttpStatusCode.OK or HttpStatusCode.TooManyRequests,
+                $"Unexpected status: {simulated.StatusCode}");
+            if (simulated.StatusCode == HttpStatusCode.TooManyRequests)
+                break;
         }
         using var response = await client.GetAsync($"/api/scenarios/{id}");
         using var persisted = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
