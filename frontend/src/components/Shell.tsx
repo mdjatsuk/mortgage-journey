@@ -97,6 +97,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
   const unread = hidden ? messages.filter((m) => m.from === 'agent' && !m.typing).length - messages.slice(0, seen).filter((m) => m.from === 'agent' && !m.typing).length : 0
   const listRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
+  const openButtonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
     const dialog = dialogRef.current
@@ -126,7 +127,10 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = previousOverflow
-      previous?.focus()
+      window.requestAnimationFrame(() => {
+        if (openButtonRef.current) openButtonRef.current.focus()
+        else previous?.focus()
+      })
     }
   }, [open])
   useEffect(() => {
@@ -222,7 +226,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
       {/* Mobile bottom sheet */}
       <div className="lg:hidden">
         {!open && (
-          <button onClick={() => setOpen(true)} aria-label={copy.showAssistant} aria-expanded={false} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
+          <button ref={openButtonRef} onClick={() => setOpen(true)} aria-label={copy.showAssistant} aria-expanded={false} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
             <AgentAvatar id={agent} size={40} />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">{copy.agentNames[agent]}</p>
