@@ -88,10 +88,21 @@ export function useMortgageJourney() {
   }, [])
   const ask = useCallback((question: string) => {
     setMessages((current) => [...current, { id: ++id.current, from: 'user', text: question }])
+    // Brief follow-ups on the application screen refer to the nearby document
+    // discrepancies. Direct the user to explicit, safe controls instead of
+    // asking a generic clarification or silently changing financial details.
+    const editRequest = /^(?:change|edit|correct|fix|update)(?:\\s+(?:it|this|that|the (?:name|income|details)|my (?:name|income)))?[.!?]*$/i.test(question.trim())
+      || /^(?:muuda|paranda)(?:\\s+(?:seda|andmeid|nime|sissetulekut))?[.!?]*$/i.test(question.trim())
+    if (screen === 'application' && editRequest) {
+      say('document', locale === 'en'
+        ? 'Open Documents above. If a name differs, choose "Edit applicant name" and correct your own details. To change income, choose "Edit declared income" or review a suggested amount. Every change requires your confirmation and recalculates the simulated offer.'
+        : 'Ava ülal Dokumendid. Kui nimi erineb, vali „Paranda taotleja nime“ ja paranda oma andmed. Sissetuleku muutmiseks vali „Muuda deklareeritud sissetulekut“ või kontrolli soovitatud summat. Muudatus vajab sinu kinnitust ja näidispakkumine arvutatakse uuesti.', 180)
+      return
+    }
     void askMortgageGuidance(question, locale)
       .then((response) => say('explainer', response, 180))
       .catch(() => say('explainer', locale === 'en' ? answerEnglish(question) : answer(question), 180))
-  }, [locale, say])
+  }, [locale, say, screen])
 
   useEffect(() => {
     if (screen === 'landing' && introScreen.current !== screen) {
