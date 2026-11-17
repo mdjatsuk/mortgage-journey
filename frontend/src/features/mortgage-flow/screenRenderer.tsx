@@ -1,5 +1,5 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
-import type { Doc } from '../../data'
+import type { AgentId, AppState, Application, Bank, Doc } from '../../data'
 import type { EuriborState } from '../../lib/loan'
 import { FinalApplication } from '../../screens/FinalApplication'
 import { Intake } from '../../screens/Intake'
@@ -10,22 +10,15 @@ import { api, createAuthenticatedApplication, displayBankName, getApiToken, offe
 export type ScreenRenderProps = {
   screen: Screen
   locale: 'et' | 'en'
-  app: any
-  docs: any[]
-  set: (patch: Partial<any>) => void
+  app: Application
+  docs: Doc[]
+  set: (patch: Partial<Application>) => void
   setDocs: Dispatch<SetStateAction<Doc[]>>
-  setBanks: (value: any[]) => void
-  setChosen: (value: any) => void
+  setChosen: Dispatch<SetStateAction<Bank | null>>
   setScreen: (value: Screen) => void
-  setAppState: (value: any) => void
-  ask: (value: string) => void
-  say: (agent: any, text: string, delay?: number) => void
-  loading: boolean
-  chosenOffer?: any
-  banks: any[]
-  stream: any
+  setAppState: Dispatch<SetStateAction<AppState>>
+  say: (agent: AgentId, text: string, delay?: number) => void
   euribor: EuriborState
-  messages: any[]
   resetJourney: () => void
   hasJourney: boolean
 }
@@ -40,15 +33,10 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
     docs,
     set,
     setDocs,
-    setBanks,
     setChosen,
     setScreen,
     setAppState,
-    ask,
     say,
-    loading,
-    banks,
-    stream,
     euribor,
     resetJourney,
     hasJourney,
@@ -70,7 +58,7 @@ export function renderScreen(props: ScreenRenderProps): ReactNode {
           euribor={euribor}
           docs={docs}
           setDocs={setDocs}
-          onChoose={async (bank: any) => {
+          onChoose={async (bank: Bank) => {
             const existingId = localStorage.getItem('kl.apiId')
             if (getApiToken() && existingId) {
               try {
