@@ -7,7 +7,8 @@ namespace MortgageJourney.Api.Services;
 public sealed class OfferService(
     ApplicationStore store,
     IValidationService validationService,
-    IEnumerable<IBankAdapter> bankAdapters) : IOfferService
+    IEnumerable<IBankAdapter> bankAdapters,
+    IMortgageAffordabilityService? affordabilityService = null) : IOfferService
 {
     public OfferGenerationResult? GenerateOffers(Guid applicationId)
     {
@@ -36,11 +37,33 @@ public sealed class OfferService(
                         : "Application data failed validation.");
             }
 
+            // Use the same DSTI, LTV and stress test for the authenticated application
+            // as for indicative guest results. Otherwise a document correction could
+            // change the income without affecting the selected offer's eligibility.
+            var scenario = new MortgageScenario
+            {
+                PropertyPrice = application.PropertyInfo.PropertyPrice,
+                DownPayment = application.PropertyInfo.DownPayment,
+                LoanPeriodYears = application.LoanPeriodYears,
+                MonthlyNetIncome = application.EmploymentInfo.MonthlyNetIncome,
+                OtherMonthlyIncome = application.EmploymentInfo.OtherMonthlyIncome,
+                ExistingLoanPayments = application.FinancialInfo.ExistingLoanPayments
+            };
             var offers = bankAdapters
                 .Select(adapter => ApplicationStore.Snapshot(adapter.GenerateOffer(
-                    application,
-                    application.LoanPeriodYears)))
+                    application, application.LoanPeriodYears)))
                 .ToArray();
+            if (affordabilityService is not null)
+            {
+                foreach (var offer in offers)
+                {
+                    var assessment = affordabilityService.Assess(scenario, offer);
+                    offer.Affordability = assessment;
+                    offer.IsEligible = offer.IsEligible &&
+                        assessment.IsAssessmentComplete &&
+                        assessment.IsWithinThresholds == true;
+                }
+            }
 
             application.Offers = offers.ToList();
             application.Recommendation = null;
