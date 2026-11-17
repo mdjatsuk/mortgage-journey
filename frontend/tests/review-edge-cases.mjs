@@ -41,14 +41,24 @@ try {
   await page.route('**/api/copilot/conversation', async (route) =>
     route.fulfill({ status: 503, contentType: 'application/json',
       body: JSON.stringify({ code: 'COPILOT_UNAVAILABLE' }) }))
-  for (const message of [
-    'I want to buy a house for 300k',
-    'I earn net income 5k per month',
-    'Down payment 40%',
-    'Tallinn',
-    '30 years',
-    'No loans',
-  ]) await send(message)
+  await send('for 300k')
+  const shortPrice = (await app()).kinnisvara_ostu_muugi_hind
+  findings.push({
+    case: 'OFFLINE_SHORT_PRICE_REPLY',
+    expected: 300000, actual: shortPrice,
+    verdict: shortPrice === 300000 ? 'PASS' : 'BUG_REPRODUCED',
+  })
+  await send('I want to buy a house for 300k')
+  await send('I earn net income 5k per month')
+  await send('I want 40%')
+  const shortDeposit = (await app()).omafinantseering
+  findings.push({
+    case: 'OFFLINE_SHORT_PERCENT_REPLY',
+    expected: 120000, actual: shortDeposit,
+    verdict: shortDeposit === 120000 ? 'PASS' : 'BUG_REPRODUCED',
+  })
+  for (const message of ['Down payment 40%', 'Tallinn', '30 years', 'No loans'])
+    await send(message)
   const before = await app()
   findings.push({
     case: 'OFFLINE_FINANCIAL_COLLECTION',
