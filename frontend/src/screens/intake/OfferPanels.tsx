@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { AmortizationTimeline } from './AmortizationTimeline'
 import { Award, Check, MessageCircleQuestion, Send, Sparkles } from 'lucide-react'
 import { BANKS, type Bank } from '../../data'
 import { Button, cx } from '../../components/ui'
@@ -217,6 +218,7 @@ export function OffersCard({ list, rec, locale, onChoose, onExplain, onCompareTe
               </div>
             )
           })()}
+          <AmortizationTimeline offerId={openOffer.id} locale={locale} />
           {!offerPassesChecks(openOffer) && (
             <ul className="mt-3 space-y-1.5 text-bad">
               {translateAffordabilityReasons(openOffer, locale).map((reason) => <li key={reason}>{reason}</li>)}
