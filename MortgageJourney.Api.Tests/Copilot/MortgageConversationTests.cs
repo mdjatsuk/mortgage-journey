@@ -330,7 +330,7 @@ public sealed class MortgageConversationTests
     {
         var model = new FakeModel(
             """{"intent":"provide_data","reply":"Thanks — that gives us a place to start.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"igakuine_netosissetulek","value":"3000","operation":"set"}],"termAlternatives":[],"targetMonthlyPayment":null,"followUp":"Would you prefer to explore a comfortable monthly payment or first look at home prices?","followUpField":null}""",
-            """{"intent":"question","reply":"Let's look at a comfortable payment first.","requiresConfirmation":false,"pendingField":null,"updates":[],"termAlternatives":[],"targetMonthlyPayment":null,"followUp":"What monthly payment feels manageable?","followUpField":null}""");
+            """{"intent":"clarify","reply":"Let's look at a comfortable payment first.","requiresConfirmation":false,"pendingField":null,"updates":[],"termAlternatives":[],"targetMonthlyPayment":null,"followUp":"What monthly payment feels manageable?","followUpField":null}""");
         var controller = new MortgageConversationController(model, null!, null!,
             new MortgageConversationMemory(), NullLogger<MortgageConversationController>.Instance);
         var session = Guid.NewGuid();
