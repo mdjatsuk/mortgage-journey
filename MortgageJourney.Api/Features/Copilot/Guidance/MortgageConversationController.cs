@@ -224,6 +224,32 @@ public sealed class MortgageConversationController(
                             ? $"Kirjutasid summa {shorthand.ToString("N0",CultureInfo.GetCultureInfo("et-EE"))} €. See ületab meie näitliku kinnisvara hinna ülempiiri 10 000 000 €. Palun kontrolli summat."
                             : $"You entered €{shorthand.ToString("N0",CultureInfo.InvariantCulture)}. This exceeds the €10,000,000 property-price limit. Check the amount.",
                             [],false);
+                    // A price range is a valid customer goal, not a nonsensical question.
+                    // Ask ONE decision question without silently choosing either end.
+                    var priceRange = Regex.Match(message,
+                        @"(?<!\\d)(?<low>\\d{2,7}(?:[.,]\\d{1,2})?)\\s*(?<lu>k\\b|tuhat\\b)?\\s*(?:-|–|—|to|and|kuni)\\s*(?<high>\\d{2,7}(?:[.,]\\d{1,2})?)\\s*(?<hu>k\\b|tuhat\\b)?",
+                        RegexOptions.IgnoreCase);
+                    if (priceRange.Success && restriction is null)
+                    {
+                        decimal parse(string group) => decimal.Parse(
+                            priceRange.Groups[group].Value.Replace(',','.'),
+                            CultureInfo.InvariantCulture);
+                        var lower = parse("low");
+                        var higher = parse("high");
+                        if (priceRange.Groups["lu"].Success || priceRange.Groups["hu"].Success)
+                        {
+                            lower *= 1000m;
+                            higher *= 1000m;
+                        }
+                        if (lower >= 15000m && higher > lower && higher <= 10000000m &&
+                            (Regex.IsMatch(message, @"\\b(price|house|home|property|cost|buy|flat|apartment|hind|kodu|korter|maja)\\b",
+                                RegexOptions.IgnoreCase) ||
+                             request.ExpectedField == "kinnisvara_ostu_muugi_hind"))
+                            restriction = new("clarify",request.Language == "et"
+                                ? $"Saan aru, et otsid kodu hinnavahemikus {lower:0}–{higher:0} €. Võime alustada {lower:0} € variandist ja pärast võrrelda kallimaga. Kas kasutame esialgu {lower:0} €?"
+                                : $"Got it — you are considering homes from €{lower:0} to €{higher:0}. We can start with €{lower:0} and compare the higher price afterward. Shall we use €{lower:0} as a starting point?",
+                                [],false);
+                    }
                     // Once all initial fields are known, a bare amount is ambiguous.
                     // Ask which value to change; do not invent a mortgage what-if.
                     if (restriction is null && pending is null && enteredAmount is not null &&
@@ -398,6 +424,52 @@ public sealed class MortgageConversationController(
                                 : changed ? $"Change property type: {previousType} → {newType}. Confirm the change."
                                           : $"Property type: {newType}.",
                             [new MortgageIntakeUpdate("kinnisvara_tyyp",newType)],changed);
+                    }
+                    // A down-payment increase "BY 100k" is RELATIVE, never a replacement.
+                    // Resolve typo-tolerant explicit deltas before LLM inference. No data mutation.
+                    var downPaymentDelta = Regex.Match(message,
+                        @"\\b(?:increas\\w*|increse\\w*|icnrese\\w*|raise\\w*|add|suurendan|suurenda|tõstan|tõsta)\\b.{0,45}?\\b(?:down\\s*payment|deposit|sissemaks\\w*|omafinantseer\\w*)\\b.{0,15}?\\b(?:by|võrra)\\s*(?<sum>\\d{1,9}(?:[.,]\\d{1,2})?)\\s*(?<unit>k\\b|tuhat\\b)?",
+                        RegexOptions.IgnoreCase);
+                    // Also handle "increase my down payment by 100k" where "my" intervenes.
+                    if (!downPaymentDelta.Success)
+                        downPaymentDelta = Regex.Match(message,
+                            @"\\b(?:increas\\w*|increse\\w*|icnrese\\w*|raise\\w*|suurendan|tõstan)\\b.{0,55}?\\b(?:down\\s*payment|deposit|sissemaks\\w*|omafinantseer\\w*)\\b.{0,30}?\\b(?:by|võrra)\\s*(?<sum>\\d{1,9}(?:[.,]\\d{1,2})?)\\s*(?<unit>k\\b|tuhat\\b)?",
+                            RegexOptions.IgnoreCase);
+                    if (restriction is null && downPaymentDelta.Success &&
+                        decimal.TryParse(downPaymentDelta.Groups["sum"].Value.Replace(',','.'),
+                            NumberStyles.Number, CultureInfo.InvariantCulture, out var depositDelta))
+                    {
+                        if (downPaymentDelta.Groups["unit"].Success) depositDelta *= 1000m;
+                        var hasBaseline = decimal.TryParse(
+                            request.CurrentFields?.GetValueOrDefault("omafinantseering"),
+                            NumberStyles.Number,CultureInfo.InvariantCulture,out var existingDeposit);
+                        var proposedTotal = existingDeposit + depositDelta;
+                        var hasHomePrice = decimal.TryParse(
+                            request.CurrentFields?.GetValueOrDefault("kinnisvara_ostu_muugi_hind"),
+                            NumberStyles.Number,CultureInfo.InvariantCulture,out var homePrice);
+                        if (!hasBaseline)
+                            restriction = new("clarify",request.Language == "et"
+                                ? "Kui suur on sinu praegune sissemakse, millele soovid summa lisada?"
+                                : "What is your current down payment, before the increase?",[],false);
+                        else if (depositDelta <= 0 || !hasHomePrice || proposedTotal >= homePrice)
+                            restriction = new("clarify",request.Language == "et"
+                                ? $"Praegune sissemakse on {existingDeposit:0} € ja lisanduv summa {depositDelta:0} €. Uus {proposedTotal:0} € sissemakse ei sobi antud koduhinnaga; sinu andmeid ei muudetud."
+                                : $"Your current down payment is €{existingDeposit:0}, plus €{depositDelta:0}, totaling €{proposedTotal:0}. That is not valid for this home price. Your original inputs are unchanged.",[],false);
+                        else if (request.ScenarioId is Guid deltaScenario)
+                        {
+                            var result = simulator.Simulate(deltaScenario,
+                                new GuestWhatIfRequest { DownPayment = proposedTotal });
+                            restriction = result.Value is null
+                                ? new("clarify",request.Language == "et"
+                                    ? "Seda muudatust ei saa praeguste tingimustega võrrelda."
+                                    : "This comparison is not valid under the current scenario rules.",[],false)
+                                : new("what_if",request.Language == "et"
+                                    ? $"Võrdlesin sissemakset {existingDeposit:0} € ja {proposedTotal:0} € (suurenemine {depositDelta:0} €). Sinu andmeid ei muudetud."
+                                    : $"Compared a down payment of €{existingDeposit:0} with €{proposedTotal:0} (an increase of €{depositDelta:0}). Your original inputs remain unchanged.",[],false,result.Value);
+                        }
+                        else restriction = new("clarify",request.Language == "et"
+                            ? $"Sissemakse oleks {proposedTotal:0} € (praegu {existingDeposit:0} €). Arvuta esmalt näidispakkumised, et saaksin mõju võrrelda."
+                            : $"Your new down payment would be €{proposedTotal:0} (currently €{existingDeposit:0}). Generate indicative offers first to compare the impact.",[],false);
                     }
                     // "What happens if I change my down payment to..." always requests
                     // a read-only comparison. Validate the amount BEFORE asking a model.
@@ -708,8 +780,18 @@ public sealed class MortgageConversationController(
                     }
                     if (intent == "question")
                     {
+                        // Before a scenario is generated there are still confirmed inputs
+                        // in the conversation. Give Guidance Agent those facts rather than
+                        // forcing the borrower to repeat a price, income and down payment.
+                        var confirmedFacts = request.CurrentFields is null ? "" : string.Join("; ",
+                            request.CurrentFields
+                                .Where(x => FinancialFields.Contains(x.Key))
+                                .Select(x => x.Key + "=" + x.Value));
+                        var groundedQuestion = string.IsNullOrEmpty(confirmedFacts)
+                            ? request.Message
+                            : $"User question: {request.Message}\\nAlready confirmed user inputs (not verified bank offers): {confirmedFacts}\\nUse these known inputs. Do not request them again. Never fabricate monthly payments or offer figures. If important data is still missing, ask exactly one focused question.";
                         var guidanceResult = await guidance.AnswerAsync(
-                            request.Message,request.Language,request.ScenarioId,timeout.Token);
+                            groundedQuestion,request.Language,request.ScenarioId,timeout.Token);
                         spoken = guidanceResult.Message ?? (request.Language == "et"
                             ? "Ma ei saa hetkel usaldusväärset vastust anda. Proovi uuesti."
                             : "I cannot provide a reliable answer right now. Please try again.");
