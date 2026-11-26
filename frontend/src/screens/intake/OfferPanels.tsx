@@ -74,11 +74,13 @@ function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, local
 }
 
 type ExplainTopic = 'euribor' | 'margin' | 'cost'
-export function OffersCard({ list, rec, locale, onChoose, onExplain, onCompareTerms }: {
+export function OffersCard({ list, rec, locale, onChoose, onExplain, onCompareTerms, onPriority, priority }: {
   list: ApiOffer[]; rec: Recommendation; final?: boolean; locale: Locale
   onChoose?: (b: Bank) => void
   onExplain?: (offer: ApiOffer, topic: ExplainTopic) => void
   onCompareTerms?: (offer: ApiOffer) => void
+  onPriority?: (priority: 'monthly' | 'interest') => void
+  priority?: 'monthly' | 'interest'
 }) {
   const sorted = useMemo(() => [...list].sort((a, b) => (a.bankName === rec.bankName ? -1 : b.bankName === rec.bankName ? 1 : a.monthlyPayment - b.monthlyPayment)), [list, rec])
   const [open, setOpen] = useState<string | null>(null)
@@ -87,6 +89,26 @@ export function OffersCard({ list, rec, locale, onChoose, onExplain, onCompareTe
   return (
     <div className="space-y-3 font-sans">
       <p className="text-xs font-medium text-muted">{locale === 'et' ? 'Ainult simulatsioon: Luminori, SEB ja Swedbanki nimed tähistavad näidismudeleid, mitte nende pankade päris pakkumisi.' : 'Simulation only: Luminor, SEB and Swedbank are labels for demonstration models, not real offers from those banks.'}</p>
+      {onPriority && (
+        <div className="rounded-xl border border-accent/25 bg-accent-soft/40 p-3">
+          <p className="text-sm font-semibold">{locale === 'en' ? 'What matters most to you?' : 'Mis on sinu jaoks kõige olulisem?'}</p>
+          <p className="mt-1 text-xs text-muted">{locale === 'en'
+            ? 'Tell the assistant your goal to discuss trade-offs. This will not change loan calculations.'
+            : 'Vali oma eelistus, et arutada kompromisse. Laenuarvutused ei muutu.'}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={() => onPriority('monthly')}
+              aria-pressed={priority === 'monthly'}
+              className={cx('rounded-full border px-3 py-2 text-xs font-medium', priority === 'monthly' ? 'border-accent bg-accent text-white' : 'border-line bg-white text-accent-deep')}>
+              {locale === 'en' ? 'Lower monthly payment' : 'Väiksem kuumakse'}
+            </button>
+            <button type="button" onClick={() => onPriority('interest')}
+              aria-pressed={priority === 'interest'}
+              className={cx('rounded-full border px-3 py-2 text-xs font-medium', priority === 'interest' ? 'border-accent bg-accent text-white' : 'border-line bg-white text-accent-deep')}>
+              {locale === 'en' ? 'Less lifetime interest' : 'Väiksem intressikulu'}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {sorted.map((o) => {
           const top = o.bankName === rec.bankName
