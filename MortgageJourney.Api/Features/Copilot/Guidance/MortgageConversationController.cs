@@ -219,6 +219,21 @@ public sealed class MortgageConversationController(
         Reply concisely in requested language and ask ONE focused clarification when needed.
         """;
 
+    // Keep chat readable even when the provider ignores verbosity instructions.
+    // Avoid arbitrary mid-word truncation. Full tool results remain server-side.
+    private static string CompactCustomerReply(string reply, int maxWords)
+    {
+        var normalized = Regex.Replace(reply.Trim(), @"\s+", " ");
+        var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length <= maxWords) return normalized;
+        var prefix = string.Join(" ", words.Take(maxWords));
+        var sentenceEnd = Math.Max(prefix.LastIndexOf('.'),
+            Math.Max(prefix.LastIndexOf('?'), prefix.LastIndexOf('!')));
+        return sentenceEnd > prefix.Length / 2
+            ? prefix[..(sentenceEnd + 1)]
+            : prefix + "…";
+    }
+
     [HttpPost]
     [EnableRateLimiting("copilot")]
     public async Task<ActionResult<ConversationTurnResponse>> Turn(
@@ -688,7 +703,7 @@ public sealed class MortgageConversationController(
                     if (intent is not ("provide_data" or "question" or "what_if" or "clarify"))
                         throw new JsonException("Unknown intent.");
                     var spoken = (root.GetProperty("reply").GetString() ?? "").Trim();
-                    spoken = spoken[..Math.Min(spoken.Length,500)];
+                    spoken = CompactCustomerReply(spoken, 65);
                     // Optional when using older mocked tool responses in tests.
                     var followUp = root.TryGetProperty("followUp",out var followUpValue) &&
                         followUpValue.ValueKind == JsonValueKind.String
@@ -887,9 +902,9 @@ public sealed class MortgageConversationController(
                             : $"User question: {request.Message}{preferenceContext}\nAlready confirmed user inputs (not verified bank offers): {confirmedFacts}\nUse these known inputs. Do not request them again. Never fabricate monthly payments or offer figures. If important data is still missing, ask exactly one focused question.";
                         var guidanceResult = await guidance.AnswerAsync(
                             groundedQuestion,request.Language,request.ScenarioId,timeout.Token);
-                        spoken = guidanceResult.Message ?? (request.Language == "et"
+                        spoken = CompactCustomerReply(guidanceResult.Message ?? (request.Language == "et"
                             ? "Ma ei saa hetkel usaldusväärset vastust anda. Proovi uuesti."
-                            : "I cannot provide a reliable answer right now. Please try again.");
+                            : "I cannot provide a reliable answer right now. Please try again."), 65);
                         proposed = [];
                     }
                     if (intent == "clarify") proposed = [];
