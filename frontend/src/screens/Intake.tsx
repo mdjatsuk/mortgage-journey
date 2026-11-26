@@ -428,12 +428,13 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     const q = activeField ? { field: activeField } : null
     setChat((c2) => ({ ...c2, expecting: q?.field ?? null }))
     if (GUEST_REQUIRED.every((key) => isKnown(after, key)) && (!res || !res.issues.length)) {
-      parts.push(copy.intake.allRequired)
-      parts.push(locale === 'en'
-        ? 'Once we calculate your indicative offers, we can compare monthly affordability and total interest costs together.'
-        : 'Pärast näidispakkumiste arvutamist saame võrrelda kuumakseid ja koguintressikulu.')
-      const extra = q ? `\n\n${locale === 'en' ? 'If you wish, you can also clarify: ' : 'Kui soovid, täpsusta veel: '}${questionText(q.field).charAt(0).toLowerCase()}${questionText(q.field).slice(1)}` : ''
-      await say({ text: `${parts.join(' ')}${extra}\n\n${copy.intake.calculateOffers}`, found, action: 'offers' })
+      const introduction = conversation?.reply?.trim()
+        ? conversation.reply.trim() + '\n\n'
+        : ''
+      await say({ text: introduction + (locale === 'en'
+        ? 'We can now compare indicative monthly payments and total interest. Shall I show the options?'
+        : 'Nüüd saame võrrelda näitlikke kuumakseid ja intressikulu. Kas näitan variante?'),
+        found, action: 'offers' })
       await askDocs()
       return true
     }
