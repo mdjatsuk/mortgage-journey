@@ -3,7 +3,7 @@ import { ArrowRight, Check, FileText, Loader2, Paperclip, Pencil, Send, Sparkles
 import { BANKS, answer, type Application, type Bank, type Doc } from '../data'
 import { AgentAvatar, Button, Typing, cx } from '../components/ui'
 import { validateScenario, scenarioFields } from '../lib/validate'
-import { interpretIntakeMessage, structuredUpdatesToPatch } from '../lib/agent'
+import { askMortgageGuidance, interpretIntakeMessage, structuredUpdatesToPatch } from '../lib/agent'
 import type { Extraction } from '../lib/extract'
 import { eur, pct } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
@@ -635,6 +635,68 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       : 'The change is saved. Calculate new indicative offers to proceed.' }, 150)
   }
 
+
+  // Explanations refer to an exact generated offer ID; the Guidance Agent
+  // retrieves that offer again using the server-bound scenario read-only tool.
+  const explainOfferInChat = async (offer: ApiOffer, topic: 'euribor' | 'margin' | 'cost') => {
+    const scenarioId = localStorage.getItem('kl.scenarioId')
+    if (busy || !scenarioId || !offer.id) {
+      await say({ text: locale === 'en'
+        ? 'Generate new indicative offers first so I can explain the current numbers.'
+        : 'Arvuta esmalt uued näidispakkumised, et saaksin selgitada kehtivaid arve.' }, 150)
+      return
+    }
+    setBusy(true)
+    const subject = topic === 'euribor' ? 'Euribor' : topic === 'margin' ? 'bank margin' : 'total mortgage cost'
+    const question = locale === 'en' ? `Explain ${subject} for the ${offer.bankName} simulated offer.`
+      : `Selgita ${offer.bankName} näidispakkumise ${topic === 'euribor' ? 'Euribori' : topic === 'margin' ? 'panga marginaali' : 'laenu kogukulu'}.`
+    setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: question }] }))
+    const fallback = () => {
+      const reference = offer.referenceRate
+      const margin = offer.interestMargin
+      if (topic === 'cost') return locale === 'en'
+        ? `This simulated ${offer.bankName} loan is ${eur(offer.loanAmount)} for ${offer.loanTermYears} years. The modeled monthly payment is ${eur(offer.monthlyPayment)} and total repayment is ${eur(offer.totalRepayment)}. The estimated interest cost is ${eur(offer.totalInterestCost ?? Math.max(0, offer.totalRepayment - offer.loanAmount))}, excluding additional fees and changes in Euribor.`
+        : `${offer.bankName} näidislaen on ${eur(offer.loanAmount)} ${offer.loanTermYears} aastaks. Arvutuslik kuumakse on ${eur(offer.monthlyPayment)}, kogutagasimakse ${eur(offer.totalRepayment)} ja intressikulu ${eur(offer.totalInterestCost ?? Math.max(0, offer.totalRepayment - offer.loanAmount))}. Lisatasud ja Euribori muutused ei sisaldu.`
+      if (reference == null || margin == null) return locale === 'en'
+        ? 'The interest-rate components are not available for this offer. Please calculate new offers.'
+        : 'Selle pakkumise intressikomponendid pole saadaval. Arvuta uued pakkumised.'
+      return locale === 'en'
+        ? `For this simulated ${offer.bankName} offer, the modeled reference rate is ${pct(reference, 2)} and the bank margin is ${pct(margin, 2)}, giving a total modeled rate of ${pct(offer.interestRate, 2)}. ${topic === 'euribor' ? 'Euribor is a benchmark rate that can change over time, affecting payments on variable-rate loans.' : 'The margin is the lender-specific addition to the reference rate; its terms depend on the agreement.'} This is not a live Euribor quote or a real bank offer.`
+        : `Selle ${offer.bankName} näidispakkumise baasintress on ${pct(reference, 2)} ja panga marginaal ${pct(margin, 2)}; mudeli koguintress on ${pct(offer.interestRate, 2)}. ${topic === 'euribor' ? 'Euribor võib muutuda ja mõjutada muutuva intressiga laenu kuumakset.' : 'Marginaal on baasintressile lisanduv panga osa; selle tingimused sõltuvad lepingust.'} See ei ole reaalajas Euribori näit ega päris pangapakkumine.`
+    }
+    try {
+      // Never place copied numerical values in the prompt; fetch saved values with the tool.
+      const requested = topic === 'euribor'
+        ? 'Explain the configured reference rate versus a real changing Euribor benchmark.'
+        : topic === 'margin'
+          ? 'Explain the simulated bank interest margin and how it adds to the reference rate.'
+          : 'Explain principal, modeled total interest and total repayment, and the impact of the loan term.'
+      const answer = await askMortgageGuidance(
+        `Explain offer ID ${offer.id} from get_scenario_offers, specifically the ${offer.bankName} simulated offer. ${requested} First call get_scenario_offers and match that ID exactly. If not found, say it is unavailable. Do not use user-provided numbers. State that rates are illustrative, not live Euribor or real bank terms. End with one practical follow-up question.`,
+        locale,
+      )
+      await say({ text: answer }, 160)
+    } catch {
+      await say({ text: fallback() }, 160)
+    } finally { setBusy(false) }
+  }
+
+  const compareTermsInChat = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const result = await simulateGuestScenario({ termAlternatives: [20, 30] })
+      await say({
+        text: locale === 'en'
+          ? 'Here is how 20 and 30 years change the monthly payment and lifetime interest under the same simulated conditions. Your original scenario is unchanged. Which payment feels more comfortable?'
+          : 'Siin on 20 ja 30 aasta laenu kuumakse ja intressikulu võrdlus samadel näitlikel tingimustel. Algset stsenaariumi ei muudetud. Kumb kuumakse on sulle mugavam?',
+        guestSim: result,
+      }, 160)
+    } catch (error) {
+      await say({ text: localizeBackendError(error, locale) }, 160)
+    } finally { setBusy(false) }
+  }
+
   const genOffers = async (selectedBanks: Bank[] = [...BANKS]) => {
     if (busy) return
     const missing = GUEST_REQUIRED.filter((key) => !isKnown(appRef.current, key))
@@ -762,7 +824,10 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
                   {m.sim && <SimCard {...m.sim} locale={locale} />}
                    {m.guestSim && <GuestSimCard {...m.guestSim} locale={locale}
                      onApply={(inputs) => void applyWhatIf(inputs)} />}
-                  {m.offers && <OffersCard {...m.offers} locale={locale} onChoose={m.offers.final && m.id === latestOfferMessage?.id && Boolean(localStorage.getItem('kl.conversionToken')) ? onChoose : undefined} />}
+                  {m.offers && <OffersCard {...m.offers} locale={locale}
+                    onExplain={m.id === latestOfferMessage?.id && !busy ? (offer, topic) => { void explainOfferInChat(offer, topic) } : undefined}
+                    onCompareTerms={m.id === latestOfferMessage?.id && !busy ? () => { void compareTermsInChat() } : undefined}
+                    onChoose={m.offers.final && m.id === latestOfferMessage?.id && Boolean(localStorage.getItem('kl.conversionToken')) ? onChoose : undefined} />}
                   {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
                   {m.action === 'offers' && m.id === lastBot?.id && (
                     <Button variant="soft" disabled={busy} onClick={() => void genOffers()}>
