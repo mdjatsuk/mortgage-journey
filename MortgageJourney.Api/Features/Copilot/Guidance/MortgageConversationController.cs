@@ -28,7 +28,8 @@ public sealed record ConversationTurnRequest
 public sealed record ConversationTurnResponse(
     string Intent, string Reply, IReadOnlyList<MortgageIntakeUpdate> Updates,
     bool RequiresConfirmation, GuestScenarioSimulationResponse? Simulation = null,
-    string? FollowUp = null, string? FollowUpField = null);
+    string? FollowUp = null, string? FollowUpField = null,
+    IReadOnlyList<string>? SuggestedReplies = null);
 
 public sealed class MortgageConversationMemory
 {
@@ -108,9 +109,10 @@ public sealed class MortgageConversationController(
           "termAlternatives":{"type":"array","items":{"type":"integer"}},
           "targetMonthlyPayment":{"type":["number","null"]},
           "followUp":{"type":["string","null"]},
-          "followUpField":{"type":["string","null"]}
+          "followUpField":{"type":["string","null"]},
+          "suggestedReplies":{"type":"array","items":{"type":"string"}}
         },"required":["intent","reply","requiresConfirmation","pendingField","updates",
-           "termAlternatives","targetMonthlyPayment","followUp","followUpField"]}
+           "termAlternatives","targetMonthlyPayment","followUp","followUpField","suggestedReplies"]}
         """);
     private const string Instructions = """
         You are a contextual mortgage conversation planner, NOT an autonomous banker.
@@ -152,6 +154,13 @@ public sealed class MortgageConversationController(
         explain using their known circumstances and offer a relevant choice or question.
         The server validates updates. The frontend owns persistence and does not
         silently change previously confirmed data.
+        suggestedReplies: zero to three SHORT, relevant reply options the customer
+        could naturally select as the next message. Choose them based on the current
+        goal and what was just explained, not a static questionnaire. Avoid values
+        that you cannot derive safely. Return [] if options would feel forced.
+        Examples of intent (not mandatory templates): explore a safe budget,
+        compare alternative loan terms, understand the interest rate, or continue.
+        Always phrase suggestions in the requested language.
         Use the dialogue history, confirmed scenario values, decisionPriority and pendingWhatIfField.
         decisionPriority=monthly means the user values a manageable monthly payment;
         decisionPriority=interest means they prefer to reduce overall modeled interest costs.
@@ -673,6 +682,14 @@ public sealed class MortgageConversationController(
                     if (!FinancialFields.Contains(followUpField ?? "") ||
                         request.CurrentFields?.ContainsKey(followUpField!) == true)
                         followUpField = null;
+                    var suggestedReplies = root.TryGetProperty("suggestedReplies",out var suggestedValue) &&
+                        suggestedValue.ValueKind == JsonValueKind.Array
+                        ? suggestedValue.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String)
+                            .Select(x => x.GetString()?.Trim() ?? "")
+                            .Where(x => x.Length is > 0 and <= 80)
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .Take(3).ToArray()
+                        : [];
                     var proposed = root.GetProperty("updates").EnumerateArray()
                         .Take(8).Select(x =>
                         {
@@ -842,7 +859,7 @@ public sealed class MortgageConversationController(
                         ? spoken : spoken + "\n" + followUp;
                     memory.Append(request.SessionId,request.Message,rememberedAssistantTurn);
                     return (new ConversationTurnResponse(intent,spoken,proposed,confirmation,simulation,
-                        followUp,followUpField),
+                        followUp,followUpField,suggestedReplies),
                             intent == "clarify" ? nextPending : null);
                 });
             return Ok(reply);
