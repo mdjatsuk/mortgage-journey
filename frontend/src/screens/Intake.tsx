@@ -303,6 +303,17 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     const before = appRef.current
     const { patch, found } = proposal ?? extract(text, before, expecting ?? undefined)
 
+    // Savings are not necessarily all available for the down payment.
+    // Ask proactively instead of silently committing every saved euro.
+    if (expecting === 'omafinantseering' &&
+        /\b(saved|savings|put aside|kogunud|säästud)\b/i.test(text) &&
+        !/\b(down\s*payment|deposit|put down|sissemaks\w*|omafinantseering)\b/i.test(text)) {
+      await say({ text: locale === 'en'
+        ? 'It is useful to have savings, but you may want to keep some for fees and emergencies. How much of your savings would you actually like to use as the down payment?'
+        : 'Säästudest võib osa kuluda ostukuludeks või ootamatuteks väljaminekuteks. Kui suure summa soovid tegelikult sissemakseks kasutada?' }, 160)
+      return false
+    }
+
     // Same read-only guest simulation for the deterministic fallback.
     if (/mis siis kui|kui .{0,30}oleks|what if/i.test(text) && found.length) {
       if (localStorage.getItem('kl.scenarioId')) {
