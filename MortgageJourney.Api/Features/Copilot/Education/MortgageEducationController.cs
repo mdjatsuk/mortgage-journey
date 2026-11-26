@@ -33,7 +33,8 @@ public sealed class MortgageEducationController(IMortgageCalculationService calc
     [HttpPost("term-comparison")]
     public ActionResult<TermExplorationResponse> CompareTerms([FromBody] TermExplorationRequest request)
     {
-        if (request.DownPayment < 0 || request.DownPayment >= request.PropertyPrice ||
+        if (request.PropertyPrice is < 15000m or > 10000000m ||
+            request.DownPayment < 0 || request.DownPayment >= request.PropertyPrice ||
             request.Terms is null || request.Terms.Length is < 2 or > 3 ||
             request.Terms.Distinct().Count() != request.Terms.Length ||
             request.Terms.Any(t => t is < 1 or > 30))
