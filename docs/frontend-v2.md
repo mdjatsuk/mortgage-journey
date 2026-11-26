@@ -12,6 +12,21 @@ This branch is an **experimental** update to the existing SEB mortgage journey. 
 - **Compare 20 vs 30 years** runs the existing read-only backend what-if simulation, without updating the stored term.
 - **Amortization timeline** visualizes year-end remaining principal and cumulative interest from a new server endpoint: `GET /api/scenarios/{id}/offers/{offerId}/amortization`. The endpoint only uses the stored offer's rate, monthly payment and term; it rejects stale/nonexistent offer IDs.
 
+## Conversation redesign: more than extraction
+
+The v2 interaction is now **goal-aware coaching**, not just filling the next required field.
+
+1. The server planner receives confirmed financial values, the user's conversational history, the most recent message, the current expected field (if any) and the decision priority.
+2. It returns a structured plan containing `intent`, validated financial `updates`, a natural-language `reply`, an optional `followUp`, an optional `followUpField`, and up to three `suggestedReplies`.
+3. The frontend displays the planner's actual explanation and chosen follow-up rather than discarding the answer and automatically switching to the next form question.
+4. If the next step is advisory rather than a specific field, the frontend does not force the old field into the conversation context. If it is a field, the frontend only accepts fields that remain unfilled.
+5. The visible follow-up is recorded in the server's bounded memory, allowing short next answers to refer back to the preceding question. AI-generated suggested replies appear as tappable quick responses.
+6. Mortgage guidance questions are accompanied by already confirmed user inputs so the Guidance Agent should not repeatedly ask for known details. Its prompt aims for patient, concise, educational answers with one useful next step.
+7. A contextual yes/no answer is routed to the planner, rather than being interpreted as permission to advance a fixed questionnaire. Existing explicit confirmation controls still govern changes to previously recorded values.
+8. There is still a deterministic fallback for backend/model failures. This fallback has **intentionally limited** conversational capabilities.
+
+This redesign makes the **model responsible for selecting relevant conversational next steps** but the **backend responsible for validity and calculations**. It is not a replacement for measured real-provider dialogue quality.
+
 ## Language and dialogue changes
 
 - Expanded conversation instructions ask the LLM to recognize colloquial English, extract multiple independent fields from one utterance, respect previous conversation context and ask one useful follow-up.
