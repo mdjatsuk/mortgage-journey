@@ -900,8 +900,11 @@ public sealed class MortgageConversationController(
                         }
                         proposed = [];
                     }
-                    if (intent == "question")
+                    if (intent == "question" && nextAction != "compare_terms")
                     {
+                        // For a planned read-only comparison the frontend calls the
+                        // calculation service itself; do not make a redundant second
+                        // model call that may overwrite the action with generic advice.
                         // Before a scenario is generated there are still confirmed inputs
                         // in the conversation. Give Guidance Agent those facts rather than
                         // forcing the borrower to repeat a price, income and down payment.
