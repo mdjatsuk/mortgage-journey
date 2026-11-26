@@ -14,6 +14,7 @@ export type IntakeInterpretation = {
   followUpField?: FieldKey | null
   suggestedReplies?: string[]
   targetMonthlyPayment?: number | null
+  nextAction?: 'none' | 'compare_terms'
   requiresConfirmation: boolean
   simulation?: GuestSimulation
   updates: { field: FieldKey; value: string }[]
