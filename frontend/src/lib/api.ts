@@ -80,6 +80,23 @@ export function translateAffordabilityReasons(offer: ApiOffer, locale: 'et' | 'e
   return problems
 }
 export type Recommendation = { bankName: string; score: number; reasonCodes: string[]; explanation?: string }
+export type TermExploration = {
+  principal: number
+  assumedAnnualRate: number
+  options: { years: number; monthlyPayment: number; totalInterest: number; totalRepayment: number }[]
+  disclosure: string
+}
+export async function compareEducationTerms(propertyPrice: number, downPayment: number,
+  terms: number[]): Promise<TermExploration> {
+  const base = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
+  const response = await fetch(base + '/api/mortgage-education/term-comparison', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ propertyPrice, downPayment, terms }),
+  })
+  if (!response.ok) throw new Error('EDUCATIONAL_COMPARISON_UNAVAILABLE')
+  return await response.json() as TermExploration
+}
+
 
 export type ApplicationResponse = {
   id: string
