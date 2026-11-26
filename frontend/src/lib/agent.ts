@@ -64,16 +64,16 @@ export async function interpretIntakeMessage(
   }
 }
 
-export async function askMortgageGuidance(message: string, language: Locale): Promise<string> {
+export async function askMortgageGuidance(message: string, language: Locale, preferScenario = false): Promise<string> {
   const scenarioId = localStorage.getItem('kl.scenarioId')
   const applicationId = localStorage.getItem('kl.apiId')
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (applicationId && getApiToken()) headers.Authorization = 'Bearer ' + getApiToken()
+  if (!preferScenario && applicationId && getApiToken()) headers.Authorization = 'Bearer ' + getApiToken()
   const response = await fetch(API + '/api/copilot/interactions', {
     method: 'POST', headers,
     body: JSON.stringify({
       capability: 'mortgage.guidance', message, language,
-      ...(applicationId && getApiToken() ? { applicationId } : scenarioId ? { scenarioId } : {}),
+      ...(!preferScenario && applicationId && getApiToken() ? { applicationId } : scenarioId ? { scenarioId } : {}),
     }),
   })
   if (!response.ok) throw new Error('GUIDANCE_HTTP_' + response.status)
