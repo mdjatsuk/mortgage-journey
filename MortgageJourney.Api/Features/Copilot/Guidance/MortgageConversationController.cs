@@ -227,7 +227,7 @@ public sealed class MortgageConversationController(
                     // A price range is a valid customer goal, not a nonsensical question.
                     // Ask ONE decision question without silently choosing either end.
                     var priceRange = Regex.Match(message,
-                        @"(?<!\\d)(?<low>\\d{2,7}(?:[.,]\\d{1,2})?)\\s*(?<lu>k\\b|tuhat\\b)?\\s*(?:-|–|—|to|and|kuni)\\s*(?<high>\\d{2,7}(?:[.,]\\d{1,2})?)\\s*(?<hu>k\\b|tuhat\\b)?",
+                        @"(?<!\d)(?<low>\d{2,7}(?:[.,]\d{1,2})?)\s*(?<lu>k\b|tuhat\b)?\s*(?:-|–|—|to|and|kuni)\s*(?<high>\d{2,7}(?:[.,]\d{1,2})?)\s*(?<hu>k\b|tuhat\b)?",
                         RegexOptions.IgnoreCase);
                     if (priceRange.Success && restriction is null)
                     {
@@ -242,7 +242,7 @@ public sealed class MortgageConversationController(
                             higher *= 1000m;
                         }
                         if (lower >= 15000m && higher > lower && higher <= 10000000m &&
-                            (Regex.IsMatch(message, @"\\b(price|house|home|property|cost|buy|flat|apartment|hind|kodu|korter|maja)\\b",
+                            (Regex.IsMatch(message, @"\b(price|house|home|property|cost|buy|flat|apartment|hind|kodu|korter|maja)\b",
                                 RegexOptions.IgnoreCase) ||
                              request.ExpectedField == "kinnisvara_ostu_muugi_hind"))
                             restriction = new("clarify",request.Language == "et"
@@ -428,12 +428,12 @@ public sealed class MortgageConversationController(
                     // A down-payment increase "BY 100k" is RELATIVE, never a replacement.
                     // Resolve typo-tolerant explicit deltas before LLM inference. No data mutation.
                     var downPaymentDelta = Regex.Match(message,
-                        @"\\b(?:increas\\w*|increse\\w*|icnrese\\w*|raise\\w*|add|suurendan|suurenda|tõstan|tõsta)\\b.{0,45}?\\b(?:down\\s*payment|deposit|sissemaks\\w*|omafinantseer\\w*)\\b.{0,15}?\\b(?:by|võrra)\\s*(?<sum>\\d{1,9}(?:[.,]\\d{1,2})?)\\s*(?<unit>k\\b|tuhat\\b)?",
+                        @"\b(?:increas\w*|increse\w*|icnrese\w*|raise\w*|add|suurendan|suurenda|tõstan|tõsta)\b.{0,45}?\b(?:down\s*payment|deposit|sissemaks\w*|omafinantseer\w*)\b.{0,15}?\b(?:by|võrra)\s*(?<sum>\d{1,9}(?:[.,]\d{1,2})?)\s*(?<unit>k\b|tuhat\b)?",
                         RegexOptions.IgnoreCase);
                     // Also handle "increase my down payment by 100k" where "my" intervenes.
                     if (!downPaymentDelta.Success)
                         downPaymentDelta = Regex.Match(message,
-                            @"\\b(?:increas\\w*|increse\\w*|icnrese\\w*|raise\\w*|suurendan|tõstan)\\b.{0,55}?\\b(?:down\\s*payment|deposit|sissemaks\\w*|omafinantseer\\w*)\\b.{0,30}?\\b(?:by|võrra)\\s*(?<sum>\\d{1,9}(?:[.,]\\d{1,2})?)\\s*(?<unit>k\\b|tuhat\\b)?",
+                            @"\b(?:increas\w*|increse\w*|icnrese\w*|raise\w*|suurendan|tõstan)\b.{0,55}?\b(?:down\s*payment|deposit|sissemaks\w*|omafinantseer\w*)\b.{0,30}?\b(?:by|võrra)\s*(?<sum>\d{1,9}(?:[.,]\d{1,2})?)\s*(?<unit>k\b|tuhat\b)?",
                             RegexOptions.IgnoreCase);
                     if (restriction is null && downPaymentDelta.Success &&
                         decimal.TryParse(downPaymentDelta.Groups["sum"].Value.Replace(',','.'),
@@ -789,7 +789,7 @@ public sealed class MortgageConversationController(
                                 .Select(x => x.Key + "=" + x.Value));
                         var groundedQuestion = string.IsNullOrEmpty(confirmedFacts)
                             ? request.Message
-                            : $"User question: {request.Message}\\nAlready confirmed user inputs (not verified bank offers): {confirmedFacts}\\nUse these known inputs. Do not request them again. Never fabricate monthly payments or offer figures. If important data is still missing, ask exactly one focused question.";
+                            : $"User question: {request.Message}\nAlready confirmed user inputs (not verified bank offers): {confirmedFacts}\nUse these known inputs. Do not request them again. Never fabricate monthly payments or offer figures. If important data is still missing, ask exactly one focused question.";
                         var guidanceResult = await guidance.AnswerAsync(
                             groundedQuestion,request.Language,request.ScenarioId,timeout.Token);
                         spoken = guidanceResult.Message ?? (request.Language == "et"
