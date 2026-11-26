@@ -402,6 +402,71 @@ public sealed class MortgageConversationTests
     }
 
     [Fact]
+    public async Task AmbiguousSalaryIsNotSilentlySavedAsNet()
+    {
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Noted.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"igakuine_netosissetulek","value":"3000","operation":"set"}],"termAlternatives":[],"targetMonthlyPayment":null,"followUp":null,"followUpField":null,"suggestedReplies":[]}""");
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId=Guid.NewGuid(),Language="en",Message="My salary is about 3000 a month"
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",response.Intent);
+        Assert.Empty(response.Updates);
+        Assert.Contains("after tax",response.Reply);
+    }
+
+    [Fact]
+    public async Task ComfortableMonthlyBudgetIsAConversationPreferenceNotIncome()
+    {
+        var model = new FakeModel(
+            """{"intent":"clarify","reply":"We can use that as your comfort ceiling.","requiresConfirmation":false,"pendingField":null,"updates":[],"termAlternatives":[],"targetMonthlyPayment":900,"followUp":"Shall we compare shorter and longer loan terms?","followUpField":null,"suggestedReplies":["Compare terms"]}""");
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId=Guid.NewGuid(),Language="en",Message="Not more than 900 euros per month",
+            CurrentFields=new Dictionary<string,string> { ["igakuine_netosissetulek"]="3000" },
+            PreferredMonthlyPayment=900m
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Empty(response.Updates);
+        Assert.Equal(900m,response.TargetMonthlyPayment);
+        Assert.Equal("Compare terms",Assert.Single(response.SuggestedReplies!));
+        using var context = JsonDocument.Parse(Assert.Single(model.Contexts));
+        Assert.Equal(900m, context.RootElement.GetProperty("preferredMonthlyPayment").GetDecimal());
+    }
+
+    [Fact]
+    public async Task ExcessivelyLongPlannerExplanationsAreCompacted()
+    {
+        var longReply = string.Join(" ", Enumerable.Repeat(
+            "Mortgage offers involve interest rates, principal and financial tradeoffs.", 30));
+        var payload = JsonSerializer.Serialize(new
+        {
+            intent = "clarify", reply = longReply, requiresConfirmation = false,
+            pendingField = (string?)null, updates = Array.Empty<object>(),
+            termAlternatives = Array.Empty<int>(), targetMonthlyPayment = (decimal?)null,
+            followUp = (string?)null, followUpField = (string?)null,
+            suggestedReplies = Array.Empty<string>()
+        });
+        var model = new FakeModel(payload);
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId=Guid.NewGuid(),Language="en",Message="Please explain interest rates"
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.True(response.Reply.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 65);
+    }
+
+    [Fact]
     public async Task DoubleDownPaymentDoesNotBecomeAnApplicationChange()
     {
         var model = new FakeModel();
