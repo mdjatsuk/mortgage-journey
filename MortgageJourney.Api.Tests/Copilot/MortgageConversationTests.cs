@@ -241,6 +241,43 @@ public sealed class MortgageConversationTests
     }
 
     [Fact]
+    public async Task EnglishCompoundMessageExtractsPriceAndIncomeTogether()
+    {
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Got it.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"kinnisvara_ostu_muugi_hind","value":"300000","operation":"set"},{"field":"igakuine_netosissetulek","value":"5000","operation":"set"}],"termAlternatives":[],"targetMonthlyPayment":null}""");
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="en",
+            ExpectedField="kinnisvara_ostu_muugi_hind",
+            Message="Home price is 300k and my monthly net income is 5000"
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data",response.Intent);
+        Assert.Contains(response.Updates,x=>x.Field=="kinnisvara_ostu_muugi_hind" && x.Value=="300000");
+        Assert.Contains(response.Updates,x=>x.Field=="igakuine_netosissetulek" && x.Value=="5000");
+        Assert.Single(model.Contexts);
+    }
+
+    [Fact]
+    public async Task EnglishSingleNamedPriceStillUsesSafeDeterministicShortcut()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="en",
+            Message="My home price is 300k"
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("provide_data",response.Intent);
+        Assert.Equal("300000",Assert.Single(response.Updates).Value);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
     public async Task DoubleDownPaymentDoesNotBecomeAnApplicationChange()
     {
         var model = new FakeModel();
