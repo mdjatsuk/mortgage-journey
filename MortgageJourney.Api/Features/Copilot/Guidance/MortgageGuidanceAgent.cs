@@ -201,7 +201,7 @@ public sealed class MortgageGuidanceAgent(
                     if (string.IsNullOrWhiteSpace(response.Text))
                         return Failure("COPILOT_INVALID_MODEL_RESPONSE", 502);
 
-                    return new MortgageGuidanceResult(response.Text.Trim());
+                    return new MortgageGuidanceResult(CompactGuidance(response.Text.Trim()));
                 }
 
                 toolCallCount += response.ToolCalls.Count;
@@ -275,6 +275,20 @@ public sealed class MortgageGuidanceAgent(
         }
 
         return Failure("COPILOT_INVALID_MODEL_RESPONSE", 502);
+    }
+
+    // Even when a provider ignores its requested style, keep the conversational
+    // answer brief. This changes presentation only, never backend figures.
+    private static string CompactGuidance(string reply)
+    {
+        var normalized = System.Text.RegularExpressions.Regex.Replace(
+            reply.Trim(), @"\s+", " ");
+        var words = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length <= 75) return normalized;
+        var prefix = string.Join(" ", words.Take(75));
+        var end = Math.Max(prefix.LastIndexOf('.'),
+            Math.Max(prefix.LastIndexOf('!'), prefix.LastIndexOf('?')));
+        return end > prefix.Length / 2 ? prefix[..(end + 1)] : prefix + "…";
     }
 
     private static bool IsWhatIfQuestion(string question) =>
