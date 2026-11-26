@@ -480,15 +480,15 @@ public sealed class MortgageConversationController(
                                 : $"Your current down payment is €{existingDeposit:0}, plus €{depositDelta:0}, totaling €{proposedTotal:0}. That is not valid for this home price. Your original inputs are unchanged.",[],false);
                         else if (request.ScenarioId is Guid deltaScenario)
                         {
-                            var result = simulator.Simulate(deltaScenario,
+                            var deltaSimulation = simulator.Simulate(deltaScenario,
                                 new GuestWhatIfRequest { DownPayment = proposedTotal });
-                            restriction = result.Value is null
+                            restriction = deltaSimulation.Value is null
                                 ? new("clarify",request.Language == "et"
                                     ? "Seda muudatust ei saa praeguste tingimustega võrrelda."
                                     : "This comparison is not valid under the current scenario rules.",[],false)
                                 : new("what_if",request.Language == "et"
                                     ? $"Võrdlesin sissemakset {existingDeposit:0} € ja {proposedTotal:0} € (suurenemine {depositDelta:0} €). Sinu andmeid ei muudetud."
-                                    : $"Compared a down payment of €{existingDeposit:0} with €{proposedTotal:0} (an increase of €{depositDelta:0}). Your original inputs remain unchanged.",[],false,result.Value);
+                                    : $"Compared a down payment of €{existingDeposit:0} with €{proposedTotal:0} (an increase of €{depositDelta:0}). Your original inputs remain unchanged.",[],false,deltaSimulation.Value);
                         }
                         else restriction = new("clarify",request.Language == "et"
                             ? $"Sissemakse oleks {proposedTotal:0} € (praegu {existingDeposit:0} €). Arvuta esmalt näidispakkumised, et saaksin mõju võrrelda."
