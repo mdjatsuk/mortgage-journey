@@ -27,7 +27,8 @@ public sealed record ConversationTurnRequest
 
 public sealed record ConversationTurnResponse(
     string Intent, string Reply, IReadOnlyList<MortgageIntakeUpdate> Updates,
-    bool RequiresConfirmation, GuestScenarioSimulationResponse? Simulation = null);
+    bool RequiresConfirmation, GuestScenarioSimulationResponse? Simulation = null,
+    string? FollowUp = null, string? FollowUpField = null);
 
 public sealed class MortgageConversationMemory
 {
@@ -105,9 +106,11 @@ public sealed class MortgageConversationController(
               "operation":{"type":"string","enum":["set","increase","decrease"]}},
             "required":["field","value","operation"]}},
           "termAlternatives":{"type":"array","items":{"type":"integer"}},
-          "targetMonthlyPayment":{"type":["number","null"]}
+          "targetMonthlyPayment":{"type":["number","null"]},
+          "followUp":{"type":["string","null"]},
+          "followUpField":{"type":["string","null"]}
         },"required":["intent","reply","requiresConfirmation","pendingField","updates",
-           "termAlternatives","targetMonthlyPayment"]}
+           "termAlternatives","targetMonthlyPayment","followUp","followUpField"]}
         """);
     private const string Instructions = """
         You are a contextual mortgage conversation planner, NOT an autonomous banker.
@@ -129,6 +132,26 @@ public sealed class MortgageConversationController(
         total-interest trade-off and offer a read-only comparison if the scenario exists.
         Do not insist on collecting the next field immediately after answering a question.
         Only suggest optional educational next steps; never fabricate a loan offer or force a decision.
+        IMPORTANT: You are guiding a *person*, not administering a static questionnaire.
+        On every turn, reason about the user's real goal, current knowledge, uncertainty,
+        and what useful thing can happen next. Use the verified currentFields and history;
+        do not request a fact that is already present. A reply may be imperfect or contain
+        many facts: interpret it as part of the conversation, not in isolation.
+        You have TWO distinct response channels:
+        - reply: a brief, conversational acknowledgment, short explanation or insight.
+          No duplicate "Recorded:" recitation, no invented financial calculations.
+        - followUp: ONE purposeful, inviting question that moves the customer's goal
+          forward. Make the question specific to what was just said and why it matters.
+          Use followUp=null when asking another question would be intrusive.
+          followUpField: the exact financial field being requested, or null for
+          a general advisory question. Do not set it for fields already confirmed.
+        If the user is uncertain or worried, prioritize helping them explore options
+        rather than demanding the next application field. Offer to compare alternatives
+        with backend tools when appropriate, but never invent a payment or approval.
+        After user facts, make a meaningful next step; after a concept question,
+        explain using their known circumstances and offer a relevant choice or question.
+        The server validates updates. The frontend owns persistence and does not
+        silently change previously confirmed data.
         Use the dialogue history, confirmed scenario values, decisionPriority and pendingWhatIfField.
         decisionPriority=monthly means the user values a manageable monthly payment;
         decisionPriority=interest means they prefer to reduce overall modeled interest costs.
@@ -638,6 +661,18 @@ public sealed class MortgageConversationController(
                         throw new JsonException("Unknown intent.");
                     var spoken = (root.GetProperty("reply").GetString() ?? "").Trim();
                     spoken = spoken[..Math.Min(spoken.Length,500)];
+                    // Optional when using older mocked tool responses in tests.
+                    var followUp = root.TryGetProperty("followUp",out var followUpValue) &&
+                        followUpValue.ValueKind == JsonValueKind.String
+                        ? followUpValue.GetString()?.Trim() : null;
+                    if (followUp?.Length > 250) followUp = followUp[..250];
+                    var followUpField = root.TryGetProperty("followUpField",out var nextFieldValue) &&
+                        nextFieldValue.ValueKind == JsonValueKind.String
+                        ? nextFieldValue.GetString() : null;
+                    // Never ask for an already verified financial fact.
+                    if (!FinancialFields.Contains(followUpField ?? "") ||
+                        request.CurrentFields?.ContainsKey(followUpField!) == true)
+                        followUpField = null;
                     var proposed = root.GetProperty("updates").EnumerateArray()
                         .Take(8).Select(x =>
                         {
@@ -802,7 +837,8 @@ public sealed class MortgageConversationController(
                         proposed.Any(x => request.CurrentFields?.TryGetValue(x.Field,out var old) == true &&
                            old != x.Value);
                     memory.Append(request.SessionId,request.Message,spoken);
-                    return (new ConversationTurnResponse(intent,spoken,proposed,confirmation,simulation),
+                    return (new ConversationTurnResponse(intent,spoken,proposed,confirmation,simulation,
+                        followUp,followUpField),
                             intent == "clarify" ? nextPending : null);
                 });
             return Ok(reply);
