@@ -50,6 +50,16 @@ This branch is an **experimental** update to the existing SEB mortgage journey. 
 - Added a unit regression covering an English utterance with two simultaneous financial facts.
 - Added amortization schedule unit checks, and a browser smoke assertion for Explain controls and the year-end amortization graph.
 
+### Manual real-model language evaluation
+
+Start the ASP.NET backend with a valid OpenAI key configured via .NET user-secrets or `OPENAI_API_KEY`, then run:
+
+```sh
+node scripts/evaluate-conversation.mjs http://localhost:5044
+```
+
+This uses synthetic cases from `scripts/conversation-eval-cases.json`; it does not use a real borrower or upload identity data. A configured provider may incur API charges. Cases report structured intent, extracted fields and confirmation behavior; human review is still necessary for empathy, correctness of explanations and the usefulness of follow-up questions. The runner is **not** part of CI because CI has no paid provider credentials.
+
 ### Known limitations and follow-up work
 
 - Real-provider English/Estonian phrase accuracy **must still be evaluated against a representative labeled corpus**. Mocked model tests cannot establish accuracy, response quality or user learning outcomes.
