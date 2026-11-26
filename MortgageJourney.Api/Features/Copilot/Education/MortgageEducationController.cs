@@ -6,9 +6,9 @@ using MortgageJourney.Api.Services;
 namespace MortgageJourney.Api.Controllers;
 
 public sealed record TermExplorationRequest(
-    [property: Range(15000, 10000000)] decimal PropertyPrice,
-    [property: Range(0, 10000000)] decimal DownPayment,
-    [property: MinLength(2)] int[] Terms);
+    [Range(15000, 10000000)] decimal PropertyPrice,
+    [Range(0, 10000000)] decimal DownPayment,
+    [MinLength(2)] int[] Terms);
 
 public sealed record TermExplorationOption(
     int Years, decimal MonthlyPayment, decimal TotalInterest, decimal TotalRepayment);
