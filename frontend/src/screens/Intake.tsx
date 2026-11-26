@@ -7,7 +7,7 @@ import { askMortgageGuidance, interpretIntakeMessage, structuredUpdatesToPatch }
 import type { Extraction } from '../lib/extract'
 import { eur, pct } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
-import { ApiError, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, getCurrentScenarioOffer, simulateGuestScenario, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
+import { ApiError, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, getCurrentScenarioOffer, compareEducationTerms, simulateGuestScenario, type TermExploration, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
 import { appCopy, type Locale } from '../i18n'
 import { localizePropertyType } from '../lib/propertyType'
 import { localizeServerIssue, localizeBackendError } from '../lib/serverMessages'
@@ -77,7 +77,7 @@ const netClarification = (locale: Locale) => locale === 'et'
   : 'Gross and net salary are different. I need your current monthly take-home pay after taxes. How much is it?'
 
 
-type BotMsg = { id: number; from: 'bot'; text: string; typing?: boolean; found?: FieldKey[]; offers?: { list: ApiOffer[]; rec: Recommendation; final?: boolean }; sim?: { result: Simulation; base: number }; guestSim?: GuestSimulation; action?: 'offers' | 'review' | 'send'; ask?: string; suggestions?: string[] }
+type BotMsg = { id: number; from: 'bot'; text: string; typing?: boolean; found?: FieldKey[]; offers?: { list: ApiOffer[]; rec: Recommendation; final?: boolean }; sim?: { result: Simulation; base: number }; guestSim?: GuestSimulation; education?: TermExploration; action?: 'offers' | 'review' | 'send'; ask?: string; suggestions?: string[] }
 type Msg = { id: number; from: 'user'; text: string; file?: string } | BotMsg
 type ChatState = { msgs: Msg[]; expecting: FieldKey | null }
 
@@ -508,9 +508,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       const termOptions = compareLoanTerms(t)
       if (termOptions) {
         if (!localStorage.getItem('kl.scenarioId')) {
-          await say({ text: locale === 'et'
-            ? 'Võrdluseks täida esmalt laenuandmed ja arvuta eelpakkumised.'
-            : 'Complete your mortgage details and calculate initial offers before comparing loan terms.' }, 160)
+          await explainTermOptions(termOptions)
           return
         }
         try {
@@ -588,6 +586,12 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         return
       }
       if (interpretation.intent === 'what_if') {
+        if (!interpretation.simulation && !localStorage.getItem('kl.scenarioId') &&
+            isKnown(appRef.current,'kinnisvara_ostu_muugi_hind') &&
+            isKnown(appRef.current,'omafinantseering')) {
+          const options = compareLoanTerms(t)
+          if (options) { await explainTermOptions(options); return }
+        }
         await say({
           text: interpretation.reply || (locale === 'et'
             ? 'Sinu algseid andmeid ei muudetud.'
@@ -762,6 +766,34 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     } finally { setBusy(false) }
   }
 
+  const explainTermOptions = async (terms: number[]) => {
+    const current = appRef.current
+    if (!isKnown(current, 'kinnisvara_ostu_muugi_hind')) {
+      await say({ text: locale === 'en'
+        ? 'We can compare terms. What approximate home price should I use?'
+        : 'Saame perioode võrrelda. Mis ligikaudse koduhinnaga arvestame?' }, 120)
+      return
+    }
+    if (!isKnown(current, 'omafinantseering')) {
+      await say({ text: locale === 'en'
+        ? 'We can compare those terms. Approximately how much down payment would you like to use?'
+        : 'Saame neid perioode võrrelda. Kui suurt sissemakset soovid kasutada?' }, 120)
+      return
+    }
+    try {
+      const education = await compareEducationTerms(current.kinnisvara_ostu_muugi_hind,
+        current.omafinantseering, terms)
+      await say({ text: locale === 'en'
+        ? `Here is a first comparison at an illustrative ${education.assumedAnnualRate}% rate. A shorter term costs more each month but less in total interest. These are not bank offers.`
+        : `Siin on esmane võrdlus näitliku ${education.assumedAnnualRate}% intressiga. Lühema perioodi kuumakse on suurem, aga intressikulu väiksem. Need ei ole pangapakkumised.`,
+        education }, 120)
+    } catch {
+      await say({ text: locale === 'en'
+        ? 'I could not calculate that comparison. Please check the home price and down payment.'
+        : 'Võrdlust ei õnnestunud arvutada. Kontrolli kodu hinda ja sissemakset.' }, 120)
+    }
+  }
+
   const compareTermsInChat = async () => {
     if (busy) return
     setBusy(true)
@@ -906,6 +938,23 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
                     </div>
                   )}
                   {m.sim && <SimCard {...m.sim} locale={locale} />}
+                  {m.education && (
+                    <div className="rounded-xl border border-accent/25 bg-white p-3">
+                      <p className="mb-2 text-sm font-semibold">{locale === 'en' ? 'Illustrative term comparison' : 'Näitlik laenuperioodide võrdlus'}</p>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {m.education.options.map(option => (
+                          <div key={option.years} className="rounded-lg bg-canvas p-3">
+                            <p className="font-semibold">{option.years} {locale === 'en' ? 'years' : 'aastat'}</p>
+                            <p>{eur(option.monthlyPayment)} / {locale === 'en' ? 'month' : 'kuu'}</p>
+                            <p className="text-sm text-muted">{locale === 'en' ? 'Total interest' : 'Koguintress'}: {eur(option.totalInterest)}</p>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-xs text-muted">{locale === 'en'
+                        ? 'Example only at a constant 4.5% rate; not live Euribor or a lending decision. Fees excluded.'
+                        : 'Näide muutumatu 4,5% intressiga; ei ole reaalajas Euribor ega laenuotsus. Tasud ei sisaldu.'}</p>
+                    </div>
+                  )}
                    {m.guestSim && <GuestSimCard {...m.guestSim} locale={locale}
                      onApply={(inputs) => void applyWhatIf(inputs)} />}
                   {m.offers && <OffersCard {...m.offers} locale={locale}
