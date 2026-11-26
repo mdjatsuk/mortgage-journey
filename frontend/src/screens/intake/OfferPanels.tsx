@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Award, Check, Send, Sparkles } from 'lucide-react'
+import { Award, Check, MessageCircleQuestion, Send, Sparkles } from 'lucide-react'
 import { BANKS, type Bank } from '../../data'
 import { Button, cx } from '../../components/ui'
 import { eur, pct } from '../../lib/loan'
@@ -73,7 +73,13 @@ function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, local
   return { good, bad, summary }
 }
 
-export function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; rec: Recommendation; final?: boolean; locale: Locale; onChoose?: (b: Bank) => void }) {
+type ExplainTopic = 'euribor' | 'margin' | 'cost'
+export function OffersCard({ list, rec, locale, onChoose, onExplain, onCompareTerms }: {
+  list: ApiOffer[]; rec: Recommendation; final?: boolean; locale: Locale
+  onChoose?: (b: Bank) => void
+  onExplain?: (offer: ApiOffer, topic: ExplainTopic) => void
+  onCompareTerms?: (offer: ApiOffer) => void
+}) {
   const sorted = useMemo(() => [...list].sort((a, b) => (a.bankName === rec.bankName ? -1 : b.bankName === rec.bankName ? 1 : a.monthlyPayment - b.monthlyPayment)), [list, rec])
   const [open, setOpen] = useState<string | null>(null)
   const openOffer = sorted.find((o) => o.bankName === open)
@@ -110,6 +116,18 @@ export function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; 
                   <dd className="font-semibold tabular-nums">{eur(o.totalRepayment)}</dd>
                 </div>
               </dl>
+              {onExplain && (
+                <div className="mt-2 flex flex-wrap gap-2" aria-label={locale === 'en' ? 'Explain interest terms' : 'Intressi selgitused'}>
+                  <button type="button" onClick={() => onExplain(o, 'euribor')}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-white px-3 text-xs font-medium text-accent-deep hover:border-accent">
+                    <MessageCircleQuestion size={14} /> {locale === 'en' ? 'Explain Euribor' : 'Selgita Euribori'}
+                  </button>
+                  <button type="button" onClick={() => onExplain(o, 'margin')}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-white px-3 text-xs font-medium text-accent-deep hover:border-accent">
+                    <MessageCircleQuestion size={14} /> {locale === 'en' ? 'Explain margin' : 'Selgita marginaali'}
+                  </button>
+                </div>
+              )}
               {o.affordability?.dstiPercentage != null && (
                 <div className="mt-3 border-t border-line pt-2 text-xs text-muted">
                   <span>DSTI: {o.affordability.dstiPercentage.toFixed(1)}% / {o.affordability.dstiLimitPercentage}%</span>
@@ -121,6 +139,12 @@ export function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; 
                 <button type="button" onClick={() => setOpen(open === o.bankName ? null : o.bankName)} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-sm font-semibold text-accent-deep transition hover:border-accent" aria-expanded={open === o.bankName}>
                   <Sparkles size={14} /> {open === o.bankName ? appCopy[locale].hideExplanation : appCopy[locale].why}
                 </button>
+                {onCompareTerms && (
+                  <button type="button" onClick={() => onCompareTerms(o)}
+                    className="inline-flex min-h-9 items-center justify-center rounded-full border border-accent/30 bg-white px-3 text-sm font-medium text-accent-deep hover:border-accent">
+                    {locale === 'en' ? 'Compare 20 vs 30 years' : 'Võrdle 20 ja 30 aastat'}
+                  </button>
+                )}
                 {onChoose && (
                   <Button variant={top ? 'primary' : 'soft'} disabled={!offerPassesChecks(o)} className="min-h-11 w-full py-2! text-sm" onClick={() => onChoose(o.bankName as Bank)}>
                     {!offerPassesChecks(o) ? (locale === 'et' ? 'Ei sobi tingimustele' : 'Not eligible') : (locale === 'en' ? 'Choose ' : 'Vali ') + o.bankName}
@@ -135,6 +159,42 @@ export function OffersCard({ list, rec, locale, onChoose }: { list: ApiOffer[]; 
         <div className="fade-up rounded-2xl border border-line bg-white p-4 text-sm">
           <p className="font-semibold">{locale === 'en' ? `Why ${openOffer.bankName}?` : `Miks ${openOffer.bankName}?`}</p>
           <p className="mt-1 text-muted">{ex.summary}</p>
+          {(() => {
+            const principal = openOffer.loanAmount
+            const totalInterest = openOffer.totalInterestCost ??
+              Math.max(0, openOffer.totalRepayment - principal)
+            const full = principal + totalInterest
+            return (
+              <div className="mt-4 rounded-xl bg-canvas p-3">
+                <p className="font-semibold">{locale === 'en' ? 'What will you pay over the loan term?' : 'Kui palju maksad kogu laenuperioodil?'}</p>
+                <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-line" role="img"
+                  aria-label={locale === 'en'
+                    ? `Principal ${eur(principal)}; modeled interest ${eur(totalInterest)}`
+                    : `Laenusumma ${eur(principal)}; arvutuslik intressikulu ${eur(totalInterest)}`}>
+                  <div className="bg-accent" style={{ width: `${full > 0 ? principal / full * 100 : 0}%` }} />
+                  <div className="bg-[#95784a]" style={{ width: `${full > 0 ? totalInterest / full * 100 : 0}%` }} />
+                </div>
+                <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs">
+                  <span>{locale === 'en' ? 'Loan principal' : 'Laenusumma'}: <strong>{eur(principal)}</strong></span>
+                  <span>{locale === 'en' ? 'Modeled interest' : 'Arvutuslik intressikulu'}: <strong>{eur(totalInterest)}</strong></span>
+                </div>
+                <p className="mt-2 text-xs text-muted">{locale === 'en'
+                  ? 'Simulated total under an unchanged reference rate. Excludes fees and future Euribor changes.'
+                  : 'Näitlik kogukulu muutumatu baasintressi korral. Tasud ja Euribori tulevased muutused ei sisaldu.'}</p>
+                {openOffer.referenceRate != null && openOffer.interestMargin != null && (
+                  <p className="mt-2 text-xs">
+                    {locale === 'en' ? 'Model reference rate' : 'Mudeli baasintress'}: <strong>{pct(openOffer.referenceRate, 2)}</strong>
+                    {' + '}{locale === 'en' ? 'bank margin' : 'panga marginaal'}: <strong>{pct(openOffer.interestMargin, 2)}</strong>
+                    {' = '}{pct(openOffer.interestRate, 2)}
+                  </p>
+                )}
+                {onExplain && <button type="button" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-deep underline-offset-2 hover:underline"
+                  onClick={() => onExplain(openOffer, 'cost')}>
+                  <MessageCircleQuestion size={14} /> {locale === 'en' ? 'Explain my total cost in chat' : 'Selgita kogukulu vestluses'}
+                </button>}
+              </div>
+            )
+          })()}
           {!offerPassesChecks(openOffer) && (
             <ul className="mt-3 space-y-1.5 text-bad">
               {translateAffordabilityReasons(openOffer, locale).map((reason) => <li key={reason}>{reason}</li>)}
