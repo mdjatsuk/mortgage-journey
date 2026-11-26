@@ -12,6 +12,7 @@ export type IntakeInterpretation = {
   followUp?: string | null
   /** Named field only when the follow-up is requesting a financial input. */
   followUpField?: FieldKey | null
+  suggestedReplies?: string[]
   requiresConfirmation: boolean
   simulation?: GuestSimulation
   updates: { field: FieldKey; value: string }[]
