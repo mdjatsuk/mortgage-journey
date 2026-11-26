@@ -146,7 +146,8 @@ try {
       return { status: response.status, text: (await response.text()).slice(0, 500) }
     } catch (error) { return { networkError: String(error) } }
   })
-  console.log('PRE_OFFER_API_CHECK', JSON.stringify(educationalApiCheck))
+  assert.equal(educationalApiCheck.status, 200,
+    'Educational calculations must work before scenario creation: ' + JSON.stringify(educationalApiCheck))
   await educationInput.fill('Can you compare 20 vs 30 years for my loan?')
   await page.getByRole('button', { name: 'Send', exact: true }).first().click()
   await page.waitForTimeout(1300)
