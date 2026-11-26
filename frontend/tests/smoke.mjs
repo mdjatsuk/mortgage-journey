@@ -134,6 +134,15 @@ try {
     await page.getByRole('button', { name: 'Send', exact: true }).first().click()
     await page.waitForTimeout(1000)
   }
+  // Educational analysis should work BEFORE generating bank offers or
+  // completing personal details, using a clear assumed rather than live rate.
+  const educationInput = page.getByRole('textbox', { name: 'Question for the assistant' }).first()
+  await educationInput.fill('Can you compare 20 vs 30 years for my loan?')
+  await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+  await page.getByText('Illustrative term comparison', { exact: true }).waitFor({ timeout: 15_000 })
+  await page.getByText('Total interest', { exact: false }).first().waitFor()
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).laenu_tahtaeg_aastates), 30,
+    'Educational comparison must never mutate the original term')
   await page.getByRole('button', { name: 'Calculate offers', exact: true }).first().click()
   await page.getByRole('button', { name: /Choose (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 20_000 })
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).laenu_tahtaeg_aastates), 30,
