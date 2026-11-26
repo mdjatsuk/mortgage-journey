@@ -240,6 +240,54 @@ public sealed class MortgageConversationTests
         Assert.Contains(answer.Updates,x=>x.Field=="kinnisvara_ostu_muugi_hind" && x.Value=="300000");
     }
 
+    [Theory]
+    [InlineData("what if i icnrese down payment by 100k")]
+    [InlineData("What if I increase my down payment by 100k?")]
+    public async Task ExplicitDepositIncreaseIsRelativeAndNeverWritesOriginal(string message)
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="en", Message=message,
+            CurrentFields=new Dictionary<string,string> {
+                ["kinnisvara_ostu_muugi_hind"]="250000",
+                ["omafinantseering"]="62500",
+            }
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",response.Intent); // Scenario must be created before simulation
+        Assert.Contains("162500",response.Reply);
+        Assert.Contains("62500",response.Reply);
+        Assert.Empty(response.Updates);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Theory]
+    [InlineData("it is a house, price sth around 250k-300k")]
+    [InlineData("price sth around 250k-300k")]
+    public async Task PriceRangeIsRecognizedAndAsksWhichBudgetToStartWith(string message)
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest {
+            SessionId=Guid.NewGuid(),Language="en",Message=message,
+            ExpectedField="kinnisvara_ostu_muugi_hind",
+            CurrentFields=new Dictionary<string,string> {
+                ["igakuine_netosissetulek"]="3000"
+            }
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify",response.Intent);
+        Assert.Contains("250000",response.Reply);
+        Assert.Contains("300000",response.Reply);
+        Assert.Empty(response.Updates);
+        Assert.Empty(model.Contexts);
+    }
+
     [Fact]
     public async Task EnglishCompoundMessageExtractsPriceAndIncomeTogether()
     {
