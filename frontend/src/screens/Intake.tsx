@@ -77,7 +77,7 @@ const netClarification = (locale: Locale) => locale === 'et'
   : 'Gross and net salary are different. I need your current monthly take-home pay after taxes. How much is it?'
 
 
-type BotMsg = { id: number; from: 'bot'; text: string; typing?: boolean; found?: FieldKey[]; offers?: { list: ApiOffer[]; rec: Recommendation; final?: boolean }; sim?: { result: Simulation; base: number }; guestSim?: GuestSimulation; action?: 'offers' | 'review' | 'send'; ask?: string }
+type BotMsg = { id: number; from: 'bot'; text: string; typing?: boolean; found?: FieldKey[]; offers?: { list: ApiOffer[]; rec: Recommendation; final?: boolean }; sim?: { result: Simulation; base: number }; guestSim?: GuestSimulation; action?: 'offers' | 'review' | 'send'; ask?: string; suggestions?: string[] }
 type Msg = { id: number; from: 'user'; text: string; file?: string } | BotMsg
 type ChatState = { msgs: Msg[]; expecting: FieldKey | null }
 
@@ -300,7 +300,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
 
 
   const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction,
-    conversation?: { reply?: string; followUp?: string | null; followUpField?: FieldKey | null }): Promise<boolean> => {
+    conversation?: { reply?: string; followUp?: string | null; followUpField?: FieldKey | null; suggestedReplies?: string[] }): Promise<boolean> => {
     const before = appRef.current
     const { patch, found } = proposal ?? extract(text, before, expecting ?? undefined)
 
@@ -434,7 +434,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       return true
     }
     const nextQuestion = conversation?.followUp?.trim() || (q ? questionText(q.field) : '')
-    await say({ text: parts.join(' ') + (nextQuestion ? '\n\n' + nextQuestion : ''), found })
+    await say({ text: parts.join(' ') + (nextQuestion ? '\n\n' + nextQuestion : ''), found,
+      suggestions: conversation?.suggestedReplies })
     return true
   }
 
@@ -591,7 +592,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         // different follow-ups. Keep the dialogue inviting, never demanding.
         const followUp = interpretation.followUp?.trim()
         await say({ text: response + (followUp && !/[?？]\s*$/.test(response)
-          ? '\n\n' + followUp : '') }, 160)
+          ? '\n\n' + followUp : ''), suggestions: interpretation.suggestedReplies }, 160)
         return
       }
       if (interpretation.intent === 'what_if') {
@@ -600,6 +601,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
             ? 'Sinu algseid andmeid ei muudetud.'
             : 'Your original inputs have not been changed.'),
           guestSim: interpretation.simulation,
+          suggestions: interpretation.suggestedReplies,
         }, 160)
         return
       }
@@ -642,6 +644,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         reply: interpretation.reply,
         followUp: interpretation.followUp,
         followUpField: interpretation.followUpField,
+        suggestedReplies: interpretation.suggestedReplies,
       })
     } finally {
       setBusy(false)
@@ -828,7 +831,10 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   const assessedOffer = latestOfferResult?.list.find((offer) => offer.bankName === latestOfferResult.rec.bankName)
     ?? latestOfferResult?.list[0]
   const hasStarted = chat.msgs.some((message) => message.from === 'user')
-  const chips = !busy && lastBot && !lastBot.typing && chat.expecting ? fieldChips(chat.expecting) : undefined
+  const chips = !busy && lastBot && !lastBot.typing && !pending
+    ? lastBot.suggestions?.length ? lastBot.suggestions
+      : chat.expecting ? fieldChips(chat.expecting) : undefined
+    : undefined
 
   return (
     <div className="mx-auto grid max-w-6xl min-w-0 gap-5 px-3 py-5 pb-24 sm:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:py-6 lg:pb-10">
