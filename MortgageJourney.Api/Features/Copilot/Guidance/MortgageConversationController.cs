@@ -736,6 +736,27 @@ public sealed class MortgageConversationController(
                         .Where(x => FinancialFields.Contains(x.Field) && ValidValue(x.Field,x.Value))
                         .GroupBy(x => x.Field,StringComparer.Ordinal)
                         .Select(x => x.First()).ToArray();
+                    // A generic salary/income statement must not silently become NET.
+                    // The client may have quoted gross pay. Ask once before writing it.
+                    // A direct reply to an explicit after-tax question is unambiguous.
+                    if (proposed.Any(x => x.Field == "igakuine_netosissetulek") &&
+                        request.ExpectedField != "igakuine_netosissetulek" &&
+                        !Regex.IsMatch(message, @"\b(net|netto|netopalk|netosissetulek|take.home|after.tax|after taxes|kätte saan|kätte)\b",
+                            RegexOptions.IgnoreCase))
+                    {
+                        var incomeCandidate = proposed.First(x => x.Field == "igakuine_netosissetulek").Value;
+                        proposed = proposed.Where(x => x.Field != "igakuine_netosissetulek").ToArray();
+                        if (!proposed.Any())
+                        {
+                            intent = "clarify";
+                            spoken = request.Language == "et"
+                                ? $"Kas see {incomeCandidate} € on sinu netosissetulek ehk summa pärast makse?"
+                                : $"Is that €{incomeCandidate} your monthly take-home pay after tax?";
+                            followUp = null;
+                            followUpField = "igakuine_netosissetulek";
+                            suggestedReplies = [];
+                        }
+                    }
                     // A first sentence can contain price, legal property type and city.
                     // Keep all of those instead of asking about the same facts again.
                     if (intent == "provide_data" &&
@@ -858,9 +879,12 @@ public sealed class MortgageConversationController(
                             request.CurrentFields
                                 .Where(x => FinancialFields.Contains(x.Key))
                                 .Select(x => x.Key + "=" + x.Value));
+                        var preferenceContext = request.PreferredMonthlyPayment is decimal comfortable
+                            ? $" User prefers a monthly mortgage payment no higher than €{comfortable:0}. This is a preference, not affordability approval."
+                            : "";
                         var groundedQuestion = string.IsNullOrEmpty(confirmedFacts)
-                            ? request.Message
-                            : $"User question: {request.Message}\nAlready confirmed user inputs (not verified bank offers): {confirmedFacts}\nUse these known inputs. Do not request them again. Never fabricate monthly payments or offer figures. If important data is still missing, ask exactly one focused question.";
+                            ? request.Message + preferenceContext
+                            : $"User question: {request.Message}{preferenceContext}\nAlready confirmed user inputs (not verified bank offers): {confirmedFacts}\nUse these known inputs. Do not request them again. Never fabricate monthly payments or offer figures. If important data is still missing, ask exactly one focused question.";
                         var guidanceResult = await guidance.AnswerAsync(
                             groundedQuestion,request.Language,request.ScenarioId,timeout.Token);
                         spoken = guidanceResult.Message ?? (request.Language == "et"
