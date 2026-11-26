@@ -18,6 +18,8 @@ public sealed record ConversationTurnRequest
     public required string Language { get; init; }
     public Guid SessionId { get; init; }
     public Guid? ScenarioId { get; init; }
+    [RegularExpression("^(monthly|interest)$")]
+    public string? DecisionPriority { get; init; }
     [StringLength(70)]
     public string? ExpectedField { get; init; }
     public Dictionary<string,string>? CurrentFields { get; init; }
@@ -123,7 +125,10 @@ public sealed class MortgageConversationController(
         total-interest trade-off and offer a read-only comparison if the scenario exists.
         Do not insist on collecting the next field immediately after answering a question.
         Only suggest optional educational next steps; never fabricate a loan offer or force a decision.
-        Use the dialogue history, confirmed scenario values and pendingWhatIfField.
+        Use the dialogue history, confirmed scenario values, decisionPriority and pendingWhatIfField.
+        decisionPriority=monthly means the user values a manageable monthly payment;
+        decisionPriority=interest means they prefer to reduce overall modeled interest costs.
+        Treat this as a conversational preference, never as an underwriting input or approval.
         A question is not a confirmed change; hypothetical values must NEVER update the stored application.
         An explicit correction such as "ei, minu kodu maksab 100k" is a REAL change,
         not a what-if simulation. Follow the named financial field, not stale pending context.
@@ -537,6 +542,7 @@ public sealed class MortgageConversationController(
                     var context = JsonSerializer.Serialize(new {
                         language = request.Language,
                         currentFields = request.CurrentFields,
+                        decisionPriority = request.DecisionPriority,
                         expectedField = FinancialFields.Contains(request.ExpectedField ?? "")
                             ? request.ExpectedField : null,
                         pendingWhatIfField = pending,
