@@ -326,6 +326,82 @@ public sealed class MortgageConversationTests
     }
 
     [Fact]
+    public async Task ConversationPlannerFollowUpIsPreservedInNextTurnContext()
+    {
+        var model = new FakeModel(
+            """{"intent":"provide_data","reply":"Thanks — that gives us a place to start.","requiresConfirmation":false,"pendingField":null,"updates":[{"field":"igakuine_netosissetulek","value":"3000","operation":"set"}],"termAlternatives":[],"targetMonthlyPayment":null,"followUp":"Would you prefer to explore a comfortable monthly payment or first look at home prices?","followUpField":null}""",
+            """{"intent":"question","reply":"Let's look at a comfortable payment first.","requiresConfirmation":false,"pendingField":null,"updates":[],"termAlternatives":[],"targetMonthlyPayment":null,"followUp":"What monthly payment feels manageable?","followUpField":null}""");
+        var controller = new MortgageConversationController(model, null!, null!,
+            new MortgageConversationMemory(), NullLogger<MortgageConversationController>.Instance);
+        var session = Guid.NewGuid();
+        var first = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = session, Language = "en", Message = "My income is 3k"
+        }, CancellationToken.None);
+        var firstTurn = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(first.Result).Value);
+        Assert.Equal("igakuine_netosissetulek", Assert.Single(firstTurn.Updates).Field);
+        Assert.Contains("comfortable monthly payment", firstTurn.FollowUp);
+
+        var second = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = session, Language = "en", Message = "Let's start with monthly payments",
+            CurrentFields = new Dictionary<string,string> { ["igakuine_netosissetulek"] = "3000" }
+        }, CancellationToken.None);
+        Assert.IsType<OkObjectResult>(second.Result);
+        using var context = JsonDocument.Parse(model.Contexts[1]);
+        var history = context.RootElement.GetProperty("history").EnumerateArray().ToArray();
+        Assert.Contains(history, turn =>
+            turn.GetProperty("role").GetString() == "assistant" &&
+            turn.GetProperty("content").GetString()!.Contains("comfortable monthly payment"));
+    }
+
+    [Fact]
+    public async Task RangeIsTreatedAsNegotiableBudgetAndNotSilentlySaved()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model, null!, null!,
+            new MortgageConversationMemory(), NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Language = "en",
+            ExpectedField = "kinnisvara_ostu_muugi_hind",
+            Message = "I am looking at houses in the 250k-300k range"
+        }, CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify", response.Intent);
+        Assert.Empty(response.Updates);
+        Assert.Contains("250000", response.Reply);
+        Assert.Contains("300000", response.Reply);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
+    public async Task RelativeDownPaymentIsAddedToKnownAmountWithoutSilentMutation()
+    {
+        var model = new FakeModel();
+        var controller = new MortgageConversationController(model, null!, null!,
+            new MortgageConversationMemory(), NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Language = "en",
+            Message = "What if I increase my down payment by 100k?",
+            CurrentFields = new Dictionary<string,string>
+            {
+                ["omafinantseering"] = "62500",
+                ["kinnisvara_ostu_muugi_hind"] = "250000"
+            }
+        }, CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal("clarify", response.Intent); // No current scenario to simulate yet.
+        Assert.Contains("162500", response.Reply);
+        Assert.Empty(response.Updates);
+        Assert.Empty(model.Contexts);
+    }
+
+    [Fact]
     public async Task DoubleDownPaymentDoesNotBecomeAnApplicationChange()
     {
         var model = new FakeModel();
