@@ -336,7 +336,7 @@ public sealed class MortgageConversationTests
         var session = Guid.NewGuid();
         var first = await controller.Turn(new ConversationTurnRequest
         {
-            SessionId = session, Language = "en", Message = "My income is 3k"
+            SessionId = session, Language = "en", Message = "My net income is 3k"
         }, CancellationToken.None);
         var firstTurn = Assert.IsType<ConversationTurnResponse>(
             Assert.IsType<OkObjectResult>(first.Result).Value);
