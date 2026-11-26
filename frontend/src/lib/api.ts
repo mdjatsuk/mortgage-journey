@@ -34,6 +34,9 @@ export type ApiOffer = {
   conditions?: string[]
   bankName: string
   interestRate: number
+  interestMargin?: number
+  referenceRate?: number
+  totalInterestCost?: number
   monthlyPayment: number
   totalRepayment: number
   loanAmount: number
@@ -113,7 +116,7 @@ export type GuestSimulation = {
   suggestedDownPayment?: number | null
 }
 type ScenarioOfferRaw = {
-  bankName: string; id: string; totalInterestRate: number; monthlyPayment: number
+  bankName: string; id: string; totalInterestRate: number; interestMargin?: number; referenceRate?: number; totalInterestCost?: number; monthlyPayment: number
   totalRepayment: number; loanAmount: number; loanPeriodYears: number
   propertyPrice?: number; downPayment?: number
   isEligible: boolean; conditions?: string[]; affordability?: Affordability
@@ -121,7 +124,8 @@ type ScenarioOfferRaw = {
 function mapScenarioOffer(o: ScenarioOfferRaw): ApiOffer {
   return {
     id: o.id, bankName: displayBankName(o.bankName),
-    interestRate: o.totalInterestRate, monthlyPayment: o.monthlyPayment,
+    interestRate: o.totalInterestRate, interestMargin: o.interestMargin, referenceRate: o.referenceRate,
+    totalInterestCost: o.totalInterestCost, monthlyPayment: o.monthlyPayment,
     totalRepayment: o.totalRepayment, loanAmount: o.loanAmount,
     propertyPrice: o.propertyPrice, downPayment: o.downPayment,
     loanTermYears: o.loanPeriodYears, isEligible: o.isEligible,
