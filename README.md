@@ -324,7 +324,9 @@ The response keeps the existing interaction shape (`requestId`, `capability`, `a
 
 The application API requires a valid JWT bearer token. The guest mortgage comparison endpoints under `/api/scenarios` and guest `knowledge.lookup` / `mortgage.guidance` interactions remain anonymous. This development mock is **simulated authentication only**: it does not contact Smart-ID or verify a real identity. Mock login endpoints return 404 outside Development and Test environments. Do not use this flow or its signing key for real users or production.
 
-Configure local JWT settings with .NET User Secrets from the repository root. Use a private random signing secret of at least 32 bytes; do not commit it:
+In Development, the backend automatically supplies missing JWT issuer and audience settings and generates a cryptographically random, process-local signing key. No manual JWT configuration is required for a local demo. Tokens signed with the generated key expire on backend restart (application data is also in memory). Explicit configuration takes precedence; Production and Test still require their configured JWT settings.
+
+Optionally, configure persistent local JWT settings with .NET User Secrets from the repository root. Use a private random signing secret of at least 32 bytes; do not commit it:
 
 ```powershell
 dotnet user-secrets set "Authentication:Jwt:Issuer" "mortgage-journey-local" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj
