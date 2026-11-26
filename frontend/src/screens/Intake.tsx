@@ -574,16 +574,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         await applyAnswer(t, expecting)
         return
       }
-      // If the model asks for confirmation but no structured change is pending,
-      // respond with the precise missing question rather than another loop.
-      if (/^(ja|jah|jaa|yes|y|kinnitan)$/i.test(t) &&
-          interpretation.intent === 'clarify' && !pending) {
-        const next = GUEST_REQUIRED.find((key) => !isKnown(appRef.current,key))
-        await say({ text: locale === 'et'
-          ? 'Selge. ' + (next ? questionText(next) : 'Kõik vajalikud laenuandmed on olemas.')
-          : 'Understood. ' + (next ? questionText(next) : 'All required mortgage details are complete.') },150)
-        return
-      }
+      // A yes/no reply is interpreted against the actual previous conversation
+      // turn by the server planner. Do not bypass it to ask a static form question.
       if (interpretation.intent === 'question' || interpretation.intent === 'clarify') {
         const response = interpretation.reply || (expecting
           ? questionText(expecting)
