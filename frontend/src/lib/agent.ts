@@ -8,6 +8,10 @@ export type IntakeIntent = 'provide_data' | 'question' | 'what_if' | 'clarify'
 export type IntakeInterpretation = {
   intent: IntakeIntent
   reply: string
+  /** A focused optional next step selected by the conversation planner. */
+  followUp?: string | null
+  /** Named field only when the follow-up is requesting a financial input. */
+  followUpField?: FieldKey | null
   requiresConfirmation: boolean
   simulation?: GuestSimulation
   updates: { field: FieldKey; value: string }[]
