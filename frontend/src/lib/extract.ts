@@ -77,6 +77,8 @@ function editDistance(a: string, b: string): number {
 }
 export function normalizeMortgageText(text: string): string {
   return text.toLowerCase().replace(/sisse\s+tulek/g, 'sissetulek')
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+grand\b/g,
+      (_, word: string) => String(({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 } as Record<string, number>)[word]) + 'k')
     .replace(/[\p{L}]+/gu, (word) => {
       if (word.length < 6 || mortgageWords.includes(word)) return word
       const candidates = mortgageWords.filter((known) =>
@@ -144,7 +146,7 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   if (other) put('muu_sissetulek', other.value, 'muu_sissetulek')
   else if (/(muud?|lisa)\s*tulu(t)? (ei ole|pole)|pole (muud?|lisa)\s*tulu/.test(t)) put('muu_sissetulek', 0, 'muu_sissetulek')
 
-  const income = take(near(t, /netopalk\w*|palk\w*|sissetulek\w*|teenin|saan (kätte|kuus)|kätte saan|net income|monthly income|salary|i earn|i make/, nums))
+  const income = take(near(t, /netopalk\w*|palk\w*|sissetulek\w*|teenin|saan (kätte|kuus)|kätte saan|net income|monthly income|take.home|take home|bring home|salary|i earn|i make/, nums))
   if (income && !income.pct) put('igakuine_netosissetulek', income.value, 'igakuine_netosissetulek')
 
   // Loans / card limits
@@ -170,7 +172,7 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   }
 
   // Price & down payment
-  const down = take(near(t, /sissemaks\w*|omafinantseering\w*|omaosalus\w*|säästud|kogunud|oma raha\w*|down payment|deposit|savings/, nums))
+  const down = take(near(t, /sissemaks\w*|omafinantseering\w*|omaosalus\w*|oma raha\w*|down payment|deposit|put down/, nums))
   const price = take(near(t, /maksab|hind\w*|ostan|ostame|maksumus\w*|eest\b|väärt\w*|home price|property price|house price|costs?|buy|worth/, nums.filter((n) => n.value >= 10000 && !n.pct)))
   const priceVal = price ? price.value : app.kinnisvara_ostu_muugi_hind
   if (price) put('kinnisvara_ostu_muugi_hind', price.value, 'kinnisvara_ostu_muugi_hind')
@@ -213,11 +215,11 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
     const free = nums.find((n) => !used.has(n))
     const plainNumericAnswer = /^\s*\d[\d\s.,]*(?:\s*(?:€|eur|k|tuhat|years?|aastat?))?\s*$/i.test(text)
     const expectedWords: Partial<Record<FieldKey, RegExp>> = {
-      kinnisvara_ostu_muugi_hind: /hind|maksab|kodu|korter|maja|ostan|price|house|home|costs?/i,
-      igakuine_netosissetulek: /sissetulek|palk|teenin|saan|income|salary|earn|make/i,
+      kinnisvara_ostu_muugi_hind: /hind|maksab|kodu|korter|maja|ostan|price|house|home|costs?|looking at|worth/i,
+      igakuine_netosissetulek: /sissetulek|palk|teenin|saan|income|salary|earn|make|take.home|bring.home/i,
       praegused_laenumaksed: /laen|liising|järelmaks|võlg|loan|debt|payment/i,
       laenu_tahtaeg_aastates: /periood|tähtaeg|aastat?|year|term|laenu/i,
-      omafinantseering: /sissemaks|omaosalus|säästud|down payment|deposit/i,
+      omafinantseering: /sissemaks|omaosalus|down payment|deposit|put down/i,
     }
     const matchesContext = plainNumericAnswer || (expectedWords[expecting]?.test(t) ?? true)
     if (expecting === 'kinnisvara_tyyp' || expecting === 'toosuhe' || expecting === 'perekonnaseis') {
