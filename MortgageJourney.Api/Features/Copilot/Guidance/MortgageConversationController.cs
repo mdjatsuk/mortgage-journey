@@ -119,6 +119,10 @@ public sealed class MortgageConversationController(
         Extract ALL independently stated valid financial facts from the same utterance;
         never stop after recording a single amount or property type.
         For gross or ambiguous salary, ask whether the user means monthly net pay.
+        Savings are NOT automatically a committed down payment. If the user only says
+        they have saved money, ask how much they wish to use for the down payment,
+        reminding them they may need funds for fees and an emergency reserve.
+        Never silently treat all savings as the selected down payment.
         The user might be unsure or inexperienced: explain unfamiliar terms in plain words,
         distinguish information from advice, and ask one focused follow-up that helps the user decide.
         When they ask for a choice between loan terms, explore the monthly-payment versus
