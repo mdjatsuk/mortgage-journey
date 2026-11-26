@@ -299,7 +299,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   }, [])
 
 
-  const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction, conversationalReply?: string): Promise<boolean> => {
+  const applyAnswer = async (text: string, expecting: FieldKey | null, proposal?: Extraction,
+    conversation?: { reply?: string; followUp?: string | null; followUpField?: FieldKey | null }): Promise<boolean> => {
     const before = appRef.current
     const { patch, found } = proposal ?? extract(text, before, expecting ?? undefined)
 
@@ -388,7 +389,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         return locale === 'et' ? 'muu sissetulek puudub' : 'you have no other income'
       return `${fieldLabel(key).toLowerCase()} ${localizedValue(key, field(key).show(after))}`
     }).join(', ')
-    const parts = [conversationalReply?.trim() ||
+    const parts = [conversation?.reply?.trim() ||
       `${locale === 'et' ? 'Panin kirja' : 'Recorded'}: ${description}.`]
     // Bank-specific monthly payments, affordability and DSTI come from the backend.
     if (isKnown(after, 'kinnisvara_ostu_muugi_hind') &&
@@ -408,7 +409,15 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     res?.issues.forEach((i) => parts.push(issueText(i)))
 
     const nextKey = GUEST_REQUIRED.find((key) => !isKnown(after, key))
-    const q = nextKey ? { field: nextKey } : null
+    // Trust the conversational model for wording, never for whether an already
+    // known field should be requested again. Unrelated advice can have no field.
+    const plannedKey = conversation?.followUpField &&
+      GUEST_REQUIRED.includes(conversation.followUpField) &&
+      !isKnown(after, conversation.followUpField)
+      ? conversation.followUpField : null
+    const activeField = conversation?.followUp && !plannedKey
+      ? null : plannedKey ?? nextKey
+    const q = activeField ? { field: activeField } : null
     setChat((c2) => ({ ...c2, expecting: q?.field ?? null }))
     if (GUEST_REQUIRED.every((key) => isKnown(after, key)) && (!res || !res.issues.length)) {
       parts.push(copy.intake.allRequired)
@@ -420,7 +429,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       await askDocs()
       return true
     }
-    await say({ text: parts.join(' ') + (q ? `\n\n${questionText(q.field)}` : ''), found })
+    const nextQuestion = conversation?.followUp?.trim() || (q ? questionText(q.field) : '')
+    await say({ text: parts.join(' ') + (nextQuestion ? '\n\n' + nextQuestion : ''), found })
     return true
   }
 
@@ -570,9 +580,14 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         return
       }
       if (interpretation.intent === 'question' || interpretation.intent === 'clarify') {
-        await say({ text: interpretation.reply || (expecting
+        const response = interpretation.reply || (expecting
           ? questionText(expecting)
-          : (locale === 'et' ? 'Mida soovid täpsustada?' : 'What would you like to clarify?')) }, 160)
+          : (locale === 'et' ? 'Mida soovid täpsustada?' : 'What would you like to clarify?'))
+        // The guided response may already end in a question: avoid echoing two
+        // different follow-ups. Keep the dialogue inviting, never demanding.
+        const followUp = interpretation.followUp?.trim()
+        await say({ text: response + (followUp && !/[?？]\s*$/.test(response)
+          ? '\n\n' + followUp : '') }, 160)
         return
       }
       if (interpretation.intent === 'what_if') {
@@ -619,7 +634,11 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
             fieldLabel(key) + ': ' + localizedValue(key, field(key).show(candidate))).join('\n') }, 160)
         return
       }
-      await applyAnswer(t, expecting, parsed)
+      await applyAnswer(t, expecting, parsed, {
+        reply: interpretation.reply,
+        followUp: interpretation.followUp,
+        followUpField: interpretation.followUpField,
+      })
     } finally {
       setBusy(false)
     }
