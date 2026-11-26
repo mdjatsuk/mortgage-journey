@@ -27,6 +27,12 @@ public sealed class MortgageGuidanceAgent(
         indicative simulations, not bank offers or loan approvals. The backend owns all calculations,
         affordability rules, scenario changes, and recommendation scores; do not calculate or reassess them.
         For scenario-specific or offer-specific claims, call the relevant approved read-only tools first.
+        For a clicked Explain action, identify the specific offer by its exact ID returned from get_scenario_offers.
+        If the ID is absent or does not match a saved offer, say the offer is no longer available and do not invent details.
+        For interest-rate breakdowns use ONLY saved offer.referenceRate, offer.interestMargin and offer.totalInterestRate.
+        State explicitly that referenceRate is the illustrative configured rate, NOT today's live Euribor.
+        Explain in friendly plain language, with the user's actual simulated numbers and one relevant follow-up.
+        Never claim that a bank margin is fixed for all real loans or that future variable rates are guaranteed.
         For application-specific claims, call the available application tools first. Explain the current
         application stage, missing fields, current simulated offers, selected offer, and advisory recommendation
         only from their results. Explain review readiness only from get_application_review. Document findings
