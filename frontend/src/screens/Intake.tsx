@@ -7,7 +7,7 @@ import { askMortgageGuidance, interpretIntakeMessage, structuredUpdatesToPatch }
 import type { Extraction } from '../lib/extract'
 import { eur, pct } from '../lib/loan'
 import { FIELDS, GROUPS, REQUIRED, extract, field, isKnown, nextQuestion, type FieldKey } from '../lib/extract'
-import { ApiError, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, simulateGuestScenario, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
+import { ApiError, SECTION_PATH, api as defaultApi, changedSections, getApiToken, toApiSections, offerPassesChecks, translateAffordabilityReasons, getCurrentScenarioOffer, simulateGuestScenario, type GuestSimulation, type ApiOffer, type Issue, type MortgageApi, type Recommendation, type Sections, type Simulation, type Status } from '../lib/api'
 import { appCopy, type Locale } from '../i18n'
 import { localizePropertyType } from '../lib/propertyType'
 import { localizeServerIssue, localizeBackendError } from '../lib/serverMessages'
@@ -663,7 +663,13 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     const question = locale === 'en' ? `Explain ${subject} for the ${offer.bankName} simulated offer.`
       : `Selgita ${offer.bankName} näidispakkumise ${topic === 'euribor' ? 'Euribori' : topic === 'margin' ? 'panga marginaali' : 'laenu kogukulu'}.`
     setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: question }] }))
+    let verifiedOffer: ApiOffer | null = null
     const fallback = () => {
+      // Never present stale localStorage offers as if the server had verified them.
+      const offer = verifiedOffer
+      if (!offer) return locale === 'en'
+        ? 'This offer could not be verified against the current server scenario. Please calculate your indicative offers again.'
+        : 'Seda pakkumist ei õnnestunud serveris kinnitada. Arvuta näidispakkumised uuesti.'
       const reference = offer.referenceRate
       const margin = offer.interestMargin
       if (topic === 'cost') return locale === 'en'
@@ -677,6 +683,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         : `Selle ${offer.bankName} näidispakkumise baasintress on ${pct(reference, 2)} ja panga marginaal ${pct(margin, 2)}; mudeli koguintress on ${pct(offer.interestRate, 2)}. ${topic === 'euribor' ? 'Euribor võib muutuda ja mõjutada muutuva intressiga laenu kuumakset.' : 'Marginaal on baasintressile lisanduv panga osa; selle tingimused sõltuvad lepingust.'} See ei ole reaalajas Euribori näit ega päris pangapakkumine.`
     }
     try {
+      verifiedOffer = await getCurrentScenarioOffer(offer.id)
+      if (verifiedOffer.bankName !== offer.bankName) throw new Error('OFFER_MISMATCH')
       // Never place copied numerical values in the prompt; fetch saved values with the tool.
       const requested = topic === 'euribor'
         ? 'Explain the configured reference rate versus a real changing Euribor benchmark.'
@@ -686,6 +694,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       const answer = await askMortgageGuidance(
         `Explain offer ID ${offer.id} from get_scenario_offers, specifically the ${offer.bankName} simulated offer. ${requested} First call get_scenario_offers and match that ID exactly. If not found, say it is unavailable. Do not use user-provided numbers. State that rates are illustrative, not live Euribor or real bank terms. End with one practical follow-up question.`,
         locale,
+        true,
       )
       await say({ text: answer }, 160)
     } catch {
@@ -710,6 +719,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       const response = await askMortgageGuidance(
         `${question} Retrieve the saved scenario offers through get_scenario_offers before making offer-specific claims. Explain why ${priority === 'monthly' ? 'lower payments' : 'lower lifetime interest'} can be useful and what the customer gives up. Ask one focused follow-up. Never suggest a loan approval or a binding offer.`,
         locale,
+        true,
       )
       await say({ text: response }, 160)
     } catch {
