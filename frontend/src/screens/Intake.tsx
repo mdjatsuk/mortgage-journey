@@ -583,6 +583,25 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         setPreferredMonthlyPayment(interpretation.targetMonthlyPayment)
         localStorage.setItem('kl.preferredMonthlyPayment', String(interpretation.targetMonthlyPayment))
       }
+      // Execute only a vetted, read-only educational action selected by the
+      // planner. The LLM chooses the goal; the backend owns all financial maths.
+      if (interpretation.nextAction === 'compare_terms' &&
+          interpretation.updates.length === 0) {
+        if (localStorage.getItem('kl.scenarioId')) {
+          try {
+            const result = await simulateGuestScenario({ termAlternatives: [20, 30] })
+            await say({ text: locale === 'en'
+              ? 'Here are the 20- and 30-year choices using your current indicative scenario. A shorter term costs more monthly but reduces modeled interest.'
+              : 'Siin on 20 ja 30 aasta võrdlus sinu näitlike andmetega. Lühem laen suurendab kuumakset, kuid vähendab intressikulu.',
+              guestSim: result }, 150)
+          } catch (error) {
+            await say({ text: localizeBackendError(error,locale) }, 150)
+          }
+        } else {
+          await explainTermOptions([20, 30])
+        }
+        return
+      }
       // A yes/no reply is interpreted against the actual previous conversation
       // turn by the server planner. Do not bypass it to ask a static form question.
       if (interpretation.intent === 'question' || interpretation.intent === 'clarify') {
