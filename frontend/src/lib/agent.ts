@@ -13,6 +13,7 @@ export type IntakeInterpretation = {
   /** Named field only when the follow-up is requesting a financial input. */
   followUpField?: FieldKey | null
   suggestedReplies?: string[]
+  targetMonthlyPayment?: number | null
   requiresConfirmation: boolean
   simulation?: GuestSimulation
   updates: { field: FieldKey; value: string }[]
@@ -29,7 +30,7 @@ export function toStructuredContext(app: Application): Record<string, string> {
 
 export async function interpretIntakeMessage(
   message: string, language: Locale, expecting: FieldKey | null, app: Application,
-  decisionPriority?: 'monthly' | 'interest',
+  decisionPriority?: 'monthly' | 'interest', preferredMonthlyPayment?: number,
 ): Promise<IntakeInterpretation> {
   const storageKey = 'kl.copilotSession'
   let sessionId = sessionStorage.getItem(storageKey)
@@ -41,7 +42,7 @@ export async function interpretIntakeMessage(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      message, language, sessionId, decisionPriority,
+      message, language, sessionId, decisionPriority, preferredMonthlyPayment,
       scenarioId: localStorage.getItem('kl.scenarioId') || null,
       expectedField: expecting && permissible.has(expecting) ? expecting : null,
       currentFields: toStructuredContext(app),
