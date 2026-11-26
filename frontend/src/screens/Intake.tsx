@@ -190,6 +190,10 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     const saved = localStorage.getItem('kl.decisionPriority')
     return saved === 'monthly' || saved === 'interest' ? saved : undefined
   })
+  const [preferredMonthlyPayment, setPreferredMonthlyPayment] = useState<number | undefined>(() => {
+    const raw = Number(localStorage.getItem('kl.preferredMonthlyPayment'))
+    return Number.isFinite(raw) && raw >= 100 && raw <= 100000 ? raw : undefined
+  })
   const nextAgentRetryAt = useRef(0)
   const [pending, setPending] = useState<{ text: string; expected: FieldKey | null; parsed: Extraction } | null>(null)
   const [uploadTarget, setUploadTarget] = useState<string | undefined>()
@@ -557,7 +561,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       }
       let interpretation
       try {
-        interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current, decisionPriority)
+        interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current, decisionPriority, preferredMonthlyPayment)
         if (!agentAvailable) setAgentAvailable(true)
       } catch (error) {
         // The mortgage journey remains usable without an API key. Never expose
@@ -572,6 +576,13 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         await applyAnswer(t, expecting)
         return
       }
+      if (interpretation.targetMonthlyPayment != null &&
+          Number.isFinite(interpretation.targetMonthlyPayment) &&
+          interpretation.targetMonthlyPayment >= 100 &&
+          interpretation.targetMonthlyPayment <= 100000) {
+        setPreferredMonthlyPayment(interpretation.targetMonthlyPayment)
+        localStorage.setItem('kl.preferredMonthlyPayment', String(interpretation.targetMonthlyPayment))
+      }
       // A yes/no reply is interpreted against the actual previous conversation
       // turn by the server planner. Do not bypass it to ask a static form question.
       if (interpretation.intent === 'question' || interpretation.intent === 'clarify') {
@@ -581,7 +592,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         // The guided response may already end in a question: avoid echoing two
         // different follow-ups. Keep the dialogue inviting, never demanding.
         const followUp = interpretation.followUp?.trim()
-        await say({ text: response + (followUp && !/[?？]\s*$/.test(response)
+        await say({ text: response + (followUp && !/[?？]/.test(response)
           ? '\n\n' + followUp : ''), suggestions: interpretation.suggestedReplies }, 160)
         return
       }
