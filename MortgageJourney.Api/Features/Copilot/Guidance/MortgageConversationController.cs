@@ -32,7 +32,8 @@ public sealed record ConversationTurnResponse(
     bool RequiresConfirmation, GuestScenarioSimulationResponse? Simulation = null,
     string? FollowUp = null, string? FollowUpField = null,
     IReadOnlyList<string>? SuggestedReplies = null,
-    decimal? TargetMonthlyPayment = null);
+    decimal? TargetMonthlyPayment = null,
+    string? NextAction = null);
 
 public sealed class MortgageConversationMemory
 {
@@ -113,9 +114,10 @@ public sealed class MortgageConversationController(
           "targetMonthlyPayment":{"type":["number","null"]},
           "followUp":{"type":["string","null"]},
           "followUpField":{"type":["string","null"]},
-          "suggestedReplies":{"type":"array","items":{"type":"string"}}
+          "suggestedReplies":{"type":"array","items":{"type":"string"}},
+          "nextAction":{"type":"string","enum":["none","compare_terms"]}
         },"required":["intent","reply","requiresConfirmation","pendingField","updates",
-           "termAlternatives","targetMonthlyPayment","followUp","followUpField","suggestedReplies"]}
+           "termAlternatives","targetMonthlyPayment","followUp","followUpField","suggestedReplies","nextAction"]}
         """);
     private const string Instructions = """
         You are a contextual mortgage conversation planner, NOT an autonomous banker.
@@ -164,6 +166,13 @@ public sealed class MortgageConversationController(
         Examples of intent (not mandatory templates): explore a safe budget,
         compare alternative loan terms, understand the interest rate, or continue.
         Always phrase suggestions in the requested language.
+        nextAction is a safe read-only action selected for the CUSTOMER'S GOAL:
+        set "compare_terms" when the borrower asks for the most appropriate loan
+        duration or wants to compare terms, and confirmed property price and
+        down payment are already known. The frontend will calculate illustrative
+        20 vs 30-year examples through the backend, without inventing results.
+        Do not ask the borrower to choose a term BEFORE presenting that comparison.
+        Otherwise set "none". Actions are suggestions, never financial updates.
         Use the dialogue history, confirmed scenario values, decisionPriority and pendingWhatIfField.
         preferredMonthlyPayment is the customer's desired budget ceiling; it is NOT
         monthly net income, a bank affordability result, or a mortgage offer.
@@ -716,6 +725,12 @@ public sealed class MortgageConversationController(
                     if (!FinancialFields.Contains(followUpField ?? "") ||
                         request.CurrentFields?.ContainsKey(followUpField!) == true)
                         followUpField = null;
+                    var nextAction = root.TryGetProperty("nextAction",out var actionValue) &&
+                        actionValue.ValueKind == JsonValueKind.String &&
+                        actionValue.GetString() == "compare_terms" &&
+                        request.CurrentFields?.ContainsKey("kinnisvara_ostu_muugi_hind") == true &&
+                        request.CurrentFields?.ContainsKey("omafinantseering") == true
+                        ? "compare_terms" : "none";
                     var suggestedReplies = root.TryGetProperty("suggestedReplies",out var suggestedValue) &&
                         suggestedValue.ValueKind == JsonValueKind.Array
                         ? suggestedValue.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String)
@@ -922,7 +937,7 @@ public sealed class MortgageConversationController(
                         ? spoken : spoken + "\n" + followUp;
                     memory.Append(request.SessionId,request.Message,rememberedAssistantTurn);
                     return (new ConversationTurnResponse(intent,spoken,proposed,confirmation,simulation,
-                        followUp,followUpField,suggestedReplies,preferredTarget),
+                        followUp,followUpField,suggestedReplies,preferredTarget,nextAction),
                             intent == "clarify" ? nextPending : null);
                 });
             return Ok(reply);
