@@ -82,7 +82,8 @@ export async function askMortgageGuidance(message: string, language: Locale): Pr
 // (totalInterestRate/loanPeriodYears), unlike /scenarios API calls which
 // are normalized by api.ts. Normalize both formats before rendering what-if.
 function mapConversationOffer(offer: import('./api').ApiOffer & {
-  totalInterestRate?: number; loanPeriodYears?: number
+  totalInterestRate?: number; loanPeriodYears?: number;
+  interestMargin?: number; referenceRate?: number; totalInterestCost?: number
 }): import('./api').ApiOffer {
   const interestRate = offer.interestRate ?? offer.totalInterestRate
   const loanTermYears = offer.loanTermYears ?? offer.loanPeriodYears
