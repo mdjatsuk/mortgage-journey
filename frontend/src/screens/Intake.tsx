@@ -398,13 +398,17 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       parts.push(`${copy.intake.loanEstimate} ${eur(after.laenusumma)}.`)
       const fraction = after.kinnisvara_ostu_muugi_hind > 0
         ? 100 * after.omafinantseering / after.kinnisvara_ostu_muugi_hind : 0
-      parts.push(locale === 'en'
-        ? `Your down payment covers ${fraction.toFixed(1)}% of the home price. Remember to budget for purchase costs and unexpected expenses, which are not included in the modeled offers.`
-        : `Sissemakse katab ${fraction.toFixed(1)}% kodu hinnast. Arvesta ka ostukulude ja ootamatute väljaminekutega, mida näidispakkumised ei sisalda.`)
-      if (nextOfferEstimateNeeded(after))
-        parts.push(locale === 'et'
-          ? 'Kuumakse ja maksevõime kontrollin pärast kõigi finantsandmete sisestamist.'
-          : 'I will check monthly payments and affordability after all financial details are entered.')
+      // Avoid generic boilerplate on every message when the LLM already gave
+      // situation-aware coaching. Keep these safe educational hints for fallback.
+      if (!conversation?.reply?.trim()) {
+        parts.push(locale === 'en'
+          ? `Your down payment covers ${fraction.toFixed(1)}% of the home price. Remember to budget for purchase costs and unexpected expenses, which are not included in the modeled offers.`
+          : `Sissemakse katab ${fraction.toFixed(1)}% kodu hinnast. Arvesta ka ostukulude ja ootamatute väljaminekutega, mida näidispakkumised ei sisalda.`)
+        if (nextOfferEstimateNeeded(after))
+          parts.push(locale === 'et'
+            ? 'Kuumakse ja maksevõime kontrollin pärast kõigi finantsandmete sisestamist.'
+            : 'I will check monthly payments and affordability after all financial details are entered.')
+      }
     }
     res?.issues.forEach((i) => parts.push(issueText(i)))
 
