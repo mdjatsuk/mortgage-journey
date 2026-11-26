@@ -805,8 +805,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       setStatus('OffersGenerated')
       await say({
         text: locale === 'et'
-          ? `Soovitan ${best.bankName} näidispakkumist intressi (40%), kuumakse (30%) ja kogutagasimakse (30%) võrdluse põhjal. Sina valid lõpliku variandi.`
-          : `I recommend the simulated ${best.bankName} option based on interest rate (40%), monthly payment (30%) and total repayment (30%). You make the final choice.`,
+          ? `Sinu andmete põhjal on ${best.bankName} näidispakkumine meie võrdluses praegu esikohal. Kuumakse oleks ${eur(best.monthlyPayment)} ja koguintress ${eur(best.totalInterestCost ?? Math.max(0, best.totalRepayment - best.loanAmount))} eeldusel, et mudeli intressimäär ei muutu. See ei ole panga siduv pakkumine. Mis on sulle olulisem: väiksem kuumakse või väiksem intressikulu kogu perioodi jooksul? Võime koos alternatiive võrrelda.`
+          : `Based on your details, the simulated ${best.bankName} offer ranks highest in our comparison. The modeled payment is ${eur(best.monthlyPayment)} per month and the lifetime interest cost is ${eur(best.totalInterestCost ?? Math.max(0, best.totalRepayment - best.loanAmount))}, assuming the modeled rate stays unchanged. This is not a real bank quote. What matters more to you: a more comfortable monthly payment or less total interest over time? We can compare alternatives together.`,
         offers: { list, rec, final: true },
       }, 400)
     } catch (error) {
