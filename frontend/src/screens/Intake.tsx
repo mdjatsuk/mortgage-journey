@@ -586,6 +586,13 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       // A yes/no reply is interpreted against the actual previous conversation
       // turn by the server planner. Do not bypass it to ask a static form question.
       if (interpretation.intent === 'question' || interpretation.intent === 'clarify') {
+        // A new advisory topic supersedes the last form field. Otherwise a
+        // short reply is accidentally interpreted as a net salary or deposit.
+        const newExpected = interpretation.followUpField &&
+          GUEST_REQUIRED.includes(interpretation.followUpField) &&
+          !isKnown(appRef.current, interpretation.followUpField)
+          ? interpretation.followUpField : null
+        setChat((previous) => ({ ...previous, expecting: newExpected }))
         const response = interpretation.reply || (expecting
           ? questionText(expecting)
           : (locale === 'et' ? 'Mida soovid täpsustada?' : 'What would you like to clarify?'))
