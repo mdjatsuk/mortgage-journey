@@ -139,6 +139,13 @@ try {
   const educationInput = page.getByRole('textbox', { name: 'Question for the assistant' }).first()
   await educationInput.fill('Can you compare 20 vs 30 years for my loan?')
   await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+  await page.waitForTimeout(1300)
+  console.log('PRE_OFFER_EDUCATION_DIAGNOSTIC', JSON.stringify(await page.evaluate(() => {
+    const app = JSON.parse(localStorage.getItem('kl.app') || '{}')
+    const messages = JSON.parse(localStorage.getItem('kl.intakeChat') || '{}').msgs || []
+    return { known: app.teada, price: app.kinnisvara_ostu_muugi_hind, deposit: app.omafinantseering,
+      scenario: localStorage.getItem('kl.scenarioId'), messages: messages.slice(-3) }
+  })))
   await page.getByText('Illustrative term comparison', { exact: true }).waitFor({ timeout: 15_000 })
   await page.getByText('Total interest', { exact: false }).first().waitFor()
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).laenu_tahtaeg_aastates), 30,
