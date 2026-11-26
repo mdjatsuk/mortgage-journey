@@ -186,6 +186,10 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   const [flash, setFlash] = useState<FieldKey[]>([])
   const [busy, setBusy] = useState(false)
   const [agentAvailable, setAgentAvailable] = useState(true)
+  const [decisionPriority, setDecisionPriority] = useState<'monthly' | 'interest' | undefined>(() => {
+    const saved = localStorage.getItem('kl.decisionPriority')
+    return saved === 'monthly' || saved === 'interest' ? saved : undefined
+  })
   const nextAgentRetryAt = useRef(0)
   const [pending, setPending] = useState<{ text: string; expected: FieldKey | null; parsed: Extraction } | null>(null)
   const [uploadTarget, setUploadTarget] = useState<string | undefined>()
@@ -380,6 +384,11 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         isKnown(after, 'omafinantseering') &&
         (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering'))) {
       parts.push(`${copy.intake.loanEstimate} ${eur(after.laenusumma)}.`)
+      const fraction = after.kinnisvara_ostu_muugi_hind > 0
+        ? 100 * after.omafinantseering / after.kinnisvara_ostu_muugi_hind : 0
+      parts.push(locale === 'en'
+        ? `Your down payment covers ${fraction.toFixed(1)}% of the home price. Remember to budget for purchase costs and unexpected expenses, which are not included in the modeled offers.`
+        : `Sissemakse katab ${fraction.toFixed(1)}% kodu hinnast. Arvesta ka ostukulude ja ootamatute väljaminekutega, mida näidispakkumised ei sisalda.`)
       if (nextOfferEstimateNeeded(after))
         parts.push(locale === 'et'
           ? 'Kuumakse ja maksevõime kontrollin pärast kõigi finantsandmete sisestamist.'
@@ -392,6 +401,9 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     setChat((c2) => ({ ...c2, expecting: q?.field ?? null }))
     if (GUEST_REQUIRED.every((key) => isKnown(after, key)) && (!res || !res.issues.length)) {
       parts.push(copy.intake.allRequired)
+      parts.push(locale === 'en'
+        ? 'Once we calculate your indicative offers, we can compare monthly affordability and total interest costs together.'
+        : 'Pärast näidispakkumiste arvutamist saame võrrelda kuumakseid ja koguintressikulu.')
       const extra = q ? `\n\n${locale === 'en' ? 'If you wish, you can also clarify: ' : 'Kui soovid, täpsusta veel: '}${questionText(q.field).charAt(0).toLowerCase()}${questionText(q.field).slice(1)}` : ''
       await say({ text: `${parts.join(' ')}${extra}\n\n${copy.intake.calculateOffers}`, found, action: 'offers' })
       await askDocs()
@@ -521,7 +533,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       }
       let interpretation
       try {
-        interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current)
+        interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current, decisionPriority)
         if (!agentAvailable) setAgentAvailable(true)
       } catch (error) {
         // The mortgage journey remains usable without an API key. Never expose
@@ -681,6 +693,36 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     } finally { setBusy(false) }
   }
 
+  const discussPriority = async (priority: 'monthly' | 'interest') => {
+    if (busy) return
+    setDecisionPriority(priority)
+    localStorage.setItem('kl.decisionPriority', priority)
+    const question = priority === 'monthly'
+      ? (locale === 'en'
+        ? 'I prefer a lower monthly mortgage payment. Help me understand the trade-off using my current simulated offers.'
+        : 'Eelistan väiksemat kuumakset. Aita mul näidispakkumiste põhjal valikute kompromisse mõista.')
+      : (locale === 'en'
+        ? 'I prefer paying less total interest over the mortgage term. Help me understand the trade-off using my simulated offers.'
+        : 'Eelistan väiksemat intressikulu kogu laenuperioodi jooksul. Selgita kompromisse näidispakkumiste põhjal.')
+    setBusy(true)
+    setChat((c) => ({ ...c, msgs: [...c.msgs, { id: ++id.current, from: 'user', text: question }] }))
+    try {
+      const response = await askMortgageGuidance(
+        `${question} Retrieve the saved scenario offers through get_scenario_offers before making offer-specific claims. Explain why ${priority === 'monthly' ? 'lower payments' : 'lower lifetime interest'} can be useful and what the customer gives up. Ask one focused follow-up. Never suggest a loan approval or a binding offer.`,
+        locale,
+      )
+      await say({ text: response }, 160)
+    } catch {
+      await say({ text: priority === 'monthly'
+        ? locale === 'en'
+          ? 'A lower monthly payment gives more room in your budget, but a longer loan term usually increases total interest. Would you like to compare 20 and 30 years?'
+          : 'Väiksem kuumakse jätab eelarvesse rohkem ruumi, aga pikem laenuperiood suurendab tavaliselt koguintressi. Kas võrdleme 20 ja 30 aastat?'
+        : locale === 'en'
+          ? 'A shorter term usually lowers the total interest paid, but the monthly payment becomes higher. Would you like to compare 20 and 30 years?'
+          : 'Lühem laenuperiood vähendab tavaliselt intressikulu, kuid kuumakse suureneb. Kas võrdleme 20 ja 30 aastat?' }, 160)
+    } finally { setBusy(false) }
+  }
+
   const compareTermsInChat = async () => {
     if (busy) return
     setBusy(true)
@@ -827,6 +869,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
                   {m.offers && <OffersCard {...m.offers} locale={locale}
                     onExplain={m.id === latestOfferMessage?.id && !busy ? (offer, topic) => { void explainOfferInChat(offer, topic) } : undefined}
                     onCompareTerms={m.id === latestOfferMessage?.id && !busy ? () => { void compareTermsInChat() } : undefined}
+                    priority={decisionPriority}
+                    onPriority={m.id === latestOfferMessage?.id && !busy ? (priority) => { void discussPriority(priority) } : undefined}
                     onChoose={m.offers.final && m.id === latestOfferMessage?.id && Boolean(localStorage.getItem('kl.conversionToken')) ? onChoose : undefined} />}
                   {m.action === 'send' && complete && m.id === lastBot?.id && !busy && <SendCard locale={locale} onSend={sendToBanks} onReview={() => void genOffers()} />}
                   {m.action === 'offers' && m.id === lastBot?.id && (
