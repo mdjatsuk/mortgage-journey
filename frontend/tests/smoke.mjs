@@ -56,6 +56,12 @@ try {
   await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 12000 })
   assert.equal(await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).count(), 3)
   await auditAccessibility(page, 'offers-et')
+  // Educational controls must be present on current simulated offers.
+  assert.equal(await page.getByRole('button', { name: 'Selgita Euribori' }).count(), 3)
+  assert.equal(await page.getByRole('button', { name: 'Selgita marginaali' }).count(), 3)
+  await page.getByRole('button', { name: 'Miks', exact: false }).first().click()
+  await page.getByText('Kuidas laen aja jooksul muutub', { exact: true }).waitFor({ timeout: 15_000 })
+  await page.getByRole('img', { name: 'Näitlik laenujäägi ja makstud intressi graafik aastate lõikes' }).waitFor()
   await page.screenshot({ path: 'smoke-02-offers-desktop.png', fullPage: true })
   await send('Mis siis kui sissemakse oleks 50000?')
   await page.getByText('Kodulaenu mis-siis-kui analüüs', { exact: true }).waitFor({ timeout: 15000 })
