@@ -24,6 +24,7 @@ export function toStructuredContext(app: Application): Record<string, string> {
 
 export async function interpretIntakeMessage(
   message: string, language: Locale, expecting: FieldKey | null, app: Application,
+  decisionPriority?: 'monthly' | 'interest',
 ): Promise<IntakeInterpretation> {
   const storageKey = 'kl.copilotSession'
   let sessionId = sessionStorage.getItem(storageKey)
@@ -35,7 +36,8 @@ export async function interpretIntakeMessage(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      message, language, sessionId, scenarioId: localStorage.getItem('kl.scenarioId') || null,
+      message, language, sessionId, decisionPriority,
+      scenarioId: localStorage.getItem('kl.scenarioId') || null,
       expectedField: expecting && permissible.has(expecting) ? expecting : null,
       currentFields: toStructuredContext(app),
     }),
