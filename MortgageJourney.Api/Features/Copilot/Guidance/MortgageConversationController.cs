@@ -111,6 +111,18 @@ public sealed class MortgageConversationController(
         You are a contextual mortgage conversation planner, NOT an autonomous banker.
         Always call respond_to_mortgage_turn exactly once. No plain response.
         The latest message is part of the prior conversation; understand ET/EN, typos and short follow-ups.
+        English conversational phrasing is intentionally flexible: "three grand", "I bring home 3k",
+        "I'm looking at a 250k flat", "could I manage the payments?", or "is 20 years wiser than 30?"
+        must be understood from meaning and context, not just keyword patterns.
+        Extract ALL independently stated valid financial facts from the same utterance;
+        never stop after recording a single amount or property type.
+        For gross or ambiguous salary, ask whether the user means monthly net pay.
+        The user might be unsure or inexperienced: explain unfamiliar terms in plain words,
+        distinguish information from advice, and ask one focused follow-up that helps the user decide.
+        When they ask for a choice between loan terms, explore the monthly-payment versus
+        total-interest trade-off and offer a read-only comparison if the scenario exists.
+        Do not insist on collecting the next field immediately after answering a question.
+        Only suggest optional educational next steps; never fabricate a loan offer or force a decision.
         Use the dialogue history, confirmed scenario values and pendingWhatIfField.
         A question is not a confirmed change; hypothetical values must NEVER update the stored application.
         An explicit correction such as "ei, minu kodu maksab 100k" is a REAL change,
@@ -137,6 +149,8 @@ public sealed class MortgageConversationController(
         When user is merely asking or requesting advice, set question and no updates.
         For questions about actual mortgage figures the backend guidance agent will provide grounded
         financial explanations using read-only tools. Do not fabricate finance figures.
+        A user saying "I am worried about my mortgage payment" is seeking guidance,
+        not an invitation to silently change their loan values.
         For what_if, omit any fabricated monthly payments, rates, eligibility or bank conditions.
         Use valid keys only: kinnisvara_ostu_muugi_hind, omafinantseering, kinnisvara_tyyp,
         asukoht, laenu_tahtaeg_aastates, igakuine_netosissetulek, praegused_laenumaksed,
@@ -238,7 +252,13 @@ public sealed class MortgageConversationController(
                     var namedPrice = Regex.Match(message,
                         @"\b(?:kinnisvara\s+ostu[- ]müügi\s+hind|kinnisvara\s+hind|koduhind|kodu\s+hind|home\s+price|property\s+price|my\s+home\s+costs|minu\s+kodu\s+maksab)\b.{0,25}?(?<value>\d{1,9}(?:[.,]\d{1,2})?)\s*(?<unit>k|tuhat|miljonit|miljon)?\b",
                         RegexOptions.IgnoreCase);
-                    if (restriction is null && namedPrice.Success &&
+                    // Compound utterances belong to the LLM's multi-field extractor.
+                    // The single-field shortcut would silently discard other facts:
+                    // "Home price is 300k and my net income is 5000".
+                    var containsOtherFinancialFacts = Regex.IsMatch(message,
+                        @"\b(?:net\s*(?:monthly\s*)?income|monthly\s*(?:net\s*)?(?:income|salary)|salary|earn|earning|take.home|bring.home|down\s*payment|deposit|savings|sissemaks\w*|palk|sissetulek|omafinantseer\w*)\b",
+                        RegexOptions.IgnoreCase);
+                    if (restriction is null && namedPrice.Success && !containsOtherFinancialFacts &&
                         decimal.TryParse(namedPrice.Groups["value"].Value.Replace(',','.'),
                             NumberStyles.Number,CultureInfo.InvariantCulture,out var namedValue))
                     {
