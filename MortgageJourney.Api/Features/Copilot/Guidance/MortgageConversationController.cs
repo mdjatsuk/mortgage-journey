@@ -836,7 +836,11 @@ public sealed class MortgageConversationController(
                     var confirmation = intent == "provide_data" &&
                         proposed.Any(x => request.CurrentFields?.TryGetValue(x.Field,out var old) == true &&
                            old != x.Value);
-                    memory.Append(request.SessionId,request.Message,spoken);
+                    // Remember the question actually asked, not only the explanatory
+                    // sentence, so short replies in the following turn have context.
+                    var rememberedAssistantTurn = string.IsNullOrWhiteSpace(followUp)
+                        ? spoken : spoken + "\n" + followUp;
+                    memory.Append(request.SessionId,request.Message,rememberedAssistantTurn);
                     return (new ConversationTurnResponse(intent,spoken,proposed,confirmation,simulation,
                         followUp,followUpField),
                             intent == "clarify" ? nextPending : null);
