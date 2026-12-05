@@ -20,7 +20,7 @@ export type IntakeInterpretation = {
   updates: { field: FieldKey; value: string }[]
 }
 const API = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
-const permissible = new Set<string>([...scenarioFields, 'muu_sissetulek'])
+const permissible = new Set<string>([...scenarioFields, 'muu_sissetulek', 'kaastaotleja'])
 
 export function toStructuredContext(app: Application): Record<string, string> {
   return Object.fromEntries(
@@ -115,7 +115,10 @@ export function structuredUpdatesToPatch(
   const effectivePrice = priceValue ? Number(priceValue.value) : app.kinnisvara_ostu_muugi_hind
   for (const { field, value } of updates) {
     if (!permissible.has(field) || found.includes(field)) continue
-    if (field === 'kinnisvara_tyyp') {
+    if (field === 'kaastaotleja') {
+      if (value !== 'true' && value !== 'false') return null
+      patch.kaastaotleja = value === 'true'
+    } else if (field === 'kinnisvara_tyyp') {
       if (!['Korter', 'Maja', 'Ridaelamu', 'Krunt'].includes(value)) return null
       patch.kinnisvara_tyyp = value
     } else if (field === 'asukoht') {

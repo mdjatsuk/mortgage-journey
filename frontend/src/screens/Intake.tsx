@@ -70,11 +70,31 @@ const compareLoanTerms = (text: string): number[] | null => {
   return terms.length === 2 ? terms : null
 }
 
-const needsNetClarification = (text: string) =>
-  /\b(brutto|gross)\b/i.test(text) && /(palk|income|salary|sissetulek|teenin|earn|\d)/i.test(text)
-const netClarification = (locale: Locale) => locale === 'et'
-  ? 'Brutopalk ja netopalk ei ole sama. Kodulaenu arvutuseks vajan sinu praegust netosissetulekut ehk summat, mis pärast makse kontole laekub. Kui suur see on?'
-  : 'Gross and net salary are different. I need your current monthly take-home pay after taxes. How much is it?'
+const needsIncomeClarification = (text: string, expecting: FieldKey | null) => {
+  const income = /\b(income|salary|pay|earn|earning|make|palk|sissetulek|teenin|kätte saan|kätte)\b/i.test(text)
+  const net = /\b(net|netto|netopalk|netosissetulek|take[ -]?home|bring[ -]?home|after[ -]?tax(?:es)?|kätte saan|kätte|pärast makse)\b/i.test(text)
+  const monthly = /\b(month|monthly|per month|a month|each month|every month|kuus|igakuine|iga kuu)\b/i.test(text)
+  const annual = /\b(year|yearly|annual|annually|per annum|per year|a year|aastas|aastane|aastapalk)\b/i.test(text)
+  const range = /\bbetween\s+[\d ,.]+\s*(?:k|grand|thousand)?\s+and\s+[\d ,.]+\s*(?:k|grand|thousand)?|(?<!\d)\d[\d ,.]*\s*(?:k|grand|thousand|tuhat)?\s*(?:-|–|—|\bto\b|\bkuni\b)\s*\d[\d ,.]*\s*(?:k|grand|thousand|tuhat)?/i.test(text)
+  return income && (range || annual || /\b(brutto|gross)\b/i.test(text) ||
+    (expecting !== 'igakuine_netosissetulek' && (!net || !monthly)))
+}
+const incomeClarification = (text: string, locale: Locale) => {
+  const annual = /\b(year|yearly|annual|annually|per annum|per year|a year|aastas|aastane|aastapalk)\b/i.test(text)
+  const net = /\b(net|netto|netopalk|netosissetulek|take[ -]?home|bring[ -]?home|after[ -]?tax(?:es)?|kätte saan|kätte|pärast makse)\b/i.test(text)
+  const range = /\bbetween\s+[\d ,.]+\s*(?:k|grand|thousand)?\s+and\s+[\d ,.]+\s*(?:k|grand|thousand)?|(?<!\d)\d[\d ,.]*\s*(?:k|grand|thousand|tuhat)?\s*(?:-|–|—|\bto\b|\bkuni\b)\s*\d[\d ,.]*\s*(?:k|grand|thousand|tuhat)?/i.test(text)
+  if (range) return locale === 'et'
+    ? 'Sain aru, et sissetulek on vahemikus. Millist ühte kuist netosummat soovid kasutada?'
+    : 'I understand the income is a range. What single monthly take-home amount should I use?'
+  if (annual && net) return locale === 'et'
+    ? 'Kodulaenu võrdluseks vajan kuist netosissetulekut pärast makse. Mis see kuus on? Ma ei teisenda aastasummat ise.'
+    : 'For the comparison I need monthly take-home pay after tax. What is that monthly amount? I will not convert an annual figure myself.'
+  if (net && !/\b(month|monthly|per month|a month|each month|every month|kuus|igakuine|iga kuu)\b/i.test(text))
+    return locale === 'et' ? 'Kas see netosumma on kuus või aastas?' : 'Is that net amount monthly or yearly?'
+  return locale === 'et'
+    ? 'Kas see on kuine netosissetulek ehk summa, mis pärast makse kätte jääb, või brutopalk?'
+    : 'Is that a monthly take-home amount after tax, or is it gross pay?'
+}
 
 
 type BotMsg = { id: number; from: 'bot'; text: string; typing?: boolean; found?: FieldKey[]; offers?: { list: ApiOffer[]; rec: Recommendation; final?: boolean }; sim?: { result: Simulation; base: number }; guestSim?: GuestSimulation; education?: TermExploration; action?: 'offers' | 'review' | 'send'; ask?: string; suggestions?: string[] }
@@ -99,6 +119,7 @@ const EN_FIELD_LABELS: Partial<Record<FieldKey, string>> = {
   synniaeg: 'Date of birth',
   perekonnaseis: 'Marital status',
   ulalpeetavate_arv: 'Dependants',
+  kaastaotleja: 'Joint applicant',
   telefon: 'Phone',
   email: 'Email',
 }
@@ -125,6 +146,7 @@ const EN_QUESTIONS: Partial<Record<FieldKey, string>> = {
   synniaeg: 'What is your date of birth (DD.MM.YYYY)?',
   perekonnaseis: 'What is your marital status?',
   ulalpeetavate_arv: 'Do you have children or other dependants?',
+  kaastaotleja: 'Are you applying with another person?',
   telefon: 'Lastly, your contact details: what is your phone number and email address?',
   email: 'What is your email address?',
 }
@@ -164,6 +186,7 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   }
   const localizedValue = (key: FieldKey, value: string) => {
     if (key === 'kinnisvara_tyyp') return localizePropertyType(value, locale)
+    if (key === 'kaastaotleja') return locale === 'en' ? (value === 'Jah' ? 'Yes' : 'No') : value
     if (locale === 'en') {
       return value.replace('Puudub', 'None').replace('Puuduvad', 'None').replace('aastat', 'years').replace('/ kuu', '/ month')
     }
@@ -530,8 +553,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       // The server-side conversational agent owns intent, memory and tool selection.
       // Deterministic parsing remains a fallback ONLY when the provider is unavailable.
       if (!agentAvailable && Date.now() < nextAgentRetryAt.current) {
-        if (needsNetClarification(t)) {
-          await say({ text: netClarification(locale) }, 160)
+        if (needsIncomeClarification(t, expecting)) {
+          await say({ text: incomeClarification(t, locale) }, 160)
           return
         }
         if (asksLoanTermAdvice(t)) {
@@ -565,15 +588,22 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
         interpretation = await interpretIntakeMessage(t, locale, expecting, appRef.current, decisionPriority, preferredMonthlyPayment)
         if (!agentAvailable) setAgentAvailable(true)
       } catch (error) {
-        // The mortgage journey remains usable without an API key. Never expose
-        // provider or internal details in the customer-facing conversation.
+        // Keep the guided journey usable when the model provider is unavailable.
         setAgentAvailable(false)
-        // Retry the real conversational agent after a short cooldown, so a
-        // transient provider timeout does not disable it for the whole journey.
-        nextAgentRetryAt.current = Date.now() + 15_000
-        await say({ text: locale === 'et'
-          ? 'AI-assistent pole praegu saadaval. Jätkan põhiküsimustega; saad sisestada summad ja andmed tavapäraselt.'
-          : 'The AI assistant is currently unavailable. You can still enter amounts and details using the guided questions.' }, 120)
+        const rateLimited = error instanceof Error &&
+          ['COPILOT_RATE_LIMITED', 'COPILOT_PROVIDER_RATE_LIMITED'].includes(error.message)
+        nextAgentRetryAt.current = Date.now() + (rateLimited ? 60_000 : 15_000)
+        await say({ text: rateLimited
+          ? locale === 'et'
+            ? 'Vestlus jõudis ajutise päringulimiidini. Oota umbes minut ja proovi siis uuesti; saad seni andmeid sisestada.'
+            : 'The chat reached a temporary request limit. Wait about a minute before trying again; you can keep entering details meanwhile.'
+          : locale === 'et'
+            ? 'AI-assistent pole praegu saadaval. Jätkan põhiküsimustega; saad sisestada summad ja andmed tavapäraselt.'
+            : 'The AI assistant is currently unavailable. You can still enter amounts and details using the guided questions.' }, 120)
+        if (needsIncomeClarification(t, expecting)) {
+          await say({ text: incomeClarification(t, locale) }, 160)
+          return
+        }
         await applyAnswer(t, expecting)
         return
       }

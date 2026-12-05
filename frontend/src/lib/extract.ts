@@ -1,5 +1,4 @@
-// Rule-based field extraction for the chat intake.
-// Deterministic stand-in for an LLM call: same signature, so it can be swapped later.
+// Deterministic fallback used only when the structured Copilot service is unavailable.
 import { ENUMS, type Application } from '../data'
 import { eur } from './loan'
 
@@ -8,6 +7,7 @@ export type FieldKey =
   | 'toosuhe' | 'igakuine_netosissetulek' | 'muu_sissetulek'
   | 'praegused_laenumaksed' | 'krediitkaardi_limiidid'
   | 'kinnisvara_tyyp' | 'asukoht' | 'kinnisvara_ostu_muugi_hind' | 'omafinantseering' | 'laenu_tahtaeg_aastates'
+  | 'kaastaotleja'
 
 export type Group = 'Isiklik' | 'Töö ja sissetulek' | 'Kohustused' | 'Vara ja laen'
 export const GROUPS: Group[] = ['Vara ja laen', 'Töö ja sissetulek', 'Kohustused', 'Isiklik']
@@ -47,6 +47,7 @@ export const FIELDS: Field[] = [
   { key: 'synniaeg', label: 'Sünniaeg', group: 'Isiklik', required: true, api: 'birthDate', question: 'Mis on sinu sünniaeg (pp.kk.aaaa)?', show: (a) => a.synniaeg.split('-').reverse().join('.') },
   { key: 'perekonnaseis', label: 'Perekonnaseis', group: 'Isiklik', required: true, api: 'maritalStatus', question: 'Mis on sinu perekonnaseis?', chips: ENUMS.perekonnaseis, show: (a) => a.perekonnaseis },
   { key: 'ulalpeetavate_arv', label: 'Ülalpeetavad', group: 'Isiklik', required: false, api: 'dependants', question: 'Kas sul on lapsi või teisi ülalpeetavaid?', chips: ['Pole', '1', '2', '3'], show: (a) => String(a.ulalpeetavate_arv) },
+  { key: 'kaastaotleja', label: 'Kaastaotleja', group: 'Isiklik', required: false, api: 'coApplicant', question: 'Kas taotlete koos teise inimesega?', show: (a) => a.kaastaotleja ? 'Jah' : 'Ei' },
   { key: 'telefon', label: 'Telefon', group: 'Isiklik', required: true, api: 'phone', question: 'Viimaseks kontaktid: mis on sinu telefoninumber ja e-post?', show: (a) => a.telefon },
   { key: 'email', label: 'E-post', group: 'Isiklik', required: true, api: 'email', question: 'Mis on sinu e-posti aadress?', show: (a) => a.email },
 ]
@@ -147,7 +148,11 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   else if (/(muud?|lisa)\s*tulu(t)? (ei ole|pole)|pole (muud?|lisa)\s*tulu/.test(t)) put('muu_sissetulek', 0, 'muu_sissetulek')
 
   const income = take(near(t, /netopalk\w*|palk\w*|sissetulek\w*|teenin|saan (kätte|kuus)|kätte saan|net income|monthly income|take.home|take home|bring home|salary|i earn|i make/, nums))
-  if (income && !income.pct) put('igakuine_netosissetulek', income.value, 'igakuine_netosissetulek')
+  const explicitNetIncome = /\b(net|netto|netopalk|netosissetulek|take[ -]?home|bring[ -]?home|after[ -]?tax(?:es)?|kätte saan|kätte|pärast makse)\b/i.test(t)
+  const explicitMonthlyIncome = /\b(month|monthly|per month|a month|each month|every month|kuus|igakuine|iga kuu)\b/i.test(t)
+  if (income && !income.pct &&
+      (expecting === 'igakuine_netosissetulek' || (explicitNetIncome && explicitMonthlyIncome)))
+    put('igakuine_netosissetulek', income.value, 'igakuine_netosissetulek')
 
   // Loans / card limits
   if (/(laen\w*|kohustus\w*|liising\w*) (ei ole|pole)|pole (\w+ )?(laen|kohustus|liising)|ei ole (\w+ )?laen|laene pole|pole laene|võlgu pole|no (existing )?(loans?|debt)|without loans/.test(t)) put('praegused_laenumaksed', 0, 'praegused_laenumaksed')
@@ -207,6 +212,11 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
 
   const job = /tähtajatu|alaline|püsiv/.test(t) ? 'Tähtajatu tööleping' : /tähtajali/.test(t) ? 'Tähtajaline tööleping' : /\bfie\b|füüsilisest isikust/.test(t) ? 'FIE' : /ettevõtja|oma firma|oma ettevõt/.test(t) ? 'Ettevõtja' : ''
   if (job) put('toosuhe', job, 'toosuhe')
+
+  if (/\b(?:we(?:'re| are)\s+(?:two|2)\s+(?:people|applicants)\s+(?:buying|purchasing)|(?:two|2)\s+(?:people|applicants)\s+(?:are\s+)?(?:buying|purchasing)|buying\s+together|applying\s+together|apply\s+jointly|ostame\s+kahekesi|taotleme\s+kahekesi|kahekesi\s+ostame)\b/i.test(t))
+    put('kaastaotleja', true, 'kaastaotleja')
+  else if (/\b(?:i(?:'m| am)\s+buying\s+alone|buying\s+by\s+myself|ostan\s+üksi|taotlen\s+üksi)\b/i.test(t))
+    put('kaastaotleja', false, 'kaastaotleja')
 
   // A bare answer to the question just asked
   if (expecting && !found.has(expecting)) {

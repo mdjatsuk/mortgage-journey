@@ -336,7 +336,7 @@ public sealed class MortgageConversationTests
         var session = Guid.NewGuid();
         var first = await controller.Turn(new ConversationTurnRequest
         {
-            SessionId = session, Language = "en", Message = "My net income is 3k"
+            SessionId = session, Language = "en",             Message = "My net monthly income is 3k"
         }, CancellationToken.None);
         var firstTurn = Assert.IsType<ConversationTurnResponse>(
             Assert.IsType<OkObjectResult>(first.Result).Value);
@@ -682,13 +682,129 @@ public sealed class MortgageConversationTests
         Assert.Empty(model.Contexts);
     }
 
+    [Theory]
+    [MemberData(nameof(BilingualNaturalPhrasingCases))]
+    public async Task NaturalPhrasingsUseStructuredValuesOrAskForClarification(
+        string language, string message, string? expectedQuestionField,
+        string? proposedField, string? proposedValue, string intent,
+        string? expectedField, string? expectedValue)
+    {
+        var proposed = proposedField is null
+            ? Array.Empty<(string Field,string Value)>()
+            : [(proposedField, proposedValue!)];
+        var model = new FakeModel(ModelResponse(intent, proposed));
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        var result = await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Language = language, Message = message,
+            ExpectedField = expectedQuestionField
+        },CancellationToken.None);
+        var response = Assert.IsType<ConversationTurnResponse>(
+            Assert.IsType<OkObjectResult>(result.Result).Value);
+
+        Assert.Equal(intent,response.Intent);
+        if (expectedField is null)
+            Assert.Empty(response.Updates);
+        else
+        {
+            Assert.Contains(response.Updates,update =>
+                update.Field == expectedField && update.Value == expectedValue);
+            Assert.All(response.Updates,update =>
+                Assert.True(update.Field == expectedField ||
+                    (expectedField == "kinnisvara_ostu_muugi_hind" &&
+                     update.Field == "kinnisvara_tyyp")));
+        }
+    }
+
+    public static IEnumerable<object?[]> BilingualNaturalPhrasingCases()
+    {
+        yield return ["en","I make about 3k a month",null,"igakuine_netosissetulek","3000","clarify",null,null];
+        yield return ["en","My salary is 3000 after tax",null,"igakuine_netosissetulek","3000","clarify",null,null];
+        yield return ["en","I take home about 3k per month",null,"igakuine_netosissetulek","3000","provide_data","igakuine_netosissetulek","3000"];
+        yield return ["en","My net pay is 3 000 € a month",null,"igakuine_netosissetulek","3000","provide_data","igakuine_netosissetulek","3000"];
+        yield return ["en","I earn €3,000 monthly after taxes",null,"igakuine_netosissetulek","3000","provide_data","igakuine_netosissetulek","3000"];
+        yield return ["en","We are two people buying",null,"kaastaotleja","true","provide_data","kaastaotleja","true"];
+        yield return ["en","We'd apply together",null,"kaastaotleja","true","provide_data","kaastaotleja","true"];
+        yield return ["en","I have 40 grand saved",null,"omafinantseering","40000","clarify",null,null];
+        yield return ["en","I want to use 40 grand for my down payment",null,"omafinantseering","40000","provide_data","omafinantseering","40000"];
+        yield return ["en","around 250k","kinnisvara_ostu_muugi_hind","kinnisvara_ostu_muugi_hind","250000","provide_data","kinnisvara_ostu_muugi_hind","250000"];
+        yield return ["en","The flat costs about 250k",null,"kinnisvara_ostu_muugi_hind","250000","provide_data","kinnisvara_ostu_muugi_hind","250000"];
+        yield return ["en","A home in the 250k to 300k range",null,"kinnisvara_ostu_muugi_hind","250000","clarify",null,null];
+        yield return ["en","25 years","laenu_tahtaeg_aastates","laenu_tahtaeg_aastates","25","provide_data","laenu_tahtaeg_aastates","25"];
+        yield return ["en","I'd prefer a 25-year mortgage",null,"laenu_tahtaeg_aastates","25","provide_data","laenu_tahtaeg_aastates","25"];
+        yield return ["en","Not sure yet",null,null,null,"clarify",null,null];
+        yield return ["en","I don't know how much I can afford",null,null,null,"clarify",null,null];
+        yield return ["en","My annual take-home is 50k",null,"igakuine_netosissetulek","50000","clarify",null,null];
+        yield return ["en","I earn between 3k and 4k a month after tax",null,"igakuine_netosissetulek","3000","clarify",null,null];
+        yield return ["en","We are buying a flat around 250k",null,"kinnisvara_ostu_muugi_hind","250000","provide_data","kinnisvara_ostu_muugi_hind","250000"];
+        yield return ["en","My gross salary is 3000 per month",null,"igakuine_netosissetulek","3000","clarify",null,null];
+        yield return ["et","Saan kuus kätte umbes 3000 eurot",null,"igakuine_netosissetulek","3000","provide_data","igakuine_netosissetulek","3000"];
+        yield return ["et","Minu netopalk on 3 000 € kuus",null,"igakuine_netosissetulek","3000","provide_data","igakuine_netosissetulek","3000"];
+        yield return ["et","Saan iga kuu kätte 3k",null,"igakuine_netosissetulek","3000","provide_data","igakuine_netosissetulek","3000"];
+        yield return ["et","Oleme kaks inimest, kes ostavad koos",null,"kaastaotleja","true","provide_data","kaastaotleja","true"];
+        yield return ["et","Taotleme laenu kahekesi",null,"kaastaotleja","true","provide_data","kaastaotleja","true"];
+        yield return ["et","Mul on 40 tuhat eurot säästetud",null,"omafinantseering","40000","clarify",null,null];
+        yield return ["et","Soovin 40 000 € kasutada sissemakseks",null,"omafinantseering","40000","provide_data","omafinantseering","40000"];
+        yield return ["et","Kodu hind on umbes 250 tuhat eurot",null,"kinnisvara_ostu_muugi_hind","250000","provide_data","kinnisvara_ostu_muugi_hind","250000"];
+        yield return ["et","Kodu hind jääb 250 000 kuni 300 000 € vahele",null,"kinnisvara_ostu_muugi_hind","250000","clarify",null,null];
+        yield return ["et","25 aastaks","laenu_tahtaeg_aastates","laenu_tahtaeg_aastates","25","provide_data","laenu_tahtaeg_aastates","25"];
+        yield return ["et","Ma pole veel kindel",null,null,null,"clarify",null,null];
+        yield return ["et","Palk on 3000 pärast makse",null,"igakuine_netosissetulek","3000","clarify",null,null];
+        yield return ["et","Saan umbes 3k kuus",null,"igakuine_netosissetulek","3000","clarify",null,null];
+        yield return ["et","Aastane netosissetulek on 50 000 €",null,"igakuine_netosissetulek","50000","clarify",null,null];
+        yield return ["et","Teen brutona 3000 eurot kuus",null,"igakuine_netosissetulek","3000","clarify",null,null];
+        yield return ["et","Sissetulek on 3k kuni 4k kuus pärast makse",null,"igakuine_netosissetulek","3000","clarify",null,null];
+    }
+
+    [Fact]
+    public async Task StructuredInstructionsCoverBilingualShorthandAndAmbiguity()
+    {
+        var model = new FakeModel(ModelResponse("clarify"));
+        var controller = new MortgageConversationController(model,null!,null!,
+            new MortgageConversationMemory(),NullLogger<MortgageConversationController>.Instance);
+        await controller.Turn(new ConversationTurnRequest
+        {
+            SessionId = Guid.NewGuid(), Language = "en", Message = "Not sure yet"
+        },CancellationToken.None);
+
+        var instructions = Assert.Single(model.Instructions);
+        Assert.Contains("40 grand",instructions,StringComparison.Ordinal);
+        Assert.Contains("saan umbes 3k kuus",instructions,StringComparison.Ordinal);
+        Assert.Contains("kaastaotleja=true",instructions,StringComparison.Ordinal);
+        Assert.Contains("never choose an endpoint or midpoint",instructions,StringComparison.Ordinal);
+    }
+
+    private static string ModelResponse(string intent,
+        params (string Field,string Value)[] updates) => JsonSerializer.Serialize(new
+    {
+        intent,
+        reply = "Noted.",
+        requiresConfirmation = false,
+        pendingField = (string?)null,
+        updates = updates.Select(update => new
+        {
+            field = update.Field,
+            value = update.Value,
+            operation = "set"
+        }).ToArray(),
+        termAlternatives = Array.Empty<int>(),
+        targetMonthlyPayment = (decimal?)null,
+        followUp = (string?)null,
+        followUpField = (string?)null,
+        suggestedReplies = Array.Empty<string>(),
+        nextAction = "none"
+    });
+
     private sealed class FakeModel(params string[] responses) : IMortgageGuidanceModelClient
     {
         public List<string> Contexts { get; } = [];
+        public List<string> Instructions { get; } = [];
         public Task<MortgageGuidanceModelResponse> CreateResponseAsync(
             string instructions,IReadOnlyList<MortgageGuidanceInputItem> input,
             IReadOnlyList<MortgageGuidanceToolDefinition> tools,CancellationToken token)
         {
+            Instructions.Add(instructions);
             Contexts.Add(input.Single().Content);
             var result = responses[Contexts.Count - 1];
             return Task.FromResult(new MortgageGuidanceModelResponse(null,
