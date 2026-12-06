@@ -773,6 +773,11 @@ public sealed class MortgageConversationTests
         Assert.Contains("saan umbes 3k kuus",instructions,StringComparison.Ordinal);
         Assert.Contains("kaastaotleja=true",instructions,StringComparison.Ordinal);
         Assert.Contains("never choose an endpoint or midpoint",instructions,StringComparison.Ordinal);
+        Assert.Contains("what it means for this person's plan",instructions,StringComparison.Ordinal);
+        Assert.Contains("exactly ONE purposeful, inviting question",instructions,StringComparison.Ordinal);
+        Assert.Contains("explain why you are asking",instructions,StringComparison.Ordinal);
+        Assert.Contains("two or three concrete choices",instructions,StringComparison.Ordinal);
+        Assert.Contains("about four short sentences maximum",instructions,StringComparison.Ordinal);
     }
 
     private static string ModelResponse(string intent,

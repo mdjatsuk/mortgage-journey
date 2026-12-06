@@ -27,23 +27,19 @@ type Props = {
 
 const GUEST_REQUIRED: FieldKey[] = scenarioFields
 
-const nextOfferEstimateNeeded = (a: Application) =>
-  GUEST_REQUIRED.some((key) => !isKnown(a,key))
-
-
 function validateIncomeInput(text: string, locale: Locale): string | null {
   const t = text.toLowerCase().trim()
   if (/\$|\busd\b|\bdollar/.test(t))
     return locale === 'et'
-      ? 'Kas see summa on dollarites? Palun sisesta kuine netosissetulek eurodes.'
-      : 'Is this in dollars? Please enter monthly net income in euros.'
+      ? 'Võrdluseks pean summad eurodesse panema. Kas see summa on dollarites või saad selle eurodes öelda?'
+      : 'I need euros to make a useful comparison. Is this amount in dollars, or can you give it in euros?'
   const matches = [...t.matchAll(/(\d+(?:[.,]\d{1,2})?)\s*(k\b|tuhat\b)?/g)]
   if (matches.length !== 1) return null
   const n = Number(matches[0][1].replace(',', '.')) * (matches[0][2] ? 1000 : 1)
   if (n > 100000 || n <= 0)
     return locale === 'et'
-      ? 'Kuine netosissetulek peab olema suurem kui 0 € ja kuni 100 000 €. Palun kontrolli summat ja sisesta see eurodes.'
-      : 'Monthly net income must be above €0 and at most €100,000. Please check the figure and enter it in euros.'
+      ? 'Et võrdlus ei oleks eksitav, peab kuine netosissetulek olema üle 0 € ja kuni 100 000 €. Kas kontrollid summat ja sisestad selle eurodes?'
+      : 'To avoid a misleading comparison, monthly net income must be above €0 and at most €100,000. Could you check the amount and enter it in euros?'
   return null
 }
 
@@ -56,8 +52,8 @@ const asksLoanTermAdvice = (text: string) => {
   return (twentyFive || thirty) && asking && (loanTerm || (twentyFive && thirty))
 }
 const termAdvice = (locale: Locale) => locale === 'et'
-  ? '25 aasta puhul on tavaliselt kuumakse suurem, aga kogu intressikulu väiksem. 30 aasta puhul on kuumakse väiksem, kuid maksad intressi kauem. Saan mõlemad variandid sinu andmetega võrrelda, kui kõik finantsandmed on olemas. Kumba perioodi soovid esialgu kasutada?'
-  : 'A 25-year term usually means a higher monthly payment but less total interest. A 30-year term usually lowers the monthly payment but increases total interest. We can compare both using your details. Which term should we start with?'
+  ? '25 aasta puhul on tavaliselt kuumakse suurem, aga intressikulu väiksem; 30 aastat vähendab kuumakset, kuid kasvatab intressikulu. Küsin, sest sobiv kompromiss sõltub sinu kuueelarvest. Kas võrdleme mõlemat sinu andmetega?'
+  : 'A 25-year term usually means a higher monthly payment but less total interest; 30 years lowers the payment but increases total interest. I ask because the right trade-off depends on your budget. Would you like me to compare both using your details?'
 // Explicit comparison questions should not depend on a probabilistic model's
 // intent classification. Only handle two named loan terms, never two money amounts.
 const compareLoanTerms = (text: string): number[] | null => {
@@ -84,16 +80,18 @@ const incomeClarification = (text: string, locale: Locale) => {
   const net = /\b(net|netto|netopalk|netosissetulek|take[ -]?home|bring[ -]?home|after[ -]?tax(?:es)?|kätte saan|kätte|pärast makse)\b/i.test(text)
   const range = /\bbetween\s+[\d ,.]+\s*(?:k|grand|thousand)?\s+and\s+[\d ,.]+\s*(?:k|grand|thousand)?|(?<!\d)\d[\d ,.]*\s*(?:k|grand|thousand|tuhat)?\s*(?:-|–|—|\bto\b|\bkuni\b)\s*\d[\d ,.]*\s*(?:k|grand|thousand|tuhat)?/i.test(text)
   if (range) return locale === 'et'
-    ? 'Sain aru, et sissetulek on vahemikus. Millist ühte kuist netosummat soovid kasutada?'
-    : 'I understand the income is a range. What single monthly take-home amount should I use?'
+    ? 'Võrdluseks vajan ühte kuist netosummat. Millist summat soovid kasutada?'
+    : 'I need one monthly take-home figure for the comparison. What amount should I use?'
   if (annual && net) return locale === 'et'
     ? 'Kodulaenu võrdluseks vajan kuist netosissetulekut pärast makse. Mis see kuus on? Ma ei teisenda aastasummat ise.'
     : 'For the comparison I need monthly take-home pay after tax. What is that monthly amount? I will not convert an annual figure myself.'
   if (net && !/\b(month|monthly|per month|a month|each month|every month|kuus|igakuine|iga kuu)\b/i.test(text))
-    return locale === 'et' ? 'Kas see netosumma on kuus või aastas?' : 'Is that net amount monthly or yearly?'
+    return locale === 'et'
+      ? 'Periood muudab võrdlust. Kas see netosumma on kuus või aastas?'
+      : 'The time period changes the comparison. Is that net amount monthly or yearly?'
   return locale === 'et'
-    ? 'Kas see on kuine netosissetulek ehk summa, mis pärast makse kätte jääb, või brutopalk?'
-    : 'Is that a monthly take-home amount after tax, or is it gross pay?'
+    ? 'Kuine netosissetulek näitab pärast makse kätte jäävat summat. Kas mõtled seda või brutopalka?'
+    : 'Monthly take-home pay is what remains after tax. Do you mean that, or gross pay?'
 }
 
 
@@ -168,6 +166,71 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
   const copy = appCopy[locale]
   const fieldLabel = (key: FieldKey) => locale === 'en' ? (EN_FIELD_LABELS[key] ?? field(key).label) : field(key).label
   const questionText = (key: FieldKey) => locale === 'en' ? (EN_QUESTIONS[key] ?? field(key).question) : field(key).question
+  const fallbackFollowUp = (key: FieldKey) => {
+    const prompts: Partial<Record<FieldKey, { reason: string; question: string }>> = locale === 'en'
+      ? {
+          kinnisvara_ostu_muugi_hind: {
+            reason: 'This sets the scale of the loan we compare.',
+            question: 'How much would you like to put down, while keeping some money aside for costs and surprises?',
+          },
+          omafinantseering: {
+            reason: 'Your down payment determines how much you would need to borrow.',
+            question: 'How much do you take home each month after tax?',
+          },
+          kinnisvara_tyyp: {
+            reason: 'The property type can affect which conditions apply.',
+            question: 'Which city or municipality is the home in?',
+          },
+          asukoht: {
+            reason: 'The location helps make the comparison more relevant.',
+            question: 'For how many years would you like the loan?',
+          },
+          laenu_tahtaeg_aastates: {
+            reason: 'The term changes both the monthly payment and total interest.',
+            question: 'How much do you take home each month after tax?',
+          },
+          igakuine_netosissetulek: {
+            reason: 'This gives us a starting point for what may fit your monthly budget.',
+            question: 'What do you pay each month toward loans, leasing, or instalments—or none?',
+          },
+          praegused_laenumaksed: {
+            reason: 'Existing payments affect how much room is left in your monthly budget.',
+            question: 'Would you like to include any other regular monthly income, such as rent?',
+          },
+        }
+      : {
+          kinnisvara_ostu_muugi_hind: {
+            reason: 'See määrab võrreldava laenu suurusjärgu.',
+            question: 'Kui palju soovid ise panustada, jättes osa rahast ostukuludeks ja ootamatusteks?',
+          },
+          omafinantseering: {
+            reason: 'Sissemakse määrab, kui palju peaksid laenama.',
+            question: 'Kui palju saad kuus pärast makse kätte?',
+          },
+          kinnisvara_tyyp: {
+            reason: 'Kinnisvara tüüp võib mõjutada laenutingimusi.',
+            question: 'Mis linnas või vallas kodu asub?',
+          },
+          asukoht: {
+            reason: 'Asukoht aitab muuta võrdluse sinu olukorrale sobivamaks.',
+            question: 'Mitmeks aastaks soovid laenu võtta?',
+          },
+          laenu_tahtaeg_aastates: {
+            reason: 'Laenuperiood mõjutab nii kuumakset kui ka intressikulu kokku.',
+            question: 'Kui palju saad kuus pärast makse kätte?',
+          },
+          igakuine_netosissetulek: {
+            reason: 'See annab lähtekoha sinu kuueelarvesse sobiva makse hindamiseks.',
+            question: 'Kui palju maksad kuus kokku laenude, liisingu või järelmaksu eest või neid pole?',
+          },
+          praegused_laenumaksed: {
+            reason: 'Olemasolevad maksed mõjutavad seda, kui palju kuueelarvesse ruumi jääb.',
+            question: 'Kas sul on veel regulaarset kuusissetulekut, näiteks renditulu?',
+          },
+        }
+    const prompt = prompts[key]
+    return prompt ? `${prompt.reason} ${prompt.question}` : questionText(key)
+  }
   const fieldChips = (key: FieldKey) => locale === 'en' ? (EN_CHIPS[key] ?? field(key).chips) : field(key).chips
   const groupLabel = (group: string) => locale === 'en' ? (EN_GROUPS[group] ?? group) : group
   const documentTitle = (id: string, title: string) => locale === 'en' ? (EN_DOCS[id] ?? title) : title
@@ -409,33 +472,54 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     set({ ...patch, teada: after.teada })
     setFlash(found)
     setTimeout(() => setFlash([]), 1800)
-    const description = found.map((key) => {
-      if (key === 'praegused_laenumaksed' && after.praegused_laenumaksed === 0)
-        return locale === 'et' ? 'sul ei ole praegu laenumakseid' : 'you have no existing loan payments'
-      if (key === 'muu_sissetulek' && after.muu_sissetulek === 0)
-        return locale === 'et' ? 'muu sissetulek puudub' : 'you have no other income'
-      return `${fieldLabel(key).toLowerCase()} ${localizedValue(key, field(key).show(after))}`
-    }).join(', ')
-    const parts = [conversation?.reply?.trim() ||
-      `${locale === 'et' ? 'Panin kirja' : 'Recorded'}: ${description}.`]
+    const fallbackReply = found.length === 1
+      ? (() => {
+          switch (found[0]) {
+            case 'kinnisvara_ostu_muugi_hind':
+            case 'omafinantseering':
+              return locale === 'et'
+                ? 'See aitab määrata, kui palju peaksid kodu ostmiseks laenama.'
+                : 'This helps establish how much you would need to borrow for the home.'
+            case 'kinnisvara_tyyp':
+              return locale === 'et'
+                ? 'See aitab muuta võrdluse sinu kodu jaoks asjakohasemaks.'
+                : 'This helps make the comparison relevant to the kind of home you want.'
+            case 'asukoht':
+              return locale === 'et'
+                ? 'Asukoht aitab muuta võrdluse sinu plaanile sobivamaks.'
+                : 'The location helps make the comparison more relevant to your plans.'
+            case 'laenu_tahtaeg_aastates':
+              return locale === 'et'
+                ? 'Laenuperiood mõjutab kuumakset ja intressikulu kokku.'
+                : 'The loan term affects both the monthly payment and total interest.'
+            case 'igakuine_netosissetulek':
+              return locale === 'et'
+                ? 'See annab lähtekoha sinu kuueelarvesse sobiva makse hindamiseks.'
+                : 'This gives us a starting point for understanding what may fit your budget.'
+            case 'praegused_laenumaksed':
+              return locale === 'et'
+                ? 'Olemasolevad maksed mõjutavad seda, kui palju kuueelarvesse ruumi jääb.'
+                : 'Existing payments affect how much room is left in your monthly budget.'
+            default:
+              return locale === 'et'
+                ? 'See aitab sinu olukorda paremini mõista.'
+                : 'This helps me understand your situation better.'
+          }
+        })()
+      : locale === 'et'
+        ? 'Need andmed annavad võrdluseks parema lähtekoha.'
+        : 'These details give us a better starting point for the comparison.'
+    const plannedReply = conversation?.reply?.trim()
+    const declarativeReply = plannedReply
+      ?.split(/(?<=[.!?])\s+/)
+      .filter((sentence) => !/[?？]/.test(sentence))
+      .join(' ')
+    const parts = [declarativeReply || fallbackReply]
     // Bank-specific monthly payments, affordability and DSTI come from the backend.
     if (isKnown(after, 'kinnisvara_ostu_muugi_hind') &&
         isKnown(after, 'omafinantseering') &&
         (found.includes('kinnisvara_ostu_muugi_hind') || found.includes('omafinantseering'))) {
       parts.push(`${copy.intake.loanEstimate} ${eur(after.laenusumma)}.`)
-      const fraction = after.kinnisvara_ostu_muugi_hind > 0
-        ? 100 * after.omafinantseering / after.kinnisvara_ostu_muugi_hind : 0
-      // Avoid generic boilerplate on every message when the LLM already gave
-      // situation-aware coaching. Keep these safe educational hints for fallback.
-      if (!conversation?.reply?.trim()) {
-        parts.push(locale === 'en'
-          ? `Your down payment covers ${fraction.toFixed(1)}% of the home price. Remember to budget for purchase costs and unexpected expenses, which are not included in the modeled offers.`
-          : `Sissemakse katab ${fraction.toFixed(1)}% kodu hinnast. Arvesta ka ostukulude ja ootamatute väljaminekutega, mida näidispakkumised ei sisalda.`)
-        if (nextOfferEstimateNeeded(after))
-          parts.push(locale === 'et'
-            ? 'Kuumakse ja maksevõime kontrollin pärast kõigi finantsandmete sisestamist.'
-            : 'I will check monthly payments and affordability after all financial details are entered.')
-      }
     }
     res?.issues.forEach((i) => parts.push(issueText(i)))
 
@@ -451,8 +535,8 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     const q = activeField ? { field: activeField } : null
     setChat((c2) => ({ ...c2, expecting: q?.field ?? null }))
     if (GUEST_REQUIRED.every((key) => isKnown(after, key)) && (!res || !res.issues.length)) {
-      const introduction = conversation?.reply?.trim()
-        ? conversation.reply.trim() + '\n\n'
+      const introduction = declarativeReply
+        ? declarativeReply + '\n\n'
         : ''
       await say({ text: introduction + (locale === 'en'
         ? 'We can now compare indicative monthly payments and total interest. Shall I show the options?'
@@ -461,9 +545,9 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       await askDocs()
       return true
     }
-    const nextQuestion = conversation?.followUp?.trim() || (q ? questionText(q.field) : '')
+    const nextQuestion = conversation?.followUp?.trim() || (q ? fallbackFollowUp(q.field) : '')
     await say({ text: parts.join(' ') + (nextQuestion ? '\n\n' + nextQuestion : ''), found,
-      suggestions: conversation?.suggestedReplies })
+      suggestions: conversation?.suggestedReplies ?? (q ? fieldChips(q.field)?.slice(0, 3) : undefined) })
     return true
   }
 
@@ -622,8 +706,11 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           try {
             const result = await simulateGuestScenario({ termAlternatives: [20, 30] })
             await say({ text: locale === 'en'
-              ? 'Here are the 20- and 30-year choices using your current indicative scenario. A shorter term costs more monthly but reduces modeled interest.'
-              : 'Siin on 20 ja 30 aasta võrdlus sinu näitlike andmetega. Lühem laen suurendab kuumakset, kuid vähendab intressikulu.',
+              ? 'Here are the 20- and 30-year choices using your current indicative scenario. A shorter term costs more monthly but reduces modeled interest. I ask because those trade-offs can point to different choices. Which matters more to you: a lower monthly payment or less total interest?'
+              : 'Siin on 20 ja 30 aasta võrdlus sinu näitlike andmetega. Lühem laen suurendab kuumakset, kuid vähendab intressikulu. Küsin, sest need kompromissid võivad viia eri valikuni. Kumb on sulle olulisem: väiksem kuumakse või väiksem intressikulu kokku?',
+              suggestions: locale === 'en'
+                ? ['Lower monthly payment', 'Less total interest']
+                : ['Väiksem kuumakse', 'Väiksem intressikulu'],
               guestSim: result }, 150)
           } catch (error) {
             await say({ text: localizeBackendError(error,locale) }, 150)
@@ -644,13 +731,14 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           ? interpretation.followUpField : null
         setChat((previous) => ({ ...previous, expecting: newExpected }))
         const response = interpretation.reply || (expecting
-          ? questionText(expecting)
+          ? fallbackFollowUp(expecting)
           : (locale === 'et' ? 'Mida soovid täpsustada?' : 'What would you like to clarify?'))
         // The guided response may already end in a question: avoid echoing two
         // different follow-ups. Keep the dialogue inviting, never demanding.
         const followUp = interpretation.followUp?.trim()
         await say({ text: response + (followUp && !/[?？]/.test(response)
-          ? '\n\n' + followUp : ''), suggestions: interpretation.suggestedReplies }, 160)
+          ? '\n\n' + followUp : ''), suggestions: interpretation.suggestedReplies ??
+            (newExpected ? fieldChips(newExpected)?.slice(0, 3) : undefined) }, 160)
         return
       }
       if (interpretation.intent === 'what_if') {
@@ -660,10 +748,12 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
           const options = compareLoanTerms(t)
           if (options) { await explainTermOptions(options); return }
         }
-        await say({
-          text: interpretation.reply || (locale === 'et'
+        const reply = interpretation.reply || (locale === 'et'
             ? 'Sinu algseid andmeid ei muudetud.'
-            : 'Your original inputs have not been changed.'),
+            : 'Your original inputs have not been changed.')
+        const followUp = interpretation.followUp?.trim()
+        await say({
+          text: reply + (followUp && !/[?？]/.test(reply) ? '\n\n' + followUp : ''),
           guestSim: interpretation.simulation,
           suggestions: interpretation.suggestedReplies,
         }, 160)
@@ -826,11 +916,11 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     } catch {
       await say({ text: priority === 'monthly'
         ? locale === 'en'
-          ? 'A lower monthly payment gives more room in your budget, but a longer loan term usually increases total interest. Would you like to compare 20 and 30 years?'
-          : 'Väiksem kuumakse jätab eelarvesse rohkem ruumi, aga pikem laenuperiood suurendab tavaliselt koguintressi. Kas võrdleme 20 ja 30 aastat?'
+          ? 'A lower payment gives more room each month, but a longer term usually increases total interest. I ask because those trade-offs affect how comfortable the loan feels. Would you like to compare 20 and 30 years?'
+          : 'Väiksem kuumakse jätab kuueelarvesse rohkem ruumi, kuid pikem periood suurendab tavaliselt koguintressi. Küsin, sest see kompromiss mõjutab laenu mugavust. Kas võrdleme 20 ja 30 aastat?'
         : locale === 'en'
-          ? 'A shorter term usually lowers the total interest paid, but the monthly payment becomes higher. Would you like to compare 20 and 30 years?'
-          : 'Lühem laenuperiood vähendab tavaliselt intressikulu, kuid kuumakse suureneb. Kas võrdleme 20 ja 30 aastat?' }, 160)
+          ? 'A shorter term usually lowers total interest, but raises the monthly payment. I ask because the trade-off depends on how much room you want in your budget. Would you like to compare 20 and 30 years?'
+          : 'Lühem periood vähendab tavaliselt intressikulu, kuid suurendab kuumakset. Küsin, sest valik sõltub sellest, kui palju soovid kuueelarvesse ruumi jätta. Kas võrdleme 20 ja 30 aastat?' }, 160)
     } finally { setBusy(false) }
   }
 
@@ -838,22 +928,22 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
     const current = appRef.current
     if (!isKnown(current, 'kinnisvara_ostu_muugi_hind')) {
       await say({ text: locale === 'en'
-        ? 'We can compare terms. What approximate home price should I use?'
-        : 'Saame perioode võrrelda. Mis ligikaudse koduhinnaga arvestame?' }, 120)
+        ? 'The home price sets the loan size for this comparison. What approximate price should I use?'
+        : 'Kodu hind määrab võrdluses laenusumma. Mis ligikaudse hinnaga arvestame?' }, 120)
       return
     }
     if (!isKnown(current, 'omafinantseering')) {
       await say({ text: locale === 'en'
-        ? 'We can compare those terms. Approximately how much down payment would you like to use?'
-        : 'Saame neid perioode võrrelda. Kui suurt sissemakset soovid kasutada?' }, 120)
+        ? 'Your down payment changes both the loan size and the comparison. How much would you like to put down?'
+        : 'Sissemakse muudab nii laenusummat kui ka võrdlust. Kui palju soovid ise panustada?' }, 120)
       return
     }
     try {
       const education = await compareEducationTerms(current.kinnisvara_ostu_muugi_hind,
         current.omafinantseering, terms)
       await say({ text: locale === 'en'
-        ? `Here is a first comparison at an illustrative ${education.assumedAnnualRate}% rate. A shorter term costs more each month but less in total interest. These are not bank offers.`
-        : `Siin on esmane võrdlus näitliku ${education.assumedAnnualRate}% intressiga. Lühema perioodi kuumakse on suurem, aga intressikulu väiksem. Need ei ole pangapakkumised.`,
+        ? `Here is a first comparison at an illustrative ${education.assumedAnnualRate}% rate. A shorter term costs more each month but less in total interest; these are not bank offers. I ask because the lower payment and lower total interest may point to different choices. Which matters more to you?`
+        : `Siin on esmane võrdlus näitliku ${education.assumedAnnualRate}% intressiga. Lühema perioodi kuumakse on suurem, aga intressikulu väiksem; need pole pangapakkumised. Küsin, sest väiksem kuumakse ja väiksem koguintress võivad viia eri valikuni. Kumb on sulle olulisem?`,
         education }, 120)
     } catch {
       await say({ text: locale === 'en'
@@ -869,8 +959,11 @@ export function Intake({ locale, app, set, onDone, docs, setDocs, onDocsStage, o
       const result = await simulateGuestScenario({ termAlternatives: [20, 30] })
       await say({
         text: locale === 'en'
-          ? 'Here is how 20 and 30 years change the monthly payment and lifetime interest under the same simulated conditions. Your original scenario is unchanged. Which payment feels more comfortable?'
-          : 'Siin on 20 ja 30 aasta laenu kuumakse ja intressikulu võrdlus samadel näitlikel tingimustel. Algset stsenaariumi ei muudetud. Kumb kuumakse on sulle mugavam?',
+          ? 'Here is how 20 and 30 years change the monthly payment and lifetime interest under the same simulated conditions. Your original scenario is unchanged. I ask because the lower payment and lower total interest may point to different choices. Which matters more to you?'
+          : 'Siin on 20 ja 30 aasta laenu kuumakse ja intressikulu võrdlus samadel näitlikel tingimustel. Algset stsenaariumi ei muudetud. Küsin, sest väiksem kuumakse ja väiksem koguintress võivad viia eri valikuni. Kumb on sulle olulisem?',
+        suggestions: locale === 'en'
+          ? ['Lower monthly payment', 'Less total interest']
+          : ['Väiksem kuumakse', 'Väiksem intressikulu'],
         guestSim: result,
       }, 160)
     } catch (error) {

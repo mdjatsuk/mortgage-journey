@@ -56,6 +56,9 @@ public sealed class MortgageGuidanceAgentTests
                 "get_affordability_assessments"
             ],
             model.Calls[0].Tools.Select(tool => tool.Name));
+        Assert.Contains("After an answer, explain briefly what it means", model.Calls[0].Instructions);
+        Assert.Contains("why you ask", model.Calls[0].Instructions);
+        Assert.Contains("four short sentences maximum", model.Calls[0].Instructions);
 
         var followUpInput = model.Calls[1].Input;
         var offersJson = JsonDocument.Parse(

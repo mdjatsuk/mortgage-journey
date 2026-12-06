@@ -24,6 +24,7 @@ The v2 interaction is now **goal-aware coaching**, not just filling the next req
 6. Mortgage guidance questions are accompanied by already confirmed user inputs so the Guidance Agent should not repeatedly ask for known details. Its prompt aims for patient, concise, educational answers with one useful next step.
 7. A contextual yes/no answer is routed to the planner, rather than being interpreted as permission to advance a fixed questionnaire. Existing explicit confirmation controls still govern changes to previously recorded values.
 8. There is still a deterministic fallback for backend/model failures. This fallback has **intentionally limited** conversational capabilities.
+9. The planner responds to each answer with its practical meaning, then asks one focused follow-up and explains why it matters. It favors short, plain-language replies, offers a small set of choices when the customer is unsure, and gives brief progress summaries at natural milestones. Numeric comparisons must come from backend simulations; the model must not estimate them.
 
 This redesign makes the **model responsible for selecting relevant conversational next steps** but the **backend responsible for validity and calculations**. It is not a replacement for measured real-provider dialogue quality.
 
