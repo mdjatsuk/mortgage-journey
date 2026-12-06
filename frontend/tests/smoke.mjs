@@ -56,6 +56,12 @@ try {
   await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 12000 })
   assert.equal(await page.getByRole('button', { name: /Vali (Luminor|SEB|Swedbank)/ }).count(), 3)
   await auditAccessibility(page, 'offers-et')
+  // Educational controls must be present on current simulated offers.
+  assert.equal(await page.getByRole('button', { name: 'Selgita Euribori' }).count(), 3)
+  assert.equal(await page.getByRole('button', { name: 'Selgita marginaali' }).count(), 3)
+  await page.getByRole('button', { name: 'Miks', exact: false }).first().click()
+  await page.getByText('Kuidas laen aja jooksul muutub', { exact: true }).waitFor({ timeout: 15_000 })
+  await page.getByRole('img', { name: 'Näitlik laenujäägi ja makstud intressi graafik aastate lõikes' }).waitFor()
   await page.screenshot({ path: 'smoke-02-offers-desktop.png', fullPage: true })
   await send('Mis siis kui sissemakse oleks 50000?')
   await page.getByText('Kodulaenu mis-siis-kui analüüs', { exact: true }).waitFor({ timeout: 15000 })
@@ -128,6 +134,33 @@ try {
     await page.getByRole('button', { name: 'Send', exact: true }).first().click()
     await page.waitForTimeout(1000)
   }
+  // Educational analysis should work BEFORE generating bank offers or
+  // completing personal details, using a clear assumed rather than live rate.
+  const educationInput = page.getByRole('textbox', { name: 'Question for the assistant' }).first()
+  const educationalApiCheck = await page.evaluate(async () => {
+    try {
+      const response = await fetch('http://localhost:5044/api/mortgage-education/term-comparison', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ propertyPrice: 180000, downPayment: 36000, terms: [20, 30] }),
+      })
+      return { status: response.status, text: (await response.text()).slice(0, 500) }
+    } catch (error) { return { networkError: String(error) } }
+  })
+  assert.equal(educationalApiCheck.status, 200,
+    'Educational calculations must work before scenario creation: ' + JSON.stringify(educationalApiCheck))
+  await educationInput.fill('Can you compare 20 vs 30 years for my loan?')
+  await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+  await page.waitForTimeout(1300)
+  console.log('PRE_OFFER_EDUCATION_DIAGNOSTIC', JSON.stringify(await page.evaluate(() => {
+    const app = JSON.parse(localStorage.getItem('kl.app') || '{}')
+    const messages = JSON.parse(localStorage.getItem('kl.intakeChat') || '{}').msgs || []
+    return { known: app.teada, price: app.kinnisvara_ostu_muugi_hind, deposit: app.omafinantseering,
+      scenario: localStorage.getItem('kl.scenarioId'), messages: messages.slice(-3) }
+  })))
+  await page.getByText('Illustrative term comparison', { exact: true }).waitFor({ timeout: 15_000 })
+  await page.getByText('Total interest', { exact: false }).first().waitFor()
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).laenu_tahtaeg_aastates), 30,
+    'Educational comparison must never mutate the original term')
   await page.getByRole('button', { name: 'Calculate offers', exact: true }).first().click()
   await page.getByRole('button', { name: /Choose (Luminor|SEB|Swedbank)/ }).first().waitFor({ timeout: 20_000 })
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kl.app')).laenu_tahtaeg_aastates), 30,

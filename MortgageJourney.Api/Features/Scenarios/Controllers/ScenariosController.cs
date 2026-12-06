@@ -100,6 +100,27 @@ public sealed class ScenariosController(IMortgageScenarioService scenarioService
         return Ok(MortgageScenarioOffersResponse.From(id, result.AssessedOffers));
     }
 
+    [HttpGet("{id:guid}/offers/{offerId:guid}/amortization")]
+    [ProducesResponseType<MortgageAmortizationSchedule.Schedule>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
+    public ActionResult<MortgageAmortizationSchedule.Schedule> GetOfferAmortization(
+        Guid id, Guid offerId)
+    {
+        var details = scenarioService.GetScenarioDetails(id);
+        if (details is null)
+            return NotFound(Error("SCENARIO_NOT_FOUND", "Scenario was not found."));
+
+        // Search the server-stored current offers only: never accept a rate or
+        // monthly payment from the frontend for an educational calculation.
+        var offer = details.AssessedOffers
+            .Select(x => x.Offer)
+            .SingleOrDefault(x => x.Id == offerId);
+        if (offer is null)
+            return NotFound(Error("OFFER_NOT_FOUND", "This offer is no longer part of the scenario. Generate current offers."));
+
+        return Ok(MortgageAmortizationSchedule.Create(offer));
+    }
+
     private static ApiErrorResponse Error(
         string code,
         string message,

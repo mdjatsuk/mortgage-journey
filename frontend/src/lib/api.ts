@@ -34,6 +34,9 @@ export type ApiOffer = {
   conditions?: string[]
   bankName: string
   interestRate: number
+  interestMargin?: number
+  referenceRate?: number
+  totalInterestCost?: number
   monthlyPayment: number
   totalRepayment: number
   loanAmount: number
@@ -77,6 +80,23 @@ export function translateAffordabilityReasons(offer: ApiOffer, locale: 'et' | 'e
   return problems
 }
 export type Recommendation = { bankName: string; score: number; reasonCodes: string[]; explanation?: string }
+export type TermExploration = {
+  principal: number
+  assumedAnnualRate: number
+  options: { years: number; monthlyPayment: number; totalInterest: number; totalRepayment: number }[]
+  disclosure: string
+}
+export async function compareEducationTerms(propertyPrice: number, downPayment: number,
+  terms: number[]): Promise<TermExploration> {
+  const base = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
+  const response = await fetch(base + '/api/mortgage-education/term-comparison', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ propertyPrice, downPayment, terms }),
+  })
+  if (!response.ok) throw new Error('EDUCATIONAL_COMPARISON_UNAVAILABLE')
+  return await response.json() as TermExploration
+}
+
 
 export type ApplicationResponse = {
   id: string
@@ -113,7 +133,7 @@ export type GuestSimulation = {
   suggestedDownPayment?: number | null
 }
 type ScenarioOfferRaw = {
-  bankName: string; id: string; totalInterestRate: number; monthlyPayment: number
+  bankName: string; id: string; totalInterestRate: number; interestMargin?: number; referenceRate?: number; totalInterestCost?: number; monthlyPayment: number
   totalRepayment: number; loanAmount: number; loanPeriodYears: number
   propertyPrice?: number; downPayment?: number
   isEligible: boolean; conditions?: string[]; affordability?: Affordability
@@ -121,13 +141,27 @@ type ScenarioOfferRaw = {
 function mapScenarioOffer(o: ScenarioOfferRaw): ApiOffer {
   return {
     id: o.id, bankName: displayBankName(o.bankName),
-    interestRate: o.totalInterestRate, monthlyPayment: o.monthlyPayment,
+    interestRate: o.totalInterestRate, interestMargin: o.interestMargin, referenceRate: o.referenceRate,
+    totalInterestCost: o.totalInterestCost, monthlyPayment: o.monthlyPayment,
     totalRepayment: o.totalRepayment, loanAmount: o.loanAmount,
     propertyPrice: o.propertyPrice, downPayment: o.downPayment,
     loanTermYears: o.loanPeriodYears, isEligible: o.isEligible,
     conditions: o.conditions ?? [], affordability: o.affordability,
   }
 }
+/** Fetch the current server-owned offer before making any contextual claims in chat. */
+export async function getCurrentScenarioOffer(offerId: string): Promise<ApiOffer> {
+  const scenarioId = localStorage.getItem('kl.scenarioId')
+  if (!scenarioId) throw new ApiError(404, 'SCENARIO_MISSING', 'Current scenario was not found.')
+  const baseUrl = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
+  const response = await fetch(`${baseUrl}/api/scenarios/${encodeURIComponent(scenarioId)}`)
+  if (!response.ok) throw new ApiError(response.status, 'SCENARIO_UNAVAILABLE', 'Current scenario is unavailable.')
+  const details = await response.json() as { offers?: ScenarioOfferRaw[] }
+  const matching = details.offers?.find(item => item.id.toLowerCase() === offerId.toLowerCase())
+  if (!matching) throw new ApiError(404, 'OFFER_NOT_FOUND', 'This offer is no longer current.')
+  return mapScenarioOffer(matching)
+}
+
 export async function simulateGuestScenario(overrides: {
   propertyPrice?: number; downPayment?: number; loanPeriodYears?: number
   monthlyNetIncome?: number; existingLoanPayments?: number; otherMonthlyIncome?: number

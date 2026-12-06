@@ -8,12 +8,19 @@ export type IntakeIntent = 'provide_data' | 'question' | 'what_if' | 'clarify'
 export type IntakeInterpretation = {
   intent: IntakeIntent
   reply: string
+  /** A focused optional next step selected by the conversation planner. */
+  followUp?: string | null
+  /** Named field only when the follow-up is requesting a financial input. */
+  followUpField?: FieldKey | null
+  suggestedReplies?: string[]
+  targetMonthlyPayment?: number | null
+  nextAction?: 'none' | 'compare_terms'
   requiresConfirmation: boolean
   simulation?: GuestSimulation
   updates: { field: FieldKey; value: string }[]
 }
 const API = (import.meta.env.VITE_API_URL as string | undefined ?? 'http://localhost:5044').replace(/\/$/, '')
-const permissible = new Set<string>([...scenarioFields, 'muu_sissetulek'])
+const permissible = new Set<string>([...scenarioFields, 'muu_sissetulek', 'kaastaotleja'])
 
 export function toStructuredContext(app: Application): Record<string, string> {
   return Object.fromEntries(
@@ -24,6 +31,7 @@ export function toStructuredContext(app: Application): Record<string, string> {
 
 export async function interpretIntakeMessage(
   message: string, language: Locale, expecting: FieldKey | null, app: Application,
+  decisionPriority?: 'monthly' | 'interest', preferredMonthlyPayment?: number,
 ): Promise<IntakeInterpretation> {
   const storageKey = 'kl.copilotSession'
   let sessionId = sessionStorage.getItem(storageKey)
@@ -35,7 +43,8 @@ export async function interpretIntakeMessage(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      message, language, sessionId, scenarioId: localStorage.getItem('kl.scenarioId') || null,
+      message, language, sessionId, decisionPriority, preferredMonthlyPayment,
+      scenarioId: localStorage.getItem('kl.scenarioId') || null,
       expectedField: expecting && permissible.has(expecting) ? expecting : null,
       currentFields: toStructuredContext(app),
     }),
@@ -62,19 +71,23 @@ export async function interpretIntakeMessage(
   }
 }
 
-export async function askMortgageGuidance(message: string, language: Locale): Promise<string> {
+export async function askMortgageGuidance(message: string, language: Locale, preferScenario = false): Promise<string> {
+  if (message.length > 1000) throw new Error('GUIDANCE_MESSAGE_TOO_LONG')
   const scenarioId = localStorage.getItem('kl.scenarioId')
   const applicationId = localStorage.getItem('kl.apiId')
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (applicationId && getApiToken()) headers.Authorization = 'Bearer ' + getApiToken()
+  if (!preferScenario && applicationId && getApiToken()) headers.Authorization = 'Bearer ' + getApiToken()
   const response = await fetch(API + '/api/copilot/interactions', {
     method: 'POST', headers,
     body: JSON.stringify({
       capability: 'mortgage.guidance', message, language,
-      ...(applicationId && getApiToken() ? { applicationId } : scenarioId ? { scenarioId } : {}),
+      ...(!preferScenario && applicationId && getApiToken() ? { applicationId } : scenarioId ? { scenarioId } : {}),
     }),
   })
-  if (!response.ok) throw new Error('GUIDANCE_HTTP_' + response.status)
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { code?: unknown } | null
+    throw new Error(typeof body?.code === 'string' ? body.code : 'GUIDANCE_HTTP_' + response.status)
+  }
   return ((await response.json()) as { message: string }).message
 }
 
@@ -82,7 +95,8 @@ export async function askMortgageGuidance(message: string, language: Locale): Pr
 // (totalInterestRate/loanPeriodYears), unlike /scenarios API calls which
 // are normalized by api.ts. Normalize both formats before rendering what-if.
 function mapConversationOffer(offer: import('./api').ApiOffer & {
-  totalInterestRate?: number; loanPeriodYears?: number
+  totalInterestRate?: number; loanPeriodYears?: number;
+  interestMargin?: number; referenceRate?: number; totalInterestCost?: number
 }): import('./api').ApiOffer {
   const interestRate = offer.interestRate ?? offer.totalInterestRate
   const loanTermYears = offer.loanTermYears ?? offer.loanPeriodYears
@@ -105,7 +119,10 @@ export function structuredUpdatesToPatch(
   const effectivePrice = priceValue ? Number(priceValue.value) : app.kinnisvara_ostu_muugi_hind
   for (const { field, value } of updates) {
     if (!permissible.has(field) || found.includes(field)) continue
-    if (field === 'kinnisvara_tyyp') {
+    if (field === 'kaastaotleja') {
+      if (value !== 'true' && value !== 'false') return null
+      patch.kaastaotleja = value === 'true'
+    } else if (field === 'kinnisvara_tyyp') {
       if (!['Korter', 'Maja', 'Ridaelamu', 'Krunt'].includes(value)) return null
       patch.kinnisvara_tyyp = value
     } else if (field === 'asukoht') {

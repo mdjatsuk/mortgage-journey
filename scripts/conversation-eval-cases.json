@@ -1,0 +1,114 @@
+[
+  {
+    "id": "en-compound",
+    "message": "Home price is 300k and my monthly net income is 5000",
+    "language": "en",
+    "expectedField": "kinnisvara_ostu_muugi_hind",
+    "intent": "provide_data",
+    "updates": {
+      "kinnisvara_ostu_muugi_hind": "300000",
+      "igakuine_netosissetulek": "5000"
+    }
+  },
+  {
+    "id": "en-take-home",
+    "message": "I bring home about three grand a month after tax",
+    "language": "en",
+    "expectedField": "igakuine_netosissetulek",
+    "intent": "provide_data",
+    "updates": {
+      "igakuine_netosissetulek": "3000"
+    }
+  },
+  {
+    "id": "en-type-and-price",
+    "message": "I'm looking at a 250k apartment in Tallinn",
+    "language": "en",
+    "expectedField": "kinnisvara_ostu_muugi_hind",
+    "intent": "provide_data",
+    "updates": {
+      "kinnisvara_ostu_muugi_hind": "250000",
+      "kinnisvara_tyyp": "Korter",
+      "asukoht": "Tallinn"
+    }
+  },
+  {
+    "id": "en-property-correction",
+    "message": "Actually my home price is 220k, not 250k",
+    "language": "en",
+    "currentFields": {
+      "kinnisvara_ostu_muugi_hind": "250000"
+    },
+    "intent": "provide_data",
+    "updates": {
+      "kinnisvara_ostu_muugi_hind": "220000"
+    },
+    "confirm": true
+  },
+  {
+    "id": "en-savings",
+    "message": "I have about 40k in savings, but I want to keep an emergency fund",
+    "language": "en",
+    "expectedField": "omafinantseering",
+    "intent": "clarify",
+    "updates": {}
+  },
+  {
+    "id": "en-earnings-gross",
+    "message": "My gross salary is 3500 euros",
+    "language": "en",
+    "expectedField": "igakuine_netosissetulek",
+    "intent": "clarify",
+    "updates": {}
+  },
+  {
+    "id": "en-what-if-no-scenario",
+    "message": "What if I increased my down payment by 5000?",
+    "language": "en",
+    "currentFields": {
+      "omafinantseering": "40000"
+    },
+    "intent": "what_if_or_clarify",
+    "updates": {}
+  },
+  {
+    "id": "en-term-choice",
+    "message": "I can't decide between a 20 year and a 30 year mortgage",
+    "language": "en",
+    "intent": "question_or_clarify",
+    "updates": {}
+  },
+  {
+    "id": "et-price-income",
+    "message": "Kodu hind on 300k ja kuine netopalk 4000",
+    "language": "et",
+    "intent": "provide_data",
+    "updates": {
+      "kinnisvara_ostu_muugi_hind": "300000",
+      "igakuine_netosissetulek": "4000"
+    }
+  },
+  {
+    "id": "et-gross",
+    "message": "Minu brutopalk on 3200",
+    "language": "et",
+    "expectedField": "igakuine_netosissetulek",
+    "intent": "clarify",
+    "updates": {}
+  },
+  {
+    "id": "et-savings",
+    "message": "Mul on kogutud 40 000 eurot, aga tahan osa tagavaraks jätta",
+    "language": "et",
+    "expectedField": "omafinantseering",
+    "intent": "clarify",
+    "updates": {}
+  },
+  {
+    "id": "en-question",
+    "message": "What does bank margin mean?",
+    "language": "en",
+    "intent": "question",
+    "updates": {}
+  }
+]
