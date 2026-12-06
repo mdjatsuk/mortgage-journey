@@ -72,6 +72,7 @@ export async function interpretIntakeMessage(
 }
 
 export async function askMortgageGuidance(message: string, language: Locale, preferScenario = false): Promise<string> {
+  if (message.length > 1000) throw new Error('GUIDANCE_MESSAGE_TOO_LONG')
   const scenarioId = localStorage.getItem('kl.scenarioId')
   const applicationId = localStorage.getItem('kl.apiId')
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -83,7 +84,10 @@ export async function askMortgageGuidance(message: string, language: Locale, pre
       ...(!preferScenario && applicationId && getApiToken() ? { applicationId } : scenarioId ? { scenarioId } : {}),
     }),
   })
-  if (!response.ok) throw new Error('GUIDANCE_HTTP_' + response.status)
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { code?: unknown } | null
+    throw new Error(typeof body?.code === 'string' ? body.code : 'GUIDANCE_HTTP_' + response.status)
+  }
   return ((await response.json()) as { message: string }).message
 }
 

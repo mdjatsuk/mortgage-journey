@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { AmortizationTimeline } from './AmortizationTimeline'
-import { Award, Check, MessageCircleQuestion, Send, Sparkles } from 'lucide-react'
+import { Award, Check, Send, Sparkles } from 'lucide-react'
 import { BANKS, type Bank } from '../../data'
 import { Button, cx } from '../../components/ui'
 import { eur, pct } from '../../lib/loan'
 import { appCopy, type Locale } from '../../i18n'
 import { offerPassesChecks, translateAffordabilityReasons, type ApiOffer, type Recommendation, type Simulation } from '../../lib/api'
+import { ExplainButton } from './ExplainButton'
 
 export function SendCard({ locale, onSend, onReview }: { locale: Locale; onSend: (b: Bank[]) => void; onReview: () => void }) {
   const [banks, setBanks] = useState<Bank[]>([...BANKS])
@@ -74,11 +75,12 @@ function explainOffer(o: ApiOffer, list: ApiOffer[], recommended: boolean, local
   return { good, bad, summary }
 }
 
-type ExplainTopic = 'euribor' | 'margin' | 'cost'
-export function OffersCard({ list, rec, locale, onChoose, onExplain, onCompareTerms, onPriority, priority }: {
+type ExplainTopic = 'Euribor' | 'margin' | 'APR' | 'monthly payment' | 'interest rate' | 'total repayment' | 'loan principal' | 'DSTI' | 'LTV' | 'down payment' | 'loan term' | 'annuity vs equal principal' | 'recommendation score'
+export function OffersCard({ list, rec, locale, onChoose, onExplain, onExplainGeneral, onCompareTerms, onPriority, priority }: {
   list: ApiOffer[]; rec: Recommendation; final?: boolean; locale: Locale
   onChoose?: (b: Bank) => void
-  onExplain?: (offer: ApiOffer, topic: ExplainTopic) => void
+  onExplain?: (offer: ApiOffer, topic: ExplainTopic, context: string) => void
+  onExplainGeneral?: (topic: ExplainTopic, context: string) => void
   onCompareTerms?: (offer: ApiOffer) => void
   onPriority?: (priority: 'monthly' | 'interest') => void
   priority?: 'monthly' | 'interest'
@@ -121,41 +123,66 @@ export function OffersCard({ list, rec, locale, onChoose, onExplain, onCompareTe
               </div>
               <div className="mt-2 h-6">
                 {top && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-white">
-                    <Award size={12} /> {locale === 'en' ? 'Recommended' : 'Soovitatud'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-white">
+                      <Award size={12} /> {locale === 'en' ? 'Recommended' : 'Soovitatud'}
+                    </span>
+                    <span className="text-xs font-semibold tabular-nums text-accent-deep">
+                      {locale === 'en' ? 'Score' : 'Tulemus'} {rec.score.toFixed(2)}
+                    </span>
+                    {onExplainGeneral && <ExplainButton locale={locale} topic="recommendation score"
+                      context={`Explain why the ${rec.bankName} simulated offer has recommendation score ${rec.score.toFixed(2)}. Its modeled interest rate is ${pct(o.interestRate, 2)}, monthly payment is ${eur(o.monthlyPayment)}, and total repayment is ${eur(o.totalRepayment)}. The deterministic score weights interest rate 40%, monthly payment 30%, and total repayment 30%, relative to eligible simulated offers. Explain that this is a comparison aid, not a lender decision.`}
+                      onExplain={(topic, context) => onExplainGeneral(topic as ExplainTopic, context)} compact />}
+                  </div>
                 )}
               </div>
               {!offerPassesChecks(o) && <p className="mt-1 text-xs font-semibold text-bad">{locale === 'et' ? 'Ei vasta eelhindamise tingimustele' : 'Does not meet preliminary checks'}</p>}
-               <p className="mt-1 text-2xl font-semibold tabular-nums">{eur(o.monthlyPayment)}</p>
+               <div className="mt-1 flex items-center gap-2">
+                 <p className="text-2xl font-semibold tabular-nums">{eur(o.monthlyPayment)}</p>
+                 {onExplain && <ExplainButton locale={locale} topic="monthly payment"
+                   context="Explain the modeled monthly payment for this exact simulated offer. Include what it consists of and the assumptions that affect it."
+                   onExplain={(topic, context) => onExplain(o, topic as ExplainTopic, context)} compact />}
+               </div>
               <p className="text-sm text-muted">{locale === 'en' ? 'per month' : 'kuus'}</p>
               <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
                 <div className="flex justify-between gap-2">
                   <dt className="text-muted">{locale === 'en' ? 'Interest' : 'Intress'}</dt>
-                  <dd className="font-semibold tabular-nums">{pct(o.interestRate, 2)}</dd>
+                  <dd className="flex items-center gap-2 font-semibold tabular-nums">{pct(o.interestRate, 2)}
+                    {onExplain && <ExplainButton locale={locale} topic="interest rate"
+                      context="Explain this offer's modeled interest rate and how the reference rate and bank margin relate to it."
+                      onExplain={(topic, context) => onExplain(o, topic as ExplainTopic, context)} compact />}
+                  </dd>
                 </div>
                 <div className="flex justify-between gap-2">
                   <dt className="text-muted">{locale === 'en' ? 'Total' : 'Kokku'}</dt>
-                  <dd className="font-semibold tabular-nums">{eur(o.totalRepayment)}</dd>
+                  <dd className="flex items-center gap-2 font-semibold tabular-nums">{eur(o.totalRepayment)}
+                    {onExplain && <ExplainButton locale={locale} topic="total repayment"
+                      context="Explain the total repayment for this exact simulated offer and distinguish it from the initial down payment."
+                      onExplain={(topic, context) => onExplain(o, topic as ExplainTopic, context)} compact />}
+                  </dd>
                 </div>
               </dl>
               {onExplain && (
                 <div className="mt-2 flex flex-wrap gap-2" aria-label={locale === 'en' ? 'Explain interest terms' : 'Intressi selgitused'}>
-                  <button type="button" onClick={() => onExplain(o, 'euribor')}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-white px-3 text-xs font-medium text-accent-deep hover:border-accent">
-                    <MessageCircleQuestion size={14} /> {locale === 'en' ? 'Explain Euribor' : 'Selgita Euribori'}
-                  </button>
-                  <button type="button" onClick={() => onExplain(o, 'margin')}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-full border border-line bg-white px-3 text-xs font-medium text-accent-deep hover:border-accent">
-                    <MessageCircleQuestion size={14} /> {locale === 'en' ? 'Explain margin' : 'Selgita marginaali'}
-                  </button>
+                  {(['Euribor', 'margin', 'APR', 'down payment', 'loan term', 'annuity vs equal principal'] as ExplainTopic[]).map((topic) =>
+                    <ExplainButton key={topic} locale={locale} topic={topic}
+                      context={`Explain ${topic} in relation to this simulated offer. Keep the explanation specific to the user's mortgage scenario, but do not claim that a simulated offer is binding or approved.`}
+                      onExplain={(item, context) => onExplain(o, item as ExplainTopic, context)} />)}
                 </div>
               )}
               {o.affordability?.dstiPercentage != null && (
                 <div className="mt-3 border-t border-line pt-2 text-xs text-muted">
-                  <span>DSTI: {o.affordability.dstiPercentage.toFixed(1)}% / {o.affordability.dstiLimitPercentage}%</span>
+                  <span className="inline-flex items-center gap-1">DSTI: {o.affordability.dstiPercentage.toFixed(1)}% / {o.affordability.dstiLimitPercentage}%
+                    {onExplain && <ExplainButton locale={locale} topic="DSTI"
+                      context="Explain this offer's stress-test DSTI value and threshold, including what it measures and what it does not mean."
+                      onExplain={(topic, context) => onExplain(o, topic as ExplainTopic, context)} compact />}
+                  </span>
                   <span className="mx-2">·</span>
-                  <span>LTV: {o.affordability.estimatedLtvPercentage?.toFixed(1) ?? '—'}%</span>
+                  <span className="inline-flex items-center gap-1">LTV: {o.affordability.estimatedLtvPercentage?.toFixed(1) ?? '—'}%
+                    {onExplain && <ExplainButton locale={locale} topic="LTV"
+                      context="Explain this offer's estimated loan-to-value (LTV) figure and what it means for the borrower's own contribution."
+                      onExplain={(topic, context) => onExplain(o, topic as ExplainTopic, context)} compact />}
+                  </span>
                 </div>
               )}
               <div className="mt-auto flex flex-col gap-2 pt-4">
@@ -211,10 +238,9 @@ export function OffersCard({ list, rec, locale, onChoose, onExplain, onCompareTe
                     {' = '}{pct(openOffer.interestRate, 2)}
                   </p>
                 )}
-                {onExplain && <button type="button" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-deep underline-offset-2 hover:underline"
-                  onClick={() => onExplain(openOffer, 'cost')}>
-                  <MessageCircleQuestion size={14} /> {locale === 'en' ? 'Explain my total cost in chat' : 'Selgita kogukulu vestluses'}
-                </button>}
+                {onExplain && <ExplainButton locale={locale} topic="total mortgage cost"
+                  context="Explain this offer's principal, modeled total interest, and total repayment, including which costs are excluded."
+                  onExplain={(topic, context) => onExplain(openOffer, topic as ExplainTopic, context)} />}
               </div>
             )
           })()}

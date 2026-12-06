@@ -4,6 +4,7 @@ import { Button, cx } from '../../components/ui'
 import { eur, pct } from '../../lib/loan'
 import { offerPassesChecks, translateAffordabilityReasons, type ApiOffer, type GuestScenarioInputs, type GuestSimulation } from '../../lib/api'
 import type { Locale } from '../../i18n'
+import { ExplainButton } from './ExplainButton'
 
 type Scenario = {
   key: string
@@ -32,13 +33,17 @@ const signedEuro = (value: number) => sign(value) + eur(Math.abs(value))
 const ratio = (value: number, max: number) =>
   Math.max(2, Math.min(100, max > 0 ? value / max * 100 : 0))
 
-function MeasureBar({ label, value, max, text, alternate }: {
+function MeasureBar({ label, value, max, text, alternate, locale, onExplain }: {
   label: string; value: number; max: number; text: string; alternate?: boolean
+  locale: Locale; onExplain?: (topic: string, context: string) => void
 }) {
   return (
     <div className="mt-3">
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="text-muted">{label}</span>
+        <span className="inline-flex items-center gap-1 text-muted">{label}
+          {onExplain && <ExplainButton locale={locale} topic={label}
+            context={`Explain the comparison value ${label}: ${text}.`} onExplain={onExplain} compact />}
+        </span>
         <strong className="tabular-nums">{text}</strong>
       </div>
       <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#e4e8e5]" role="img"
@@ -50,9 +55,10 @@ function MeasureBar({ label, value, max, text, alternate }: {
   )
 }
 
-export function WhatIfComparison({ baseline, simulated, alternatives = [], inputs, suggestedDownPayment, locale, onApply }: GuestSimulation & {
+export function WhatIfComparison({ baseline, simulated, alternatives = [], inputs, suggestedDownPayment, locale, onApply, onExplain }: GuestSimulation & {
   locale: Locale
   onApply: (inputs: GuestScenarioInputs) => void
+  onExplain?: (topic: string, context: string) => void
 }) {
   const en = locale === 'en'
   const variants = useMemo<Scenario[]>(() => {
@@ -112,6 +118,7 @@ export function WhatIfComparison({ baseline, simulated, alternatives = [], input
     stress.dstiLimitPercentage - stress.dstiPercentage
   const baselineTermLabel = en ? currentOffer.loanTermYears + ' years' : currentOffer.loanTermYears + ' aastat'
   const newTermLabel = en ? (changedOffer?.loanTermYears ?? 0) + ' years' : (changedOffer?.loanTermYears ?? 0) + ' aastat'
+  const explain = (topic: string, context: string) => onExplain?.(topic, context)
 
   const explanation = !changedOffer
     ? en ? 'Choose a scenario to see its effects.' : 'Vali võrdlemiseks stsenaarium.'
@@ -144,19 +151,35 @@ export function WhatIfComparison({ baseline, simulated, alternatives = [], input
                 : (en ? 'Does not meet checks' : 'Ei vasta tingimustele')}
           </span>
         </div>
-        <p className="mt-3 text-xs font-medium text-muted">{en ? 'Monthly payment' : 'Igakuine makse'}</p>
+        <p className="mt-3 flex items-center gap-1 text-xs font-medium text-muted">{en ? 'Monthly payment' : 'Igakuine makse'}
+          {onExplain && <ExplainButton locale={locale} topic={en ? 'monthly payment' : 'kuumakse'}
+            context={`Explain this ${current ? 'current' : 'alternative'} scenario payment ${eur(offer.monthlyPayment)} per month for ${offer.bankName}.`}
+            onExplain={explain} compact />}
+        </p>
         <p className="text-2xl font-bold tabular-nums tracking-tight">{eur(offer.monthlyPayment)}<span className="text-sm font-normal text-muted">{en ? '/mo' : '/kuu'}</span></p>
         <MeasureBar label={en ? 'Monthly budget commitment' : 'Igakuine kohustus'} value={offer.monthlyPayment}
-          max={maxMonthly} text={eur(offer.monthlyPayment)} alternate={!current}/>
+          max={maxMonthly} text={eur(offer.monthlyPayment)} alternate={!current} locale={locale} onExplain={onExplain}/>
         <MeasureBar label={en ? 'Estimated total interest' : 'Hinnanguline intressikulu'}
-          value={interest} max={maxInterest} text={eur(interest)} alternate={!current}/>
+          value={interest} max={maxInterest} text={eur(interest)} alternate={!current} locale={locale} onExplain={onExplain}/>
         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-3 text-xs">
-          <div><dt className="text-muted">{en ? 'Term' : 'Periood'}</dt><dd className="mt-1 font-semibold">{offer.loanTermYears} {en ? 'years' : 'aastat'}</dd></div>
-          <div><dt className="text-muted">{en ? 'Interest rate assumed' : 'Arvestuslik intress'}</dt><dd className="mt-1 font-semibold">{pct(offer.interestRate, 2)}</dd></div>
-          <div><dt className="text-muted">{en ? 'Total bank repayment' : 'Kokku pangale'}</dt><dd className="mt-1 font-semibold">{eur(offer.totalRepayment)}</dd></div>
-          <div><dt className="text-muted">{en ? 'Loan principal' : 'Laenusumma'}</dt><dd className="mt-1 font-semibold">{eur(offer.loanAmount)}</dd></div>
-          <div><dt className="text-muted">{en ? 'Stress-test DSTI' : 'Stressitesti DSTI'}</dt><dd className="mt-1 font-semibold">{assessment?.dstiPercentage?.toFixed(1) ?? '—'}% / {assessment?.dstiLimitPercentage ?? 50}%</dd></div>
-          <div><dt className="text-muted">LTV</dt><dd className="mt-1 font-semibold">{assessment?.estimatedLtvPercentage?.toFixed(1) ?? '—'}%</dd></div>
+          <div><dt className="flex items-center gap-1 text-muted">{en ? 'Term' : 'Periood'}
+            {onExplain && <ExplainButton locale={locale} topic={en ? 'loan term' : 'laenuperiood'} context={`Explain the ${offer.loanTermYears}-year loan term and its payment/interest trade-off.`} onExplain={explain} compact />}</dt>
+            <dd className="mt-1 font-semibold">{offer.loanTermYears} {en ? 'years' : 'aastat'}</dd></div>
+          <div><dt className="flex items-center gap-1 text-muted">{en ? 'Interest rate assumed' : 'Arvestuslik intress'}
+            {onExplain && <ExplainButton locale={locale} topic={en ? 'interest rate' : 'intressimäär'} context={`Explain the modeled ${pct(offer.interestRate, 2)} interest rate for this ${offer.bankName} simulated offer.`} onExplain={explain} compact />}</dt>
+            <dd className="mt-1 font-semibold">{pct(offer.interestRate, 2)}</dd></div>
+          <div><dt className="flex items-center gap-1 text-muted">{en ? 'Total bank repayment' : 'Kokku pangale'}
+            {onExplain && <ExplainButton locale={locale} topic={en ? 'total repayment' : 'kogutagasimakse'} context={`Explain modeled total repayment of ${eur(offer.totalRepayment)} for this scenario.`} onExplain={explain} compact />}</dt>
+            <dd className="mt-1 font-semibold">{eur(offer.totalRepayment)}</dd></div>
+          <div><dt className="flex items-center gap-1 text-muted">{en ? 'Loan principal' : 'Laenusumma'}
+            {onExplain && <ExplainButton locale={locale} topic={en ? 'loan principal' : 'laenusumma'} context={`Explain the loan principal of ${eur(offer.loanAmount)} in relation to the down payment.`} onExplain={explain} compact />}</dt>
+            <dd className="mt-1 font-semibold">{eur(offer.loanAmount)}</dd></div>
+          <div><dt className="flex items-center gap-1 text-muted">{en ? 'Stress-test DSTI' : 'Stressitesti DSTI'}
+            {onExplain && <ExplainButton locale={locale} topic="DSTI" context={`Explain stress-test DSTI ${assessment?.dstiPercentage?.toFixed(1) ?? 'unavailable'}% and the ${assessment?.dstiLimitPercentage ?? 50}% threshold.`} onExplain={explain} compact />}</dt>
+            <dd className="mt-1 font-semibold">{assessment?.dstiPercentage?.toFixed(1) ?? '—'}% / {assessment?.dstiLimitPercentage ?? 50}%</dd></div>
+          <div><dt className="flex items-center gap-1 text-muted">LTV
+            {onExplain && <ExplainButton locale={locale} topic="LTV" context={`Explain estimated LTV ${assessment?.estimatedLtvPercentage?.toFixed(1) ?? 'unavailable'}% for this scenario.`} onExplain={explain} compact />}</dt>
+            <dd className="mt-1 font-semibold">{assessment?.estimatedLtvPercentage?.toFixed(1) ?? '—'}%</dd></div>
         </dl>
         {!pass && <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-red-700">
           {translateAffordabilityReasons(offer, locale).map((reason) => <li key={reason}>{reason}</li>)}
@@ -232,6 +255,9 @@ export function WhatIfComparison({ baseline, simulated, alternatives = [], input
             ? 'The loan principal also changes, so compare the up-front down payment as well as the monthly and interest figures.'
             : 'Muutub ka laenusumma. Võrdle lisaks kuumaksele ja intressile ka omafinantseeringut.'}
           {inputs?.downPayment != null ? ' ' + (en ? 'Alternative down payment: ' : 'Alternatiivne sissemakse: ') + eur(inputs.downPayment) + '.' : ''}
+          {onExplain && <span className="ml-2 inline-flex"><ExplainButton locale={locale} topic={en ? 'down payment' : 'sissemakse'}
+            context={`Explain the alternative down payment ${inputs?.downPayment == null ? 'for this scenario' : eur(inputs.downPayment)} and how it changes the loan principal.`}
+            onExplain={explain} compact /></span>}
         </p>}
 
         {!affordable && <p className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-800">
