@@ -15,6 +15,21 @@ using Microsoft.AspNetCore.Http.Features;
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddUserSecrets<Program>(optional: true);
 
+// Local demo authentication uses an ephemeral key unless explicitly configured.
+// Production and Test retain their existing explicit configuration requirements.
+if (builder.Environment.IsDevelopment())
+{
+    var jwt = builder.Configuration.GetSection(JwtOptions.SectionName);
+    if (string.IsNullOrWhiteSpace(jwt["Issuer"]))
+        jwt["Issuer"] = "mortgage-journey-local";
+    if (string.IsNullOrWhiteSpace(jwt["Audience"]))
+        jwt["Audience"] = "mortgage-journey-api";
+    if (string.IsNullOrWhiteSpace(jwt["SigningKey"]))
+        jwt["SigningKey"] = Convert.ToHexString(
+            System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+}
+
+
 builder.Services.AddControllers()
     .ConfigureApiBehaviorOptions(options =>
     {

@@ -14,9 +14,9 @@ while composition is under `MortgageJourney.Api/Infrastructure`.
 
 Tests use the same discoverable module folders under `MortgageJourney.Api.Tests`.
 See [docs/architecture.md](docs/architecture.md) for responsibilities,
-dependencies, security boundaries, and the Nuxt integration model.
+dependencies, security boundaries, and the active React/Vite integration model.
 
-`ApplicationStore` is an in-memory store. Data is lost when the API process stops; this prototype does not use a database or persistent storage.
+`ApplicationStore` is an in-memory store. Data is lost when the API process stops; this prototype does not use a database or persistent storage. The React frontend preserves navigation across a page refresh while the API is still running, but cannot recover data after a backend restart.
 
 ## Run the backend
 
@@ -134,7 +134,7 @@ The calculation service derives loan amount as property price minus down payment
 
 Three `IBankAdapter` implementations generate simulated offers from shared application data and a configurable reference rate (`MockOffers:ReferenceRate`, default `3.5`). Mock margins, maximum terms, and minimum down-payment ratios differ by simulated bank; these are prototype parameters only, not bank policies.
 
-Recommendations are deterministic and exclude ineligible offers. Eligible offers are scored using total interest rate (40%), monthly payment (30%), and total repayment (30%). The recommendation and its reason codes are stored on the application.
+Recommendations are deterministic and exclude ineligible offers. Eligible offers are scored using total interest rate (40%), monthly payment (30%), and total repayment (30%). The recommendation and its reason codes are stored on the application. The guest frontend uses the same scoring formula. Authenticated offers additionally carry the shared backend stress-DSTI/LTV affordability assessment. Changing confirmed income invalidates prior offers and recomputes eligibility; the monthly payment only changes when the rate, principal or term changes.
 
 ## API endpoints
 
@@ -274,7 +274,7 @@ The Guidance Agent can call only these server-executed, read-only tools:
 
 Tools are context-specific: scenario requests expose the scenario and knowledge tools; application requests expose the application and knowledge tools; general requests expose only knowledge lookup. Scenario details, indicative offers, affordability assessments, application ownership, offers, review readiness, and saved document analyses come from existing backend services and stores. Application tools are read-only, owner-checked again at execution, and take no model-supplied application or document identifiers. Document results are limited to the latest ten saved analyses and omit raw document text and source evidence. Current review warnings identify discrepancies and stale analysis conservatively.
 
-The model cannot generate offers, change scenario or application inputs, calculate or score loans, select an offer, authorize users, or submit applications. Review readiness is a deterministic backend result and means readiness for simulated submission only; it does not imply bank approval. Document Intelligence remains advisory and its extraction is not verified evidence. Guest what-if simulation is not implemented; the agent explains this limitation rather than inventing results.
+The model cannot generate offers, change scenario or application inputs, calculate or score loans, select an offer, authorize users, or submit applications. Review readiness is a deterministic backend result and means readiness for simulated submission only; it does not imply bank approval. Document Intelligence remains advisory and its extraction is not verified evidence. Guest what-if simulations are computed by deterministic backend services without mutating the stored baseline.
 
 ### Configure OpenAI
 
@@ -324,7 +324,9 @@ The response keeps the existing interaction shape (`requestId`, `capability`, `a
 
 The application API requires a valid JWT bearer token. The guest mortgage comparison endpoints under `/api/scenarios` and guest `knowledge.lookup` / `mortgage.guidance` interactions remain anonymous. This development mock is **simulated authentication only**: it does not contact Smart-ID or verify a real identity. Mock login endpoints return 404 outside Development and Test environments. Do not use this flow or its signing key for real users or production.
 
-Configure local JWT settings with .NET User Secrets from the repository root. Use a private random signing secret of at least 32 bytes; do not commit it:
+In Development, the backend automatically supplies missing JWT issuer and audience settings and generates a cryptographically random, process-local signing key. No manual JWT configuration is required for a local demo. Tokens signed with the generated key expire on backend restart (application data is also in memory). Explicit configuration takes precedence; Production and Test still require their configured JWT settings.
+
+Optionally, configure persistent local JWT settings with .NET User Secrets from the repository root. Use a private random signing secret of at least 32 bytes; do not commit it:
 
 ```powershell
 dotnet user-secrets set "Authentication:Jwt:Issuer" "mortgage-journey-local" --project .\MortgageJourney.Api\MortgageJourney.Api.csproj

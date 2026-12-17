@@ -4,27 +4,32 @@ import type { AgentId } from '../data'
 import { appCopy, type Locale } from '../i18n'
 import { AgentAvatar, Typing, cx } from './ui'
 
-export const STEPS = ['Andmed ja dokumendid', 'Ülevaade', 'Pakkumised', 'Otsus']
+export const STEPS = ['Sinu plaan', 'Pakkumised', 'Taotlus']
 const STEP_LABELS = {
   et: STEPS,
-  en: ['Data and documents', 'Review', 'Offers', 'Decision'],
+  en: ['Your plan', 'Offers', 'Application'],
 } as const
 
 export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome }: { step: number; name?: string; progress?: number; locale: Locale; onToggleLanguage: () => void; onHome: () => void }) {
   const copy = appCopy[locale]
   return (
     <header className="sticky top-0 z-30 h-16 overflow-anchor-none bg-white/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-8 px-4 sm:px-8">
+      <div className="mx-auto flex h-16 max-w-[1400px] items-center gap-3 px-4 sm:gap-8 sm:px-8">
         <button type="button" onClick={onHome} className="flex shrink-0 items-center gap-2 text-left" aria-label={copy.appTitle}>
           <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
             <path d="M3 12.5 13 4l10 8.5V22a1 1 0 0 1-1 1h-6v-6h-6v6H4a1 1 0 0 1-1-1z" fill="none" stroke="var(--color-accent)" strokeWidth="2.2" strokeLinejoin="round" />
           </svg>
-          <span className="font-display text-[1.35rem] tracking-tight">{copy.appTitle}</span>
+          <span className="hidden font-display text-[1.2rem] tracking-tight sm:inline">{copy.appTitle}</span>
         </button>
+        <span title={locale === 'et' ? 'Näidiskeskkond: pankade pakkumised ja Smart-ID on simuleeritud' : 'Demonstration: bank offers and Smart-ID are simulated'}
+          className="shrink-0 rounded-full border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-semibold tracking-wide text-amber-900">
+          {locale === 'et' ? 'DEMO' : 'DEMO'}
+        </span>
 
         {step >= 0 && progress !== undefined && (
-          <div className="mx-auto flex max-w-xl flex-1 items-center gap-3" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={locale === 'et' ? 'Taotluse valmidus' : 'Application readiness'}>
-            <span className="hidden shrink-0 text-sm text-muted sm:inline">{progress === 100 ? copy.complete : copy.progress}</span>
+          <div className="mx-auto flex max-w-xl flex-1 items-center gap-3" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={locale === 'et' ? 'Kodulaenu teekonna etapid' : 'Mortgage journey stages'}>
+            <span className="shrink-0 text-xs text-muted sm:text-sm">{progress === 100
+              ? copy.complete : (locale === 'et' ? `Samm ${step + 1}/3` : `Step ${step + 1}/3`)}</span>
             <div className="relative flex-1">
               <span className="absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 overflow-hidden rounded-full bg-line">
                 <span className="block h-full rounded-full bg-accent transition-[width] duration-700 ease-out" style={{ width: `${progress}%` }} />
@@ -49,12 +54,12 @@ export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome 
                 })}
               </div>
             </div>
-            <span className="w-11 shrink-0 text-right text-sm font-semibold tabular-nums text-accent-deep">{progress}%</span>
+            <span className="hidden w-24 shrink-0 text-right text-xs font-semibold text-accent-deep sm:inline">{STEP_LABELS[locale][step] ?? STEP_LABELS[locale][0]}</span>
           </div>
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-2.5 text-sm">
-          <button type="button" onClick={onToggleLanguage} className="h-6 w-8 rounded-full border border-line bg-white px-0 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted transition hover:border-accent hover:text-accent-deep">
+          <button type="button" onClick={onToggleLanguage} className="grid h-9 w-11 place-items-center rounded-full border border-line bg-white text-xs font-semibold uppercase tracking-wide text-muted transition hover:border-accent hover:text-accent-deep">
             {locale === 'et' ? 'EN' : 'ET'}
           </button>
           {name ? (
@@ -66,9 +71,7 @@ export function TopBar({ step, name, progress, locale, onToggleLanguage, onHome 
                 {name.split(' ').map((p) => p[0]).join('')}
               </span>
             </>
-          ) : (
-            <span className="hidden text-muted sm:inline">{copy.safe}</span>
-          )}
+          ) : null}
         </div>
       </div>
       <div className="h-px bg-gradient-to-r from-transparent via-line to-transparent" />
@@ -93,6 +96,43 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
   }
   const unread = hidden ? messages.filter((m) => m.from === 'agent' && !m.typing).length - messages.slice(0, seen).filter((m) => m.from === 'agent' && !m.typing).length : 0
   const listRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const dialog = dialogRef.current
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const focusable = () => [...(dialog?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    ) ?? [])].filter((item) => item.getClientRects().length > 0)
+    focusable()[0]?.focus()
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setOpen(false)
+      } else if (event.key === 'Tab') {
+        const items = focusable()
+        if (!items.length) { event.preventDefault(); return }
+        const first = items[0], last = items[items.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault(); last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault(); first.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousOverflow
+      window.requestAnimationFrame(() => {
+        if (openButtonRef.current) openButtonRef.current.focus()
+        else previous?.focus()
+      })
+    }
+  }, [open])
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
@@ -122,7 +162,8 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
           {copy.hideAssistant.split(' ').slice(0, 1).join('')} <PanelRightClose size={16} />
         </button>
       </div>
-      <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto px-5 py-5" aria-live="polite">
+      <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto px-5 py-5" role="log"
+        aria-label={locale === 'et' ? 'Assistendi sõnumid' : 'Assistant messages'} aria-live="polite" aria-relevant="additions text">
         {messages.map((m) =>
           m.from === 'user' ? (
             <div key={m.id} className="fade-up ml-8 rounded-2xl rounded-br-md bg-ink px-4 py-2.5 text-white">
@@ -133,7 +174,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
               <AgentAvatar id={m.agent!} size={28} />
               <div className="min-w-0">
                 <p className="mb-1 text-xs font-medium text-muted">{copy.agentNames[m.agent!]}</p>
-                <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-2.5 leading-relaxed">{m.typing ? <Typing /> : m.text}</div>
+                <div className="rounded-2xl rounded-tl-md bg-canvas px-4 py-2.5 leading-relaxed">{m.typing ? <Typing locale={locale} /> : m.text}</div>
               </div>
             </div>
           ),
@@ -185,7 +226,7 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
       {/* Mobile bottom sheet */}
       <div className="lg:hidden">
         {!open && (
-          <button onClick={() => setOpen(true)} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
+          <button ref={openButtonRef} onClick={() => setOpen(true)} aria-label={copy.showAssistant} aria-expanded={false} className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-3xl border border-line bg-white p-3 pr-4 text-left shadow-[0_10px_40px_-10px_rgba(0,0,0,0.25)]">
             <AgentAvatar id={agent} size={40} />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">{copy.agentNames[agent]}</p>
@@ -196,7 +237,8 @@ export function AgentPanel({ agent, messages, onAsk, locale }: { agent: AgentId;
         )}
         {open && (
           <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/30" onClick={() => setOpen(false)}>
-            <div className="fade-up flex h-[80vh] flex-col rounded-t-3xl bg-white" onClick={(e) => e.stopPropagation()}>
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={copy.assistant}
+              className="fade-up flex h-[80vh] flex-col rounded-t-3xl bg-white" onClick={(e) => e.stopPropagation()}>
               <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line" />
               {body}
             </div>

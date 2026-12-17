@@ -110,6 +110,7 @@ public class ApplicationStore
             TotalRepayment = offer.TotalRepayment,
             TotalInterestCost = offer.TotalInterestCost,
             IsEligible = offer.IsEligible,
+            Affordability = offer.Affordability,
             Conditions = Array.AsReadOnly(offer.Conditions.ToArray())
         };
 

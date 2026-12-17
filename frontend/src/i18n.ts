@@ -68,8 +68,8 @@ export const appCopy = {
     close: 'Sulge',
     langToggle: 'EN',
     intake: {
-      subtitle: 'Kirjuta vabalt – panen andmed ise kirja',
-      greeting: 'Tere! Räägi oma sõnadega, millist kodu otsid, mis see maksab ja kui palju kuus teenid. Mina panen andmed kirja ja küsin ainult seda, mis on veel puudu.',
+      subtitle: 'Küsi, aruta ja võrdle — leiame koos mõistliku valiku',
+      greeting: 'Tere! Aitan sul kodulaenu võimalusi mõista, isegi kui sa veel täpselt ei tea, millest alustada. Räägi oma plaanist või murest — uurime koos, mis oleks sulle jõukohane.',
       understood: 'Sain aru',
       loanEstimate: 'Laenusumma tuleb',
       monthlyPayment: 'kuumakse umbes',
@@ -150,8 +150,8 @@ export const appCopy = {
     close: 'Close',
     langToggle: 'ET',
     intake: {
-      subtitle: 'Write freely — I will record the details for you',
-      greeting: 'Hello! Tell me in your own words what home you are looking for, how much it costs, and your monthly income. I will record the details and ask only what is missing.',
+      subtitle: 'Ask questions, explore options, and make a confident decision',
+      greeting: 'Hello! Tell me in your own words what you are planning or unsure about. You do not need to know all the mortgage terms — I can explain them, explore options with you, and help you understand what may fit your budget.',
       understood: 'Got it',
       loanEstimate: 'Your loan amount would be',
       monthlyPayment: 'monthly payment about',

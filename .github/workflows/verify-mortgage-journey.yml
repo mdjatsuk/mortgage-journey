@@ -1,0 +1,81 @@
+name: Verify mortgage journey
+on:
+  push:
+    branches: [frontend]
+  pull_request:
+    branches: [main, frontend]
+  workflow_dispatch:
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - run: dotnet test MortgageJourney.Api.Tests/MortgageJourney.Api.Tests.csproj --configuration Release
+
+  end-to-end:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://127.0.0.1:5044
+      Authentication__Jwt__Issuer: mortgage-ci
+      Authentication__Jwt__Audience: mortgage-ci-users
+      Authentication__Jwt__SigningKey: ci-only-64-character-jwt-signing-key-not-for-real-apps-123456789012345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: dotnet build MortgageJourney.Api/MortgageJourney.Api.csproj --configuration Release
+      - run: npm ci
+        working-directory: frontend
+      - run: npm install --no-save playwright@1.58.0 @axe-core/playwright@4.10.2
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Start API and frontend
+        run: |
+          nohup dotnet run --project MortgageJourney.Api/MortgageJourney.Api.csproj --no-launch-profile --no-build --configuration Release > /tmp/mortgage-api.log 2>&1 &
+          cd frontend
+          nohup npm run dev -- --host 127.0.0.1 --port 8443 > /tmp/mortgage-frontend.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5044/openapi/v1.json >/dev/null 2>&1 && curl -fsS http://127.0.0.1:8443/ >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/mortgage-api.log /tmp/mortgage-frontend.log
+          exit 1
+      - name: Run browser journey
+        run: node tests/smoke.mjs
+        working-directory: frontend
+      - name: Upload smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mortgage-journey-screenshots
+          path: frontend/smoke-*.png
+          if-no-files-found: ignore

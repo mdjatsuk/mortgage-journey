@@ -1,68 +1,157 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Clock, FileCheck2, Landmark, ShieldCheck, Smartphone, UserRound, Send, Loader2 } from 'lucide-react'
+import { ArrowRight, Check, FileCheck2, Landmark, LockKeyhole, MessageCircle, Send, ShieldCheck, Smartphone, Sparkles, Loader2 } from 'lucide-react'
 import { Button, Card, Field, cx, inputCls } from '../components/ui'
 import { appCopy, type Locale } from '../i18n'
 import { authenticateWithSmartId } from '../lib/api'
+import { localizeBackendError } from '../lib/serverMessages'
 
-const HERO_IMG = 'https://images.unsplash.com/photo-1772797583328-f83bc3f94f80?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1600'
+/** Clear landing page before the multi-step mortgage flow. The user's first message
+ * is passed to intake so that the welcome prompt actually starts a conversation. */
+export function Landing({ onStart, onNewJourney, locale, hasJourney }: {
+  onStart: (message?: string) => void
+  onNewJourney: () => void
+  locale: Locale
+  hasJourney: boolean
+}) {
+  const en = locale === 'en'
+  const [message, setMessage] = useState('')
+  const examples = en
+    ? ['I want to buy a €220,000 apartment in Tallinn',
+       'I have €40,000 saved for a down payment',
+       'What should I know before taking a mortgage?']
+    : ['Soovin osta Tallinnas 220 000 € korteri',
+       'Mul on sissemakseks säästetud 40 000 €',
+       'Mida peaksin enne kodulaenu võtmist teadma?']
+  const steps = en
+    ? [
+      ['01', 'Tell us your plan', 'Write naturally. No complicated form to start.'],
+      ['02', 'Compare your options', 'See calculations and why an option may not qualify.'],
+      ['03', 'Continue your application', 'Select a bank, sign in and attach documents.'],
+    ]
+    : [
+      ['01', 'Räägi oma plaanist', 'Alustamiseks piisab tavalisest vestlusest.'],
+      ['02', 'Võrdle võimalusi', 'Näed arvutusi ja põhjuseid, miks pakkumine ei pruugi sobida.'],
+      ['03', 'Kinnita demotaotlus', 'Vali näidispank, logi demorežiimis sisse ja lisa dokumendid.'],
+    ]
 
-export function Landing({ onStart, locale, hasJourney }: { onStart: () => void; locale: Locale; hasJourney: boolean }) {
-  const copy = appCopy[locale]
-  const steps = [
-    { icon: UserRound, t: copy.steps[0], d: copy.stepDesc[0] },
-    { icon: FileCheck2, t: copy.steps[1], d: copy.stepDesc[1] },
-    { icon: Send, t: copy.steps[2], d: copy.stepDesc[2] },
-    { icon: Landmark, t: copy.steps[3], d: copy.stepDesc[3] },
-  ]
+  const start = (text = message) => onStart(text.trim() || undefined)
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-32 pt-4 sm:px-8 lg:pb-8 lg:pt-6">
-      <section className="fade-up relative overflow-hidden rounded-[2rem] border border-[#dfe8e4] bg-[#101a17] text-white shadow-[0_18px_60px_-24px_rgba(7,26,22,0.7)]">
-        <img src={HERO_IMG} alt={locale === 'et' ? 'Valgusküllane uus kodu' : 'Bright new home'} className="absolute inset-0 h-full w-full object-cover opacity-60" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0d1715] via-[#0d1715]/70 to-[#0d1715]/25" />
-        <div className="relative flex min-h-[340px] flex-col justify-end p-6 sm:p-10 lg:min-h-[min(420px,50vh)] lg:p-12">
-          <p className="mb-4 inline-flex w-fit items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-sm font-medium text-white/90 backdrop-blur-sm">
-            <Clock size={15} /> {copy.appTitle} · {locale === 'et' ? 'taotlus 10 minutiga' : 'application in 10 minutes'}
-          </p>
-          <h1 className="max-w-3xl font-display text-4xl leading-[1.02] sm:text-5xl lg:text-6xl">
-            {locale === 'et' ? 'Üks taotlus, ' : 'One application, '} <span className="text-[#bfe0d4]">{locale === 'et' ? 'mitu pakkumist.' : 'multiple offers.'}</span>
-          </h1>
-          <p className="mt-4 max-w-xl text-base leading-relaxed text-white/80 sm:text-lg">
-            {copy.subheadline}
-          </p>
-          <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-4">
-            <Button onClick={onStart} className="border border-white/20 bg-white px-7 text-base !text-[#0d1715] shadow-sm hover:bg-[#e3eee9] hover:!text-[#0d1715]">
-              {hasJourney ? copy.resume : copy.start} <ArrowRight size={20} />
-            </Button>
-            <span className="flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm text-white/75 backdrop-blur-sm">
-              <ShieldCheck size={16} className="text-[#bfe0d4]" /> {copy.privacy}
-            </span>
+    <div className="mx-auto max-w-7xl px-2 pb-16 pt-5 sm:px-5 lg:pt-9">
+      <section className="relative isolate overflow-hidden rounded-[2rem] border border-[#cbded5] bg-[#e8f2ed] px-5 py-8 shadow-[0_30px_100px_-60px_rgba(23,76,59,0.45)] sm:px-9 sm:py-12 lg:px-14 lg:py-16">
+        <div className="pointer-events-none absolute -right-36 -top-52 size-[520px] rounded-full border-[95px] border-white/40" aria-hidden="true" />
+        <div className="pointer-events-none absolute -bottom-48 left-[30%] size-[440px] rounded-full bg-white/35 blur-[65px]" aria-hidden="true" />
+        <div className="relative grid items-center gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(300px,.8fr)]">
+          <div className="min-w-0">
+            <p className="inline-flex items-center gap-2 rounded-full border border-accent/20 bg-white/70 px-3.5 py-2 text-xs font-semibold uppercase tracking-[0.13em] text-accent-deep">
+              <Sparkles size={15} /> {en ? 'A simpler way to find a home loan' : 'Kodulaenu taotlemine, lihtsamalt'}
+            </p>
+            <h1 className="mt-6 max-w-3xl font-display text-[clamp(2.55rem,5.4vw,4.6rem)] font-semibold leading-[1.05] tracking-[-0.045em] text-[#153a30]">
+              {en ? 'Find the right home loan.' : 'Leia sobiv kodulaen.'}
+            </h1>
+            <p className="mt-5 max-w-xl text-lg leading-[1.55] text-[#476259]">
+              {en
+                ? 'One conversation to explore your options. Tell the assistant what you have in mind, compare indicative offers and continue when you are ready.'
+                : 'Üks vestlus, et leida endale sobiv lahendus. Räägi oma koduplaanist, võrdle eelpakkumisi ja jätka sobiva valikuga.'}
+            </p>
+            <form className="mt-8 max-w-2xl rounded-[1.65rem] border border-[#cadbd2] bg-white p-2.5 shadow-[0_22px_55px_-36px_rgba(16,72,54,.55)]"
+              onSubmit={(event) => { event.preventDefault(); start() }}>
+              <label htmlFor="welcome-message" className="block px-3 pt-3 text-sm font-semibold text-[#244c40]">
+                <MessageCircle size={17} className="mr-2 inline" />
+                {en ? 'How can I help you find your new home?' : 'Millist kodu sa otsid?'}
+              </label>
+              <textarea id="welcome-message" rows={2} value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                placeholder={en
+                  ? 'E.g. I am looking for a flat in Tallinn, around €200,000…'
+                  : 'Näiteks: otsin Tallinnas korterit hinnaga umbes 200 000 €…'}
+                className="mt-1 block min-h-24 w-full resize-y rounded-xl bg-transparent px-3 py-3 text-base text-ink outline-none placeholder:text-muted/70 focus-visible:ring-2 focus-visible:ring-accent/40"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-2 pt-3">
+                <span className="px-1 text-xs text-muted">
+                  <LockKeyhole size={13} className="mr-1 inline" />
+                  {en ? 'Explore offers before signing in' : 'Alusta ilma sisse logimata'}
+                </span>
+                <Button type="submit" className="min-h-12 px-6">
+                  {message.trim() ? (en ? 'Ask Copilot' : 'Küsi assistendilt') : (hasJourney ? (en ? 'Continue' : 'Jätka') : (en ? 'Start a conversation' : 'Alusta vestlust'))}
+                  {message.trim() ? <Send size={17} /> : <ArrowRight size={18} />}
+                </Button>
+              </div>
+            </form>
+            {hasJourney && <button type="button" onClick={onNewJourney}
+              className="mt-4 text-sm font-semibold text-[#275848] underline underline-offset-4">
+              {en ? 'Start a completely new demo application' : 'Alusta täiesti uut demotaotlust'}
+            </button>}
+            <div className="mt-5 max-w-2xl">
+              <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[#315a4c]">
+                {en ? 'Or start with an example' : 'Või alusta näitega'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {examples.map((example) =>
+                  <button key={example} onClick={() => start(example)} type="button"
+                    className="rounded-full border border-[#c8dbd0] bg-white/75 px-3.5 py-2 text-left text-sm text-[#275848] transition hover:-translate-y-0.5 hover:border-accent hover:bg-white hover:shadow-md">
+                    {example} <ArrowRight size={13} className="ml-1 inline" />
+                  </button>)}
+              </div>
+            </div>
+          </div>
+          <div className="relative mx-auto w-full max-w-[410px]">
+            <div className="absolute -inset-4 rounded-[2.5rem] border border-white/50" aria-hidden="true" />
+            <div className="relative overflow-hidden rounded-[2rem] border border-white/80 bg-white/95 p-6 shadow-[0_35px_80px_-40px_rgba(14,70,52,.45)] sm:p-7">
+              <div className="flex items-center gap-3 border-b border-line pb-5">
+                <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent-deep"><Sparkles size={22}/></span>
+                <div>
+                  <p className="font-semibold text-[#1b4136]">{en ? 'Your mortgage assistant' : 'Sinu kodulaenu assistent'}</p>
+                  <p className="text-xs text-muted">{en ? 'By your side, step by step' : 'Sinu kõrval igal sammul'}</p>
+                </div>
+              </div>
+              <ol className="mt-6 space-y-6">
+                {steps.map(([number, title, description], index) =>
+                  <li key={number} className="relative flex gap-3">
+                    {index < 2 && <span className="absolute left-[18px] top-9 h-12 w-px bg-[#dbe8df]" aria-hidden="true" />}
+                    <span className="z-10 grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-xs font-bold text-accent-deep">{number}</span>
+                    <div className="pb-1">
+                      <p className="font-semibold text-[#20483c]">{title}</p>
+                      <p className="mt-1 text-sm leading-relaxed text-muted">{description}</p>
+                    </div>
+                  </li>)}
+              </ol>
+              <div className="mt-6 flex items-start gap-2 rounded-2xl bg-[#eef6f1] px-4 py-3 text-xs leading-relaxed text-[#446859]">
+                <ShieldCheck size={17} className="shrink-0 text-accent" />
+                <span>{en
+                  ? 'All calculations are preliminary. You choose the offer and confirm any application changes.'
+                  : 'Arvutused on esialgsed. Pakkumise ja taotluse muudatused kinnitad alati ise.'}</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
-
-      <ol className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {steps.map((s, i) => (
-          <li key={s.t} className="fade-up rounded-[1.5rem] border border-line bg-white/85 p-5 shadow-[0_12px_40px_-24px_rgba(16,24,23,0.35)] backdrop-blur-sm" style={{ animationDelay: `${i * 80}ms` }}>
-            <div className="flex items-center justify-between">
-              <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent-deep"><s.icon size={20} /></span>
-              <span className="font-display text-3xl text-[#c9c3b5]">0{i + 1}</span>
-            </div>
-            <p className="mt-4 text-base font-semibold text-ink">{s.t}</p>
-            <p className="mt-1 text-sm leading-relaxed text-muted">{s.d}</p>
-          </li>
-        ))}
-      </ol>
+      <div className="mx-auto mt-6 grid max-w-5xl gap-4 sm:grid-cols-3">
+        {(en ? [
+          ['A conversation, not a questionnaire', 'Ask follow-up questions at any time.'],
+          ['Clear comparisons', 'See monthly costs and preliminary eligibility checks.'],
+          ['Your decision', 'Select any offer that meets the modeled conditions.'],
+        ] : [
+          ['Vestlus, mitte küsimustik', 'Küsi ja täpsusta endale sobivas tempos.'],
+          ['Selge võrdlus', 'Näed kuumakseid ja esialgset sobivuskontrolli.'],
+          ['Sina otsustad', 'Vali endale sobiv tingimustele vastav pakkumine.'],
+        ]).map(([heading, sub]) =>
+          <div key={heading} className="flex items-start gap-3 rounded-2xl border border-line/80 bg-white/80 p-4">
+            <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-deep"><Check size={16} /></span>
+            <div><p className="text-sm font-semibold">{heading}</p><p className="mt-1 text-xs leading-relaxed text-muted">{sub}</p></div>
+          </div>)}
+      </div>
     </div>
   )
 }
 
-export function Login({ onDone, locale }: { onDone: (name: string, code: string) => void; locale: Locale }) {
+export function Login({ onDone, locale }: { onDone: (name: string, code: string) => void | Promise<void>; locale: Locale }) {
   const copy = appCopy[locale]
   const [phase, setPhase] = useState<'code' | 'verify'>('code')
   const method = 'Smart-ID'
   const [code, setCode] = useState('')
-  const valid = code.length > 0
+  const [error, setError] = useState('')
+  const valid = /^\d{11}$/.test(code)
 
   const done = useRef(onDone)
   done.current = onDone
@@ -72,8 +161,9 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
       void (async () => {
         try {
           const identity = await authenticateWithSmartId(code)
-          done.current(identity.displayName, code)
-        } catch {
+          await done.current(identity.displayName, code)
+        } catch (failure) {
+          setError(localizeBackendError(failure, locale))
           setPhase('code')
         }
       })()
@@ -89,9 +179,14 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
             <h1 className="font-display text-3xl">{copy.login}</h1>
             <div className="mt-6">
               <Field label={copy.personalCode}>
+                <p className="mb-2 text-xs text-muted">{locale === 'et'
+                  ? 'Demo Smart-ID. Kasuta ainult väljamõeldud 11-kohalist näidiskoodi, mitte oma isikukoodi. Päris Smart-ID kinnitust ei toimu.'
+                  : 'Demo Smart-ID. Enter an invented 11-digit test code, not your real personal ID. No real Smart-ID verification takes place.'}</p>
                 <input inputMode="numeric" maxLength={11} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className={cx(inputCls, 'tracking-widest')} />
               </Field>
             </div>
+            {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
+
             <Button className="mt-6 w-full" disabled={!valid} onClick={() => setPhase('verify')}>
               {copy.continue}
             </Button>
@@ -102,8 +197,10 @@ export function Login({ onDone, locale }: { onDone: (name: string, code: string)
               <Smartphone size={26} />
             </span>
             <h1 className="mt-5 font-display text-3xl">{copy.verifyTitle}</h1>
-            <p className="mt-2 text-muted">{locale === 'et' ? `Veendu, et ${method} rakenduses kuvatav kood on sama:` : `Make sure the code displayed in the ${method} app matches:`}</p>
-            <p className="my-6 font-display text-6xl tracking-[0.2em] tabular-nums">4821</p>
+            <p className="mt-2 text-muted">{locale === 'et'
+              ? 'Simuleeritud kinnitamine — päris Smart-ID rakendust ei kasutata.'
+              : 'Simulated confirmation — no real Smart-ID app is used.'}</p>
+            <p className="my-6 text-sm text-muted">{locale === 'et' ? 'Palun oota kinnituse lõpuni.' : 'Please wait for confirmation.'}</p>
             <p className="flex items-center justify-center gap-2 text-muted">
               <Loader2 size={18} className="animate-spin" /> {copy.waiting}
             </p>

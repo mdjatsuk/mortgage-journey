@@ -1,5 +1,4 @@
-// Rule-based field extraction for the chat intake.
-// Deterministic stand-in for an LLM call: same signature, so it can be swapped later.
+// Deterministic fallback used only when the structured Copilot service is unavailable.
 import { ENUMS, type Application } from '../data'
 import { eur } from './loan'
 
@@ -8,6 +7,7 @@ export type FieldKey =
   | 'toosuhe' | 'igakuine_netosissetulek' | 'muu_sissetulek'
   | 'praegused_laenumaksed' | 'krediitkaardi_limiidid'
   | 'kinnisvara_tyyp' | 'asukoht' | 'kinnisvara_ostu_muugi_hind' | 'omafinantseering' | 'laenu_tahtaeg_aastates'
+  | 'kaastaotleja'
 
 export type Group = 'Isiklik' | 'Töö ja sissetulek' | 'Kohustused' | 'Vara ja laen'
 export const GROUPS: Group[] = ['Vara ja laen', 'Töö ja sissetulek', 'Kohustused', 'Isiklik']
@@ -47,6 +47,7 @@ export const FIELDS: Field[] = [
   { key: 'synniaeg', label: 'Sünniaeg', group: 'Isiklik', required: true, api: 'birthDate', question: 'Mis on sinu sünniaeg (pp.kk.aaaa)?', show: (a) => a.synniaeg.split('-').reverse().join('.') },
   { key: 'perekonnaseis', label: 'Perekonnaseis', group: 'Isiklik', required: true, api: 'maritalStatus', question: 'Mis on sinu perekonnaseis?', chips: ENUMS.perekonnaseis, show: (a) => a.perekonnaseis },
   { key: 'ulalpeetavate_arv', label: 'Ülalpeetavad', group: 'Isiklik', required: false, api: 'dependants', question: 'Kas sul on lapsi või teisi ülalpeetavaid?', chips: ['Pole', '1', '2', '3'], show: (a) => String(a.ulalpeetavate_arv) },
+  { key: 'kaastaotleja', label: 'Kaastaotleja', group: 'Isiklik', required: false, api: 'coApplicant', question: 'Kas taotlete koos teise inimesega?', show: (a) => a.kaastaotleja ? 'Jah' : 'Ei' },
   { key: 'telefon', label: 'Telefon', group: 'Isiklik', required: true, api: 'phone', question: 'Viimaseks kontaktid: mis on sinu telefoninumber ja e-post?', show: (a) => a.telefon },
   { key: 'email', label: 'E-post', group: 'Isiklik', required: true, api: 'email', question: 'Mis on sinu e-posti aadress?', show: (a) => a.email },
 ]
@@ -55,6 +56,40 @@ export const field = (k: FieldKey) => FIELDS.find((f) => f.key === k)!
 export const isKnown = (a: Application, k: FieldKey) => (a.teada ?? []).includes(k)
 
 // ---------- parsing helpers ----------
+
+// Recognize common Estonian/English misspellings in mortgage vocabulary.
+// Limit fuzzy corrections to long domain words to avoid changing names or locations.
+const mortgageWords = [
+  'sissetulek', 'netosissetulek', 'netopalk', 'sissemakse', 'omafinantseering',
+  'laenumaksed', 'laenumakse', 'laene', 'laenud', 'laenu', 'korter',
+  'tallinn', 'palk', 'säästud', 'periood', 'aastat', 'hind', 'maksab',
+  'income', 'salary', 'deposit', 'payment', 'mortgage', 'apartment',
+]
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(next[j - 1] + 1, prev[j] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    prev = next
+  }
+  return prev[b.length]
+}
+export function normalizeMortgageText(text: string): string {
+  return text.toLowerCase().replace(/sisse\s+tulek/g, 'sissetulek')
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+grand\b/g,
+      (_, word: string) => String(({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 } as Record<string, number>)[word]) + 'k')
+    .replace(/[\p{L}]+/gu, (word) => {
+      if (word.length < 6 || mortgageWords.includes(word)) return word
+      const candidates = mortgageWords.filter((known) =>
+        known.length >= 6 && Math.abs(known.length - word.length) <= 2 &&
+        editDistance(word, known) <= (word.length >= 9 ? 2 : 1))
+      // Ambiguous corrections must never silently alter the user's intent.
+      return candidates.length === 1 ? candidates[0] : word
+    })
+}
+
 
 const NUM_WORDS: Record<string, number> = { null: 0, üks: 1, ühe: 1, kaks: 2, kahe: 2, kolm: 3, kolme: 3, neli: 4, nelja: 4, viis: 5, viie: 5 }
 const MONEY = /(\d[\d\s.,]*\d|\d)\s*(k\b|tuh\w*|milj\w*)?\s*(%|€|eur\w*)?/gi
@@ -96,7 +131,7 @@ export type Extraction = { patch: Partial<Application>; found: FieldKey[] }
  * `expecting` = the field the Copilot just asked about; a bare answer ("1500", "Abielus") goes there.
  */
 export function extract(text: string, app: Application, expecting?: FieldKey): Extraction {
-  const t = ' ' + text.toLowerCase() + ' '
+  const t = ' ' + normalizeMortgageText(text) + ' '
   const nums = numbers(t)
   const p: Partial<Application> = {}
   const found = new Set<FieldKey>()
@@ -108,15 +143,19 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   const take = (n?: Num) => (n && !used.has(n) ? (used.add(n), n) : undefined)
 
   // Other income first so "renditulu 300" doesn't count as salary
-  const other = take(near(t, /renditul\w*|lisatul\w*|muu(d)? (sisse)?tul\w*|kõrvaltul\w*/, nums))
+  const other = take(near(t, /renditul\w*|lisatul\w*|muu(d)? (sisse)?tul\w*|kõrvaltul\w*|rental income|other income/, nums))
   if (other) put('muu_sissetulek', other.value, 'muu_sissetulek')
   else if (/(muud?|lisa)\s*tulu(t)? (ei ole|pole)|pole (muud?|lisa)\s*tulu/.test(t)) put('muu_sissetulek', 0, 'muu_sissetulek')
 
-  const income = take(near(t, /netopalk\w*|palk\w*|sissetulek\w*|teenin|saan (kätte|kuus)|kätte saan/, nums))
-  if (income && !income.pct) put('igakuine_netosissetulek', income.value, 'igakuine_netosissetulek')
+  const income = take(near(t, /netopalk\w*|palk\w*|sissetulek\w*|teenin|saan (kätte|kuus)|kätte saan|net income|monthly income|take.home|take home|bring home|salary|i earn|i make/, nums))
+  const explicitNetIncome = /\b(net|netto|netopalk|netosissetulek|take[ -]?home|bring[ -]?home|after[ -]?tax(?:es)?|kätte saan|kätte|pärast makse)\b/i.test(t)
+  const explicitMonthlyIncome = /\b(month|monthly|per month|a month|each month|every month|kuus|igakuine|iga kuu)\b/i.test(t)
+  if (income && !income.pct &&
+      (expecting === 'igakuine_netosissetulek' || (explicitNetIncome && explicitMonthlyIncome)))
+    put('igakuine_netosissetulek', income.value, 'igakuine_netosissetulek')
 
   // Loans / card limits
-  if (/(laen\w*|kohustus\w*|liising\w*) (ei ole|pole)|pole (\w+ )?(laen|kohustus|liising)|ei ole (\w+ )?laen|laene pole|võlgu pole/.test(t)) put('praegused_laenumaksed', 0, 'praegused_laenumaksed')
+  if (/(laen\w*|kohustus\w*|liising\w*) (ei ole|pole)|pole (\w+ )?(laen|kohustus|liising)|ei ole (\w+ )?laen|laene pole|pole laene|võlgu pole|no (existing )?(loans?|debt)|without loans/.test(t)) put('praegused_laenumaksed', 0, 'praegused_laenumaksed')
   else {
     const loan = take(near(t, /autoliising\w*|liising\w*|järelmaks\w*|laenumaks\w*|väikelaen\w*|tarbimislaen\w*|õppelaen\w*|maksan .{0,20}laen\w*/, nums))
     if (loan && !loan.pct) put('praegused_laenumaksed', loan.value, 'praegused_laenumaksed')
@@ -128,18 +167,18 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   }
 
   // Period: only with an explicit loan-term phrase, so "töötanud 3 aastat" is ignored
-  const term = /(\d{1,2})\s*(a|aastaks|aasta peale)\b/.exec(t) || /(periood|tähtaeg|laenu\w*)\D{0,20}(\d{1,2})\s*(a|aastat?)\b/.exec(t)
+  const term = /(\d{1,3})\s*(aastat?|aastaks|aasta peale|years?|yrs?)\b/.exec(t) || /(periood|tähtaeg|laenu\w*|term|loan period)\D{0,20}(\d{1,3})\s*(aastat?|years?)?\b/.exec(t)
   if (term) {
     const y = Number(term[2] && /\d/.test(term[2]) ? term[2] : term[1])
-    if (y >= 1 && y <= 30) {
+    if (y >= 0 && y <= 100) {
       put('laenu_tahtaeg_aastates', y, 'laenu_tahtaeg_aastates')
       nums.filter((n) => n.value === y).forEach((n) => used.add(n))
     }
   }
 
   // Price & down payment
-  const down = take(near(t, /sissemaks\w*|omafinantseering\w*|omaosalus\w*|säästud|kogunud|oma raha\w*/, nums))
-  const price = take(near(t, /maksab|hind\w*|ostan|ostame|maksumus\w*|eest\b|väärt\w*/, nums.filter((n) => n.value >= 10000)))
+  const down = take(near(t, /sissemaks\w*|omafinantseering\w*|omaosalus\w*|oma raha\w*|down payment|deposit|put down/, nums))
+  const price = take(near(t, /maksab|hind\w*|ostan|ostame|maksumus\w*|eest\b|väärt\w*|home price|property price|house price|costs?|buy|worth/, nums.filter((n) => n.value >= 10000 && !n.pct)))
   const priceVal = price ? price.value : app.kinnisvara_ostu_muugi_hind
   if (price) put('kinnisvara_ostu_muugi_hind', price.value, 'kinnisvara_ostu_muugi_hind')
   if (down) {
@@ -148,7 +187,7 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   }
 
   // Property type & location
-  const type = /korter|kahetoali|kolmetoali|\d-toali/.test(t) ? 'Korter' : /ridaelam|ridamaja|paarismaja/.test(t) ? 'Ridaelamu' : /\bmaja(s|t|ja|le)?\b|eramaja|eramu/.test(t) ? 'Maja' : /krunt|krundi|\bmaa\b/.test(t) ? 'Krunt' : ''
+  const type = /korter|kahetoali|kolmetoali|\d-toali|apartment|flat/.test(t) ? 'Korter' : /ridaelam|ridamaja|paarismaja|terraced house|townhouse/.test(t) ? 'Ridaelamu' : /\bmaja(s|t|ja|le)?\b|eramaja|eramu|\bhouse\b/.test(t) ? 'Maja' : /krunt|krundi|\bmaa\b|\bplot\b/.test(t) ? 'Krunt' : ''
   if (type) put('kinnisvara_tyyp', type, 'kinnisvara_tyyp')
   const city = CITIES.find((c) => new RegExp(`\\b${c.toLowerCase().slice(0, Math.max(4, c.length - 1))}`).test(t))
   if (city) put('asukoht', city, 'asukoht')
@@ -174,29 +213,46 @@ export function extract(text: string, app: Application, expecting?: FieldKey): E
   const job = /tähtajatu|alaline|püsiv/.test(t) ? 'Tähtajatu tööleping' : /tähtajali/.test(t) ? 'Tähtajaline tööleping' : /\bfie\b|füüsilisest isikust/.test(t) ? 'FIE' : /ettevõtja|oma firma|oma ettevõt/.test(t) ? 'Ettevõtja' : ''
   if (job) put('toosuhe', job, 'toosuhe')
 
+  if (/\b(?:we(?:'re| are)\s+(?:two|2)\s+(?:people|applicants)\s+(?:buying|purchasing)|(?:two|2)\s+(?:people|applicants)\s+(?:are\s+)?(?:buying|purchasing)|buying\s+together|applying\s+together|apply\s+jointly|ostame\s+kahekesi|taotleme\s+kahekesi|kahekesi\s+ostame)\b/i.test(t))
+    put('kaastaotleja', true, 'kaastaotleja')
+  else if (/\b(?:i(?:'m| am)\s+buying\s+alone|buying\s+by\s+myself|ostan\s+üksi|taotlen\s+üksi)\b/i.test(t))
+    put('kaastaotleja', false, 'kaastaotleja')
+
   // A bare answer to the question just asked
   if (expecting && !found.has(expecting)) {
     const f = field(expecting)
     const chip = f.chips?.find((c) => c.toLowerCase() === text.trim().toLowerCase())
     const free = nums.find((n) => !used.has(n))
+    const plainNumericAnswer = /^\s*\d[\d\s.,]*(?:\s*(?:€|eur|k|tuhat|years?|aastat?))?\s*$/i.test(text)
+    const expectedWords: Partial<Record<FieldKey, RegExp>> = {
+      kinnisvara_ostu_muugi_hind: /hind|maksab|kodu|korter|maja|ostan|price|house|home|costs?|looking at|worth/i,
+      igakuine_netosissetulek: /sissetulek|palk|teenin|saan|income|salary|earn|make|take.home|bring.home/i,
+      praegused_laenumaksed: /laen|liising|järelmaks|võlg|loan|debt|payment/i,
+      laenu_tahtaeg_aastates: /periood|tähtaeg|aastat?|year|term|laenu/i,
+      omafinantseering: /sissemaks|omaosalus|down payment|deposit|put down/i,
+    }
+    const matchesContext = plainNumericAnswer || (expectedWords[expecting]?.test(t) ?? true)
     if (expecting === 'kinnisvara_tyyp' || expecting === 'toosuhe' || expecting === 'perekonnaseis') {
       if (chip) put(expecting, chip, expecting)
     } else if (expecting === 'asukoht') {
       const s = text.trim()
-      if (s.length >= 2 && s.length <= 40 && !/\d/.test(s)) put('asukoht', s[0].toUpperCase() + s.slice(1), 'asukoht')
+      if (s.length >= 2 && s.length <= 40 && !/\d/.test(s) &&
+          s.trim().split(/\s+/).length <= 3 && !/palk|income|sissetulek|hind|laen/i.test(s)) {
+        put('asukoht', s[0].toUpperCase() + s.slice(1), 'asukoht')
+      }
     } else if (expecting === 'eesnimi' || expecting === 'perenimi') {
       const s = text.trim()
       if (/^[\p{L}-]{2,30}$/u.test(s)) {
         const [fi, la] = [first(app), last(app)]
         put('nimi', expecting === 'eesnimi' ? `${s} ${la}`.trim() : `${fi} ${s}`.trim(), expecting)
       }
-    } else if (/^(ei|pole|ei ole|0|null|puudub)\b/.test(text.trim().toLowerCase()) && ['muu_sissetulek', 'praegused_laenumaksed', 'krediitkaardi_limiidid', 'ulalpeetavate_arv'].includes(expecting)) {
+    } else if (/^(ei|pole|ei ole|0|null|puudub|none|no loans|no debt)\b/.test(text.trim().toLowerCase()) && ['muu_sissetulek', 'praegused_laenumaksed', 'krediitkaardi_limiidid', 'ulalpeetavate_arv'].includes(expecting)) {
       put(expecting as 'muu_sissetulek', 0, expecting)
-    } else if (expecting === 'laenu_tahtaeg_aastates' && free && free.value <= 30) {
+    } else if (expecting === 'laenu_tahtaeg_aastates' && free && matchesContext && free.value <= 100) {
       put('laenu_tahtaeg_aastates', free.value, expecting)
-    } else if (expecting === 'omafinantseering' && free) {
+    } else if (expecting === 'omafinantseering' && free && matchesContext) {
       put('omafinantseering', free.pct || free.value <= 100 ? Math.round((priceVal * free.value) / 100) : free.value, expecting)
-    } else if (free && ['kinnisvara_ostu_muugi_hind', 'igakuine_netosissetulek', 'muu_sissetulek', 'praegused_laenumaksed', 'krediitkaardi_limiidid', 'ulalpeetavate_arv'].includes(expecting)) {
+    } else if (free && !free.pct && matchesContext && ['kinnisvara_ostu_muugi_hind', 'igakuine_netosissetulek', 'muu_sissetulek', 'praegused_laenumaksed', 'krediitkaardi_limiidid', 'ulalpeetavate_arv'].includes(expecting)) {
       put(expecting as 'igakuine_netosissetulek', free.value, expecting)
     } else if (chip && /^pole|^\D*pole$/i.test(chip)) {
       put(expecting as 'muu_sissetulek', 0, expecting)

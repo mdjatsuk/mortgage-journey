@@ -97,6 +97,7 @@ public static class MortgageServiceCollectionExtensions
         IConfiguration configuration)
     {
         services.AddSingleton<IMortgageAffordabilityService, MortgageAffordabilityService>();
+        services.AddSingleton<GuestScenarioSimulationEngine>();
         services.AddSingleton<IMortgageCalculationService, MortgageCalculationService>();
         services.AddSingleton<IBankAdapter, BankAAdapter>();
         services.AddSingleton<IBankAdapter, BankBAdapter>();
@@ -134,6 +135,7 @@ public static class MortgageServiceCollectionExtensions
         services.AddSingleton<IMortgageGuidanceModelClient, OpenAIResponsesGuidanceClient>();
         services.AddSingleton<IMortgageGuidanceToolExecutor, MortgageGuidanceToolExecutor>();
         services.AddSingleton<IMortgageGuidanceAgent, MortgageGuidanceAgent>();
+        services.AddSingleton<MortgageJourney.Api.Controllers.MortgageConversationMemory>();
         services.AddSingleton<ICopilotCapability, KnowledgeLookupCopilotCapability>();
         services.AddSingleton<ICopilotCapability, MortgageGuidanceCopilotCapability>();
         services.AddSingleton<ICopilotCapability, ApplicationProgressCopilotCapability>();

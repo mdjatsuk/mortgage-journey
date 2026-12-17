@@ -7,17 +7,11 @@ export type AppState =
   | 'offers_partial'
   | 'offers_ready'
   | 'decided'
+  | 'submitted'
 
 export type AgentId = 'intake' | 'document' | 'analysis' | 'explainer'
 
-export const AGENTS: Record<AgentId, { name: string; role: string }> = {
-  intake: { name: 'Andmete assistent', role: 'Aitab taotluse täita' },
-  document: { name: 'Dokumentide assistent', role: 'Kontrollib faile' },
-  analysis: { name: 'Analüüsi assistent', role: 'Võrdleb pakkumisi' },
-  explainer: { name: 'Selgitaja', role: 'Selgitab mõisteid' },
-}
-
-export const BANKS = ['Pank A', 'Pank B', 'Pank C'] as const
+export const BANKS = ['Luminor', 'SEB', 'Swedbank'] as const
 export type Bank = (typeof BANKS)[number]
 
 export const ENUMS = {
@@ -84,7 +78,7 @@ export const EMPTY_APP: Application = {
   laenu_eesmark: 'Kinnisvara ost, vara valitud',
   kuulutuse_link: '',
   praegused_laenumaksed: 0,
-  laenu_tahtaeg_aastates: 30,
+  laenu_tahtaeg_aastates: 0,
   kinnisvara_ostu_muugi_hind: 0,
   sissemakse_protsent: '15',
   omafinantseering: 0,
@@ -135,34 +129,11 @@ export type Doc = {
 }
 
 export const DOCS: Doc[] = [
-  { id: 'statement', title: 'Pangaväljavõte (6 kuud)', description: 'Kõigi kontode liikumised viimase 6 kuu kohta.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
-  { id: 'employment', title: 'Tööleping', description: 'Kehtiv tööleping, kust on näha ametikoht ja töötasu.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
-  { id: 'contract', title: 'Müügileping või broneerimisleping', description: 'Dokument, mis näitab vara hinda ja müüjat.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
-  { id: 'valuation', title: 'Kinnisvara hindamisakt', description: 'Litsentseeritud hindaja hinnang vara väärtusele.', banks: ['Pank A', 'Pank B', 'Pank C'], status: 'missing', optional: true },
+  { id: 'statement', title: 'Pangaväljavõte (6 kuud)', description: 'Kõigi kontode liikumised viimase 6 kuu kohta.', banks: ['Luminor', 'SEB', 'Swedbank'], status: 'missing', optional: true },
+  { id: 'employment', title: 'Tööleping', description: 'Kehtiv tööleping, kust on näha ametikoht ja töötasu.', banks: ['Luminor', 'SEB', 'Swedbank'], status: 'missing', optional: true },
+  { id: 'contract', title: 'Müügileping või broneerimisleping', description: 'Dokument, mis näitab vara hinda ja müüjat.', banks: ['Luminor', 'SEB', 'Swedbank'], status: 'missing', optional: true },
+  { id: 'valuation', title: 'Kinnisvara hindamisakt', description: 'Litsentseeritud hindaja hinnang vara väärtusele.', banks: ['Luminor', 'SEB', 'Swedbank'], status: 'missing', optional: true },
 ]
-
-export const DOC_FEEDBACK: Record<string, string> = {
-  statement: 'Fail sobib – väljavõte katab viimased 6 kuud.',
-  employment: 'Fail sobib – tööleping on kehtiv ja allkirjastatud.',
-  contract: 'Fail sobib – leping sisaldab hinda ja osapooli.',
-  valuation: 'Fail sobib – hindamisakt on alla 6 kuu vana.',
-}
-
-export type Offer = {
-  bank: Bank
-  margin: number
-  fixed: boolean
-  apr: number
-  fees: number
-  flexibility: number // 0..1
-  conditions: string[]
-}
-
-export const OFFERS: Record<Bank, Offer | 'declined'> = {
-  'Pank A': { bank: 'Pank A', margin: 1.65, fixed: false, apr: 4.31, fees: 450, flexibility: 0.6, conditions: ['Palgakonto Pank A-s', 'Kodukindlustus kohustuslik'] },
-  'Pank B': { bank: 'Pank B', margin: 1.49, fixed: false, apr: 4.12, fees: 690, flexibility: 0.4, conditions: ['Elukindlustus kohustuslik', 'Lepingutasu 0,5%'] },
-  'Pank C': { bank: 'Pank C', margin: 1.95, fixed: true, apr: 4.58, fees: 300, flexibility: 0.9, conditions: ['5 a fikseeritud intress', 'Tasuta ennetähtaegne tagastus'] },
-}
 
 export const GLOSSARY: Record<string, string> = {
   marginaal: 'Marginaal on panga enda lisand intressile. See jääb kogu laenu ajaks samaks. Sinu intress = Euribor + marginaal.',
@@ -172,7 +143,7 @@ export const GLOSSARY: Record<string, string> = {
   sissemakse: 'Sissemakse ehk omafinantseering on osa vara hinnast, mille maksad oma rahast. Tavaliselt vähemalt 15%.',
   krkm: 'KKM ehk krediidi kulukuse määr näitab laenu kogukulu aastas koos kõigi tasudega. Selle abil saab pakkumisi ausalt võrrelda.',
   fikseeritud: 'Fikseeritud intress jääb kokkulepitud ajaks samaks, ka siis kui Euribor tõuseb. Ujuv intress muutub koos Euriboriga.',
-  dsti: 'Pangad lubavad laenude kuumakseteks kasutada kuni umbes 40% sinu netosissetulekust. Nii jääb igapäevaeluks piisavalt raha.',
+  dsti: 'Selle prototüübi stressitestis kasutatakse kuni 50% netosissetuleku piiri kõigi laenumaksete jaoks. Päris pank teeb eraldi otsuse.',
 }
 
 export function answer(q: string): string {

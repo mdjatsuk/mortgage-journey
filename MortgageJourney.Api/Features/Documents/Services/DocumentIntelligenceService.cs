@@ -135,7 +135,29 @@ public sealed class DocumentIntelligenceService(
         if (start is null)
             return NotFound<DocumentAnalysisResponse>();
         if (start.ExistingAnalysis is not null)
-            return new DocumentOperationResult<DocumentAnalysisResponse>(start.ExistingAnalysis);
+        {
+            // AI extraction is cached, but comparisons must use CURRENT application
+            // data after the applicant corrects a typo or updates the income.
+            // Re-checking must never trust the document to change the applicant's identity.
+            var application = applicationService.GetApplication(applicationId);
+            if (application is null)
+                return NotFound<DocumentAnalysisResponse>();
+
+            var existing = start.ExistingAnalysis;
+            if (existing.AnalysisStatus == "unsupported_document")
+                return new DocumentOperationResult<DocumentAnalysisResponse>(existing);
+
+            var isEstonian = existing.Warnings.Any(warning =>
+                warning.StartsWith("Tehisintellekti abil eraldatud", StringComparison.Ordinal));
+            var refreshed = CompareExtractedFields(
+                documentId,
+                existing.DocumentType,
+                existing.ExtractedFields,
+                application,
+                isEstonian);
+            store.UpdateComparison(applicationId, documentId, refreshed);
+            return new DocumentOperationResult<DocumentAnalysisResponse>(refreshed);
+        }
         if (start.ExtractedText is null)
         {
             return Error<DocumentAnalysisResponse>(
@@ -256,6 +278,20 @@ public sealed class DocumentIntelligenceService(
             documentPeriod,
             income);
 
+        return CompareExtractedFields(documentId, documentType, extractedFields, application, isEstonian);
+    }
+
+    private static DocumentAnalysisResponse CompareExtractedFields(
+        Guid documentId,
+        string documentType,
+        DocumentExtractedFields extractedFields,
+        MortgageApplication application,
+        bool isEstonian)
+    {
+        var employeeName = extractedFields.EmployeeName;
+        var employerName = extractedFields.EmployerName;
+        var documentPeriod = extractedFields.DocumentPeriod;
+        var income = extractedFields.NetIncome;
         var comparisons = new List<DocumentFieldComparison>
         {
             CompareEmployeeName(employeeName, application, isEstonian),

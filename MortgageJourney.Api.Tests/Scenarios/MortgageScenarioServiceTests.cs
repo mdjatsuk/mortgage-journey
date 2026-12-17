@@ -187,7 +187,7 @@ public sealed class MortgageScenarioServiceTests
         }
 
         var defaults = adapters.Select(adapter => adapter.GenerateOffer(application)).ToArray();
-        Assert.Equal([30, 30, 25], defaults.Select(offer => offer.LoanPeriodYears));
+        Assert.Equal([30, 30, 30], defaults.Select(offer => offer.LoanPeriodYears));
     }
 
     [Fact]

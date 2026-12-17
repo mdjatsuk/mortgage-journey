@@ -321,6 +321,58 @@ public sealed class DocumentIntelligenceApiTests(DocumentApiFactory factory)
     }
 
     [Fact]
+    public async Task CorrectedApplicantNameRechecksCachedEvidenceWithoutRerunningAi()
+    {
+        using var client = await AuthenticatedClient("test-user-a");
+        var applicationId = await CreateApplication(client);
+        await SetMonthlyIncome(client, applicationId, 5000m);
+        await SetPersonalName(client, applicationId, "Jane", "Doee");
+        var documentId = await UploadTxt(
+            client,
+            applicationId,
+            "Jane Doe 3500 EUR monthly synthetic payslip.");
+        var url = $"/api/applications/{applicationId}/documents/{documentId}/analyze";
+
+        using var original = await client.PostAsync(url, null);
+        original.EnsureSuccessStatusCode();
+        using var initial = await JsonDocument.ParseAsync(await original.Content.ReadAsStreamAsync());
+        Assert.Empty(initial.RootElement.GetProperty("suggestedChanges").EnumerateArray());
+        var callsAfterExtraction = factory.Model.AnalysisCallCount;
+
+        // A user explicitly corrects their OWN application name; document text
+        // is never allowed to silently overwrite an authenticated identity.
+        await SetPersonalName(client, applicationId, "Jane", "Doe");
+        using var corrected = await client.PostAsync(url, null);
+        corrected.EnsureSuccessStatusCode();
+        using var rechecked = await JsonDocument.ParseAsync(await corrected.Content.ReadAsStreamAsync());
+        Assert.Equal(callsAfterExtraction, factory.Model.AnalysisCallCount);
+        Assert.Equal("match", rechecked.RootElement.GetProperty("comparisonResults")
+            .EnumerateArray().Single(item => item.GetProperty("fieldPath").GetString() == "personalInfo")
+            .GetProperty("status").GetString());
+        Assert.Contains(rechecked.RootElement.GetProperty("suggestedChanges").EnumerateArray(),
+            change => change.GetProperty("suggestedValue").GetString() == "3500");
+        // The updated comparison also persists for the document detail API.
+        using var detail = await client.GetAsync(
+            $"/api/applications/{applicationId}/documents/{documentId}");
+        detail.EnsureSuccessStatusCode();
+        using var state = await JsonDocument.ParseAsync(await detail.Content.ReadAsStreamAsync());
+        Assert.Equal("match", state.RootElement.GetProperty("analysis")
+            .GetProperty("comparisonResults").EnumerateArray()
+            .Single(item => item.GetProperty("fieldPath").GetString() == "personalInfo")
+            .GetProperty("status").GetString());
+
+        await SetMonthlyIncome(client, applicationId, 3500m);
+        using var incomeFixed = await client.PostAsync(url, null);
+        incomeFixed.EnsureSuccessStatusCode();
+        using var incomeRechecked = await JsonDocument.ParseAsync(await incomeFixed.Content.ReadAsStreamAsync());
+        Assert.Equal("match", incomeRechecked.RootElement.GetProperty("comparisonResults")
+            .EnumerateArray().Single(item => item.GetProperty("fieldPath").GetString() == "employmentInfo.monthlyNetIncome")
+            .GetProperty("status").GetString());
+        Assert.Empty(incomeRechecked.RootElement.GetProperty("suggestedChanges").EnumerateArray());
+        Assert.Equal(callsAfterExtraction, factory.Model.AnalysisCallCount);
+    }
+
+    [Fact]
     public async Task SalaryCertificateTitleIsNotEnoughToClassifyAsPayslip()
     {
         using var client = await AuthenticatedClient("test-user-a");

@@ -134,6 +134,22 @@ public sealed class ApplicationDocumentStore : IDisposable
         }
     }
 
+    public void UpdateComparison(
+        Guid applicationId,
+        Guid documentId,
+        DocumentAnalysisResponse analysis)
+    {
+        lock (_syncRoot)
+        {
+            if (_documents.TryGetValue(documentId, out var document) &&
+                document.ApplicationId == applicationId &&
+                document.Analysis is not null)
+            {
+                document.Analysis = analysis;
+            }
+        }
+    }
+
     public void FailAnalysis(Guid documentId)
     {
         lock (_syncRoot)
